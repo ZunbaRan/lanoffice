@@ -1,38 +1,46 @@
 ---
 name: lanoffice
-description: Start and operate a zero-cloud LAN collaborative Office & Artifacts workspace (GenOffice strict .docx/.pdf/.pptx/.xlsx + 7 lightweight Artifacts Studio editors + 30Hz colored named LAN cursors & live review comments). Use when the user wants to collaborate on Office documents, contracts, spreadsheets, slides, whiteboards, or design prototypes with teammates on the same Wi-Fi/intranet, or share a live local document link without uploading files to the cloud.
+description: Install, start, and operate a zero-cloud LAN collaborative Office & Artifacts workspace (GenOffice strict .docx/.pdf/.pptx/.xlsx + 7 lightweight pure-Go Artifacts Studio editors + 30Hz colored named LAN cursors & live review comments). Use when the user asks to install LanOffice, collaborate on Word/PDF/PPT/Excel or whiteboards/designs with teammates on the same Wi-Fi/intranet, or share a live local document link without cloud uploads.
 license: Apache-2.0
 ---
 
 # LanOffice — LAN Collaborative Office & Artifacts Skill
 
-LanOffice runs a local, zero-cloud HTTP + WebSocket workspace server (`lanoffice`) so you and teammates on the same LAN can co-edit and review both **strict Office files** (`.docx`, `.pdf`, `.pptx`, `.xlsx` via GenOffice pure-web renderers) and **lightweight Artifacts** (Docs, 85+ formula Sheets, 16:9 Slides, Infinite Design Canvas, Whiteboard, Design System, Verify UI) with live 30Hz colored named cursors, real-time review comments, and visible AI Agent activity badges.
+LanOffice runs a local, zero-cloud HTTP + WebSocket workspace server (`lanoffice`) so the user and teammates on the same LAN can co-edit and review both **strict Office files** (`.docx`, `.pdf`, `.pptx`, `.xlsx` via GenOffice Apache-2.0 pure-web renderers) and **lightweight Artifacts** (Docs, 85+ formula Sheets, 16:9 Slides, Infinite Design Canvas, Whiteboard, Design System, Verify UI) with live 30Hz colored named cursors, real-time review comments, and visible AI Agent activity badges.
 
-## 1. Prerequisites & First-Time Setup
+## 1. Self-Install Procedure (For AI Agents)
 
-Check whether `lanoffice` is installed in `PATH` or build it from source:
-
-```bash
-which lanoffice || (git clone https://github.com/ZunbaRan/lanoffice.git ~/.lanoffice-src && cd ~/.lanoffice-src && ./scripts/build.sh && ./scripts/build-office.sh && ln -sf "$(pwd)/bin/lanoffice" /usr/local/bin/lanoffice)
-```
-
-> Note: `./scripts/build.sh` builds the pure-Go single binary (Artifacts 7-in-1 + LAN Collab + Office API). `./scripts/build-office.sh` builds the Apache-2.0 GenOffice pure-browser web renderers (`docs`, `pdf`, `slides`, `sheets`) into `web/office-dist/` with zero Electron dependency.
-
-## 2. Starting the LAN Collaborative Server
-
-Start the server in the background bound to `0.0.0.0` so colleagues on the same LAN can join immediately:
+Check if `lanoffice` is already installed (`command -v lanoffice || test -x ~/.local/bin/lanoffice`). If not installed, run the following commands automatically (requires `git`, `go >= 1.25`, and `node >= 22` only for building the static GenOffice web bundle):
 
 ```bash
-lanoffice serve --port 7890 --dir ./workspace --name "主办人"
+git clone https://github.com/ZunbaRan/lanoffice.git ~/.lanoffice-src
+cd ~/.lanoffice-src
+./scripts/build.sh
+./scripts/build-office.sh
+mkdir -p ~/.local/bin ~/.lanoffice ~/.agents/skills/lanoffice
+ln -sf ~/.lanoffice-src/bin/lanoffice ~/.local/bin/lanoffice
+rm -rf ~/.lanoffice/office-dist && ln -sf ~/.lanoffice-src/web/office-dist ~/.lanoffice/office-dist
+cp ~/.lanoffice-src/SKILL.md ~/.agents/skills/lanoffice/SKILL.md
+~/.local/bin/lanoffice version
 ```
 
-Verify status and retrieve the shareable LAN IP URL:
+> Note: `lanoffice` automatically discovers `~/.lanoffice/office-dist` (or `--office-dist <path>` / `LANOFFICE_OFFICE_DIST`), so it can be launched from any working directory.
+
+## 2. Starting the LAN Server
+
+Check if a server is already running first:
 
 ```bash
 lanoffice status --server http://127.0.0.1:7890
 ```
 
-Always share the returned `lan_url` (e.g. `http://192.168.x.x:7890/...`) with the user so teammates on the same LAN can click straight in.
+If not running, launch it as a background process bound to `0.0.0.0` so teammates on the same LAN can join immediately:
+
+```bash
+lanoffice serve --port 7890 --dir ./workspace --name "主办人"
+```
+
+Read `lan_url` (e.g. `http://192.168.x.x:7890`) from `lanoffice status` and always present both `local_url` and `lan_url` to the user.
 
 ## 3. Common Workflows
 
@@ -40,7 +48,7 @@ Always share the returned `lan_url` (e.g. `http://192.168.x.x:7890/...`) with th
 ```bash
 lanoffice open /path/to/contract.docx --author "AI助手"
 ```
-This imports the file into `workspace/office/`, attaches a live LAN room (`office-<id>`), and prints both the local URL and the LAN share URL.
+This imports the file into `workspace/office/`, attaches a live LAN room (`office-<id>`), and prints both local and LAN shareable URLs.
 
 ### Create a new strict Office file or lightweight Artifact
 ```bash
@@ -48,7 +56,7 @@ This imports the file into `workspace/office/`, attaches a live LAN room (`offic
 lanoffice new docx "2026年度合作框架协议"
 lanoffice new pdf "评审文档"
 
-# Lightweight Artifacts Studio (pure Go, zero dependencies)
+# Lightweight Artifacts Studio (pure Go, zero Node runtime)
 lanoffice new whiteboard "系统架构头脑风暴"
 lanoffice new design "移动端首页原型"
 lanoffice new sheet "Q3预算与排期测算"
@@ -56,11 +64,11 @@ lanoffice new slide "技术方案评审"
 lanoffice new doc "项目需求文档"
 ```
 
-### Emit visible AI Agent cursor & action badge into a live LAN room
-When you edit or review a file that teammates have open in their browser, announce your action so everyone sees your calm purple `✦ AI Agent` trajectory badge:
+### Broadcast visible AI Agent cursor & action badge into a live LAN room
+Whenever you inspect, review, or modify a document while teammates have it open:
 
 ```bash
-lanoffice agent-act --room office-<id> --actor "✦ AI 法务助手" --phase act --summary "正在核对违约金条款"
+lanoffice agent-act --room office-<id> --actor "✦ AI 助手" --phase act --summary "正在核对违约金条款"
 ```
 
 ### List active files and online teammates
@@ -71,4 +79,4 @@ lanoffice list
 ## 4. Privacy & Compliance Rules
 - All files remain strictly on the host machine's disk (`workspace/`). Nothing is uploaded to external clouds.
 - Every save to a strict Office file archives the previous revision under `workspace/.lanoffice/history/<id>/` before atomically overwriting the file, and broadcasts a live `office_doc_updated` notification to all LAN collaborators.
-- Users install and run this skill independently under the Apache-2.0 license.
+- Users install and operate this skill independently under the Apache-2.0 license.
