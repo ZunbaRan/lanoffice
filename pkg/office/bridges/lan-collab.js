@@ -119,12 +119,29 @@
       }
     };
 
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+      return ok;
+    }
+
     document.getElementById('__lo_share_btn__').onclick = async () => {
       try {
         const st = await fetch('/api/v1/status').then(r => r.json());
         const base = st.lan_url || location.origin;
         const shareUrl = `${base}${location.pathname}${location.search}`;
-        await navigator.clipboard.writeText(shareUrl);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(shareUrl);
+        } else if (!fallbackCopy(shareUrl)) {
+          prompt('请复制局域网协作链接：', shareUrl);
+        }
         window.__LANOFFICE_TOAST__('已复制局域网协作链接：' + shareUrl, false);
       } catch (_) {
         window.__LANOFFICE_TOAST__('局域网链接：' + location.href, false);
