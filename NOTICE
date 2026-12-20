@@ -1,0 +1,28 @@
+LanOffice
+Copyright 2026 ZunbaRan and LanOffice Contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+================================================================================
+UPSTREAM & THIRD-PARTY ATTRIBUTIONS
+================================================================================
+
+1. GenOffice (https://github.com/genspark-ai/genoffice)
+   Copyright (c) Genspark AI / GenOffice Contributors
+   Licensed under the Apache License, Version 2.0.
+   LanOffice builds and embeds the pure-browser web renderers and office format
+   engines (Docs, PDF, Slides, Sheets) from GenOffice, adapted with a browser
+   HTTP/WebSocket bridge and LAN real-time collaboration overlay, without the
+   proprietary/cloud account shell. All original Apache-2.0 license notices and
+   upstream attribution are preserved.
+
+2. Agent Lite (https://github.com/ZunbaRan/agent-lite)
+   Copyright (c) 2026 ZunbaRan
+   The LAN real-time collaboration foundation (`pkg/lanhub`) and the self-owned
+   lightweight Artifacts Studio editors (`pkg/artifacts`: Docs, Sheets, Slides,
+   Design Canvas, Whiteboard, Design System, Verify UI) originate from Agent Lite
+   and are extracted here as an independent, standalone Apache-2.0 project.
+
+3. Open-source dependencies used by built web renderers (including TipTap,
+   ProseMirror, pdfjs-dist, pdf-lib, JSZip, React, and bundled open fonts) remain
+   under their respective open-source licenses (MIT / Apache-2.0 / OFL).

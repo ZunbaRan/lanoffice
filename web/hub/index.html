@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LanOffice · 局域网协作办公与 Artifacts 工作台</title>
+  <style>
+    :root {
+      --bg: #F6F7FA;
+      --surface: #FFFFFF;
+      --surface-2: #EEF2F8;
+      --ink: #181B22;
+      --muted: #5F6675;
+      --border: rgba(24, 27, 34, 0.10);
+      --brand: #3E63DD;
+      --brand-soft: rgba(62, 99, 221, 0.10);
+      --green: #299764;
+      --purple: #6D5A9E;
+      --amber: #D97706;
+      --red: #C83E3E;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 64px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+      padding: 18px 22px; box-shadow: 0 6px 24px rgba(15, 23, 42, 0.04); margin-bottom: 24px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, #3E63DD, #6D5A9E);
+      color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 17px; letter-spacing: -0.5px;
+    }
+    .brand h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.2px; }
+    .brand p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+    .lan-pill {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      background: var(--surface-2); border-radius: 999px; padding: 6px 8px 6px 14px; font-size: 12.5px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); display: inline-block; }
+    code.url { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--ink); font-weight: 600; }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--ink);
+      border-radius: 10px; padding: 7px 13px; font-size: 12.5px; font-weight: 500;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    .btn:hover { background: #F0F3F9; border-color: rgba(24,27,34,0.18); }
+    .btn.primary { background: var(--brand); color: #fff; border-color: transparent; }
+    .btn.primary:hover { background: #3354C4; }
+    .btn.pill { border-radius: 999px; padding: 5px 12px; }
+    .section-hdr {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      margin: 28px 0 14px;
+    }
+    .section-hdr h2 { margin: 0; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .section-hdr .sub { font-size: 12.5px; color: var(--muted); font-weight: 400; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .dropzone {
+      border: 1.5px dashed rgba(62, 99, 221, 0.32); background: rgba(62, 99, 221, 0.03);
+      border-radius: var(--radius); padding: 14px 18px; margin-bottom: 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      font-size: 13px; color: var(--muted); transition: border-color 0.15s, background 0.15s;
+    }
+    .dropzone.over { border-color: var(--brand); background: rgba(62, 99, 221, 0.09); color: var(--ink); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px; display: flex; flex-direction: column; gap: 10px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+      transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
+    }
+    .card:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(15, 23, 42, 0.07); border-color: rgba(62,99,221,0.28); }
+    .card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .badge {
+      display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px;
+    }
+    .b-docs { background: #EBF1FF; color: #2B50C7; }
+    .b-pdf { background: #FDECEC; color: #B91C1C; }
+    .b-slides { background: #FEF3E2; color: #B45309; }
+    .b-sheets { background: #E6F6EE; color: #166534; }
+    .b-studio { background: #F1EDFA; color: #5B4591; }
+    .peers { font-size: 11.5px; color: var(--green); font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+    .card-title { font-size: 14.5px; font-weight: 600; word-break: break-word; line-height: 1.35; }
+    .card-meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 10px; }
+    .card-foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 6px; }
+    .empty {
+      background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius);
+      padding: 28px; text-align: center; color: var(--muted); font-size: 13px;
+    }
+    .toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: #181B22; color: #fff; padding: 10px 16px; border-radius: 12px;
+      font-size: 13px; display: none; z-index: 9999; box-shadow: 0 12px 28px rgba(0,0,0,0.24);
+    }
+    .footer-note {
+      margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
+      font-size: 12px; color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <div class="logo">LO</div>
+        <div>
+          <h1>LanOffice 局域网协作工作台</h1>
+          <p>严肃版式 Office（GenOffice Apache-2.0）+ 轻协作 Artifacts 7 件套 + 30Hz 局域网实时协同</p>
+        </div>
+      </div>
+      <div class="lan-pill">
+        <span class="dot"></span>
+        <span>局域网地址</span>
+        <code class="url" id="lanUrl">正在获取…</code>
+        <button class="btn pill primary" id="copyLanBtn">复制局域网入口</button>
+        <button class="btn pill" id="nickBtn">昵称</button>
+      </div>
+    </div>
+
+    <div class="section-hdr">
+      <h2>严肃版式 Office <span class="sub">原件无损编辑 · 局域网实时彩标与批注</span></h2>
+      <div class="actions">
+        <button class="btn primary" onclick="createOffice('docs')">+ 新建 Word (.docx)</button>
+        <button class="btn" onclick="createOffice('pdf')">+ 新建 PDF</button>
+        <button class="btn" onclick="createOffice('slides')">+ 新建 PPT (.pptx)</button>
+        <button class="btn" onclick="createOffice('sheets')">+ 新建 Excel (.xlsx)</button>
+        <label class="btn" style="cursor:pointer;">
+          上传本地 Office 文件
+          <input type="file" id="uploadInput" accept=".docx,.pdf,.pptx,.xlsx" style="display:none;" />
+        </label>
+      </div>
+    </div>
+
+    <div class="dropzone" id="dropzone">
+      <span>将本机 <code>.docx</code> / <code>.pdf</code> / <code>.pptx</code> / <code>.xlsx</code> 文件拖到这里，立即加入局域网协作房间（零云端上传）</span>
+      <span id="engineStatus" style="font-size:12px;"></span>
+    </div>
+
+    <div class="grid" id="officeGrid"></div>
+
+    <div class="section-hdr">
+      <h2>轻协作工坊（Artifacts Studio · 7 件套） <span class="sub">纯 Go 零依赖 · 无限画布 / 白板 / 轻文档 / 85+ 公式表 / PPTX 直出</span></h2>
+      <div class="actions">
+        <button class="btn" onclick="createStudio('docs')">+ 轻文档</button>
+        <button class="btn" onclick="createStudio('sheets')">+ 公式表格</button>
+        <button class="btn" onclick="createStudio('slides')">+ 轻幻灯片</button>
+        <button class="btn" onclick="createStudio('design')">+ 设计画布</button>
+        <button class="btn" onclick="createStudio('whiteboard')">+ 无限白板</button>
+        <button class="btn" onclick="createStudio('design-system')">+ 设计系统</button>
+      </div>
+    </div>
+
+    <div class="grid" id="studioGrid"></div>
+
+    <div class="footer-note">
+      <span>Apache-2.0 Open Source · 零云端 · 纯局域网协作</span>
+      <span id="versionInfo">LanOffice</span>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let serverStatus = {};
+
+    function getNick() {
+      let n = localStorage.getItem('lanoffice_user_name');
+      if (!n) {
+        n = '成员-' + Math.random().toString(36).slice(2, 5).toUpperCase();
+        localStorage.setItem('lanoffice_user_name', n);
+      }
+      return n;
+    }
+    function updateNickUI() {
+      document.getElementById('nickBtn').textContent = '我：' + getNick();
+    }
+    document.getElementById('nickBtn').onclick = () => {
+      const next = prompt('设置你在局域网协作中的昵称：', getNick());
+      if (next && next.trim()) {
+        localStorage.setItem('lanoffice_user_name', next.trim());
+        updateNickUI();
+      }
+    };
+    updateNickUI();
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.style.display = 'block';
+      clearTimeout(t._tm);
+      t._tm = setTimeout(() => { t.style.display = 'none'; }, 2800);
+    }
+
+    async function copyText(text, label) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast((label || '已复制') + '：' + text);
+      } catch (_) {
+        prompt('请手动复制链接：', text);
+      }
+    }
+
+    function fmtSize(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    function fmtTime(ms) {
+      if (!ms) return '';
+      return new Date(ms).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function kindLabel(k) {
+      return { docs: 'Word · DOCX', pdf: 'PDF', slides: 'PPT · PPTX', sheets: 'Excel · XLSX' }[k] || k;
+    }
+
+    async function refreshAll() {
+      const [st, off, stu] = await Promise.all([
+        fetch('/api/v1/status').then(r => r.json()).catch(() => ({})),
+        fetch('/api/office/files').then(r => r.json()).catch(() => ({ files: [], availability: {} })),
+        fetch('/api/v1/studio/list').then(r => r.json()).catch(() => ({ artifacts: [] })),
+      ]);
+      serverStatus = st;
+      const lanBase = st.lan_url || location.origin;
+      document.getElementById('lanUrl').textContent = lanBase;
+      document.getElementById('copyLanBtn').onclick = () => copyText(lanBase, '已复制局域网工作台地址');
+      document.getElementById('versionInfo').textContent = `LanOffice ${st.version || 'v0.1.0'} · 工作目录：${st.workspace || ''}`;
+
+      const avail = off.availability || {};
+      const readyList = ['docs', 'pdf', 'slides', 'sheets'].filter(k => avail[k]);
+      document.getElementById('engineStatus').textContent = readyList.length
+        ? 'GenOffice 已就绪：' + readyList.map(k => k.toUpperCase()).join(' / ')
+        : '提示：运行 ./scripts/build-office.sh 构建 GenOffice 前端包';
+
+      const oGrid = document.getElementById('officeGrid');
+      const files = off.files || [];
+      if (!files.length) {
+        oGrid.innerHTML = '<div class="empty" style="grid-column:1/-1;">工作区暂无严肃 Office 文件，点击上方按钮新建或拖入本地 .docx / .pdf / .pptx / .xlsx。</div>';
+      } else {
+        oGrid.innerHTML = files.map(f => {
+          const openPath = `/office/${f.kind}/?doc=${encodeURIComponent(f.id)}`;
+          const shareUrl = `${lanBase}${openPath}`;
+          return `
+            <div class="card">
+              <div class="card-top">
+                <span class="badge b-${f.kind}">${kindLabel(f.kind)}</span>
+                ${f.peer_count > 0 ? `<span class="peers"><span class="dot"></span>${f.peer_count} 人在线</span>` : `<span style="font-size:11.5px;color:var(--muted);">v${f.version}</span>`}
+              </div>
+              <div class="card-title">${f.name.replace(/</g, '&lt;')}</div>
+              <div class="card-meta">
+                <span>${fmtSize(f.size)}</span>
+                <span>${fmtTime(f.updated_at_ms)}</span>
+                ${f.updated_by ? `<span>最后保存：${f.updated_by.replace(/</g, '&lt;')}</span>` : ''}
+              </div>
+              <div class="card-foot">
+                <a class="btn primary" href="${openPath}" target="_blank">打开协同编辑</a>
+                <button class="btn" onclick="copyText('${shareUrl.replace(/'/g, "\\'")}', '已复制局域网协作链接')">分享链接</button>
+                <a class="btn" href="/api/office/files/${encodeURIComponent(f.id)}/raw" download="${f.name.replace(/"/g, '')}">下载</a>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      const sGrid = document.getElementById('studioGrid');
+      const arts = stu.artifacts || [];
+      if (!arts.length) {
+        sGrid.innerHTML = '<div class="empty" style="grid-column:1/-1;">暂无轻协作项目，点击上方按钮新建轻文档、公式表、幻灯片、设计画布或无限白板。</div>';
+      } else {
+        sGrid.innerHTML = arts.map(a => {
+          const isLocal = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+          const localOpen = isLocal ? (a.open_path || a.url) : (a.lan_url || a.open_path || a.url);
+          const shareUrl = a.lan_url || `${lanBase}${a.open_path || ''}`;
+          return `
+            <div class="card">
+              <div class="card-top">
+                <span class="badge b-studio">${a.type}</span>
+                <span style="font-size:11.5px;color:var(--green);">局域网就绪</span>
+              </div>
+              <div class="card-title">${(a.title || a.id).replace(/</g, '&lt;')}</div>
+              <div class="card-meta"><span>${a.root_rel || ''}</span></div>
+              <div class="card-foot">
+                <a class="btn primary" href="${localOpen}" target="_blank">打开工坊</a>
+                <button class="btn" onclick="copyText('${shareUrl.replace(/'/g, "\\'")}', '已复制局域网分享链接')">分享链接</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    async function createOffice(kind) {
+      const defaults = { docs: '新建公文合同', pdf: '新建审阅PDF', slides: '新建汇报PPT', sheets: '新建预算表' };
+      const title = prompt('请输入文件名称：', defaults[kind] || '新建文件');
+      if (!title || !title.trim()) return;
+      const res = await fetch('/api/office/files/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind, title: title.trim(), author: getNick() }),
+      });
+      if (!res.ok) { showToast('创建失败'); return; }
+      const rec = await res.json();
+      await refreshAll();
+      window.open(`/office/${rec.kind}/?doc=${encodeURIComponent(rec.id)}`, '_blank');
+    }
+
+    async function createStudio(type) {
+      const defaults = { docs: '项目协作轻文档', sheets: '预算与排期公式表', slides: '产品方案汇报', design: '界面交互原型画布', whiteboard: '架构头脑风暴白板', 'design-system': '品牌设计系统' };
+      const title = prompt('请输入工坊项目标题：', defaults[type] || '新建项目');
+      if (!title || !title.trim()) return;
+      const res = await fetch('/api/v1/studio/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, title: title.trim() }),
+      });
+      if (!res.ok) { showToast('创建失败'); return; }
+      const item = await res.json();
+      await refreshAll();
+      window.open(item.open_path || item.url, '_blank');
+    }
+
+    async function uploadFile(file) {
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('author', getNick());
+      const res = await fetch('/api/office/files/upload', { method: 'POST', body: fd });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast('上传失败：' + (err.error || res.status));
+        return;
+      }
+      const rec = await res.json();
+      showToast('已导入局域网工作区：' + rec.name);
+      await refreshAll();
+    }
+
+    document.getElementById('uploadInput').addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) uploadFile(e.target.files[0]);
+      e.target.value = '';
+    });
+
+    const dz = document.getElementById('dropzone');
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault(); dz.classList.remove('over');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]);
+    });
+
+    refreshAll();
+    setInterval(refreshAll, 5000);
+  </script>
+</body>
+</html>

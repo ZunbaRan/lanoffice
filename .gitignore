@@ -1,0 +1,24 @@
+# Binaries & build outputs
+/bin/
+/lanoffice
+/lanoffice.exe
+*.dmg
+*.tar.gz
+*.zip
+
+# Workspace & runtime state
+/.lanoffice/
+/workspace/
+*.log
+.DS_Store
+
+# Node / Rust local build caches
+node_modules/
+target/
+.vite/
+
+# Keep small placeholder/README in web/office-dist; built assets can be regenerated via scripts/build-office.sh or bundled in release builds
+/web/office-dist/docs/
+/web/office-dist/pdf/
+/web/office-dist/slides/
+/web/office-dist/sheets/
