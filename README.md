@@ -67,7 +67,7 @@ lanoffice serve --port 7890 --name "主办人" --agent-name "Lawrence" --agent-a
 启动后终端会直接打印本机地址与局域网分享地址：
 
 ```text
-  LanOffice 0.3.0 is running!
+  LanOffice 0.3.1 is running!
   ───────────────────────────────────────────────
   Local Workspace : http://127.0.0.1:7890
   LAN Share URL   : http://192.168.x.x:7890
@@ -102,6 +102,9 @@ lanoffice new design "移动端首页原型"
 lanoffice new sheet "Q3预算与排期测算"
 lanoffice new slide "技术方案评审"
 lanoffice new doc "项目需求文档"
+
+# 渲染高清 Retina 2x PNG 预览图（适合跨渠道“图文并茂”交付：局域网外看图，局域网内点链接交互）
+lanoffice capture <id-or-file> --out "$(pwd)/preview.png"
 
 # 列出当前所有文件、Artifacts 项目及在线人数
 lanoffice list
