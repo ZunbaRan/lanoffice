@@ -112,6 +112,10 @@ func runServe(args []string) {
 	rpcBridge := fs.String("rpc-bridge", "", "Optional headless office-bridge URL for stateful Slides/Sheets RPC (e.g. http://127.0.0.1:7891)")
 	hostName := fs.String("name", "LanOffice Host", "Host display name in LAN rooms")
 	seed := fs.Bool("seed", true, "Seed starter sample documents when workspace is empty")
+	agentAdapter := fs.String("agent-adapter", "auto", "Agent bridge adapter: auto | opencode | none")
+	opencodeURL := fs.String("opencode-url", "http://127.0.0.1:4096", "Running OpenCode server URL to attach to (e.g. Lawrence's opencode serve)")
+	agentName := fs.String("agent-name", "Lawrence", "Display name of the bridged Agent in UI & LAN cursors")
+	agentAllowLAN := fs.Bool("agent-allow-lan", false, "Allow LAN colleagues to directly trigger Agent runs (default: host approves)")
 	_ = fs.Parse(args)
 
 	absWS, err := filepath.Abs(*dir)
@@ -138,7 +142,17 @@ func runServe(args []string) {
 	if err != nil {
 		log.Fatalf("init office store: %v", err)
 	}
+	watchStop := make(chan struct{})
+	defer close(watchStop)
+	officeStore.StartWatchLoop(watchStop)
+
 	officeSvc := office.NewService(officeStore, *officeDist, *rpcBridge)
+	agentBridge := office.NewAgentBridge(office.AgentConfig{
+		Adapter:     *agentAdapter,
+		OpenCodeURL: *opencodeURL,
+		AgentName:   *agentName,
+		AllowLAN:    *agentAllowLAN,
+	}, officeStore)
 
 	// Auto-open existing studio artifacts on disk
 	openExistingStudioArtifacts(studioSrv, studioRoot)
@@ -180,8 +194,9 @@ func runServe(args []string) {
 	mux.Handle("/rooms", lanHandler)
 	mux.Handle("/rooms/", lanHandler)
 
-	// 3. GenOffice Strict Office SPAs + REST API + optional RPC proxy
+	// 3. GenOffice Strict Office SPAs + REST API + optional RPC proxy + OpenCode/Lawrence Agent Bridge
 	officeSvc.RegisterRoutes(mux)
+	agentBridge.RegisterRoutes(mux)
 
 	// 4. Unified Workspace Control API (/api/v1/...) for Hub UI, CLI & AI Agents
 	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, r *http.Request) {
@@ -341,6 +356,7 @@ func runServe(args []string) {
 	fmt.Printf("  LAN Share URL   : %s\n", lanBase)
 	fmt.Printf("  Workspace Dir   : %s\n", absWS)
 	fmt.Printf("  GenOffice Dist  : %s (%v)\n", *officeDist, officeSvc.AppAvailability())
+	fmt.Printf("  Agent Bridge    : %s (%s -> %s, allow-lan=%v)\n", *agentName, *agentAdapter, *opencodeURL, *agentAllowLAN)
 	fmt.Printf("  ───────────────────────────────────────────────\n\n")
 
 	srv := &http.Server{Handler: mux}
@@ -407,16 +423,31 @@ func runOpen(args []string) {
 	fs := flag.NewFlagSet("open", flag.ExitOnError)
 	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
 	author := fs.String("author", "CLI", "Author name")
+	inPlace := fs.Bool("in-place", false, "Mount file in-place without copying out of its workspace directory (ideal for Lawrence thread workspaces)")
+	workDir := fs.String("dir", "", "Optional working directory bound to this document for OpenCode sessions (defaults to file's parent dir)")
+	parentSession := fs.String("session", "", "Optional OpenCode case session ID (ses_xxx) available for --fork")
 	_ = fs.Parse(args)
 	if fs.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "usage: lanoffice open [--server URL] <file.docx|pdf|pptx|xlsx>")
+		fmt.Fprintln(os.Stderr, "usage: lanoffice open [--in-place] [--dir DIR] [--session SES_ID] [--server URL] <file.docx|pdf|pptx|xlsx>")
 		os.Exit(1)
 	}
 	abs, err := filepath.Abs(fs.Arg(0))
 	if err != nil {
 		log.Fatal(err)
 	}
-	rec := postJSON(*server+"/api/office/files/import", map[string]any{"path": abs, "author": *author})
+	wd := strings.TrimSpace(*workDir)
+	if wd != "" {
+		if absWD, err := filepath.Abs(wd); err == nil {
+			wd = absWD
+		}
+	}
+	rec := postJSON(*server+"/api/office/files/import", map[string]any{
+		"path":              abs,
+		"author":            *author,
+		"in_place":          *inPlace,
+		"work_dir":          wd,
+		"parent_session_id": strings.TrimSpace(*parentSession),
+	})
 	st := getJSON(*server + "/api/v1/status")
 	lanBase, _ := st["lan_url"].(string)
 	if lanBase == "" {
@@ -425,7 +456,7 @@ func runOpen(args []string) {
 	kind, _ := rec["kind"].(string)
 	id, _ := rec["id"].(string)
 	path := fmt.Sprintf("/office/%s/?doc=%s", kind, id)
-	fmt.Printf("Opened : %v\nLocal  : %s%s\nLAN    : %s%s\nRoomID : %v\n", rec["name"], *server, path, lanBase, path, rec["room_id"])
+	fmt.Printf("Opened : %v (in_place=%v)\nPath   : %v\nLocal  : %s%s\nLAN    : %s%s\nRoomID : %v\n", rec["name"], rec["in_place"], rec["path"], *server, path, lanBase, path, rec["room_id"])
 }
 
 func runNew(args []string) {

@@ -137,14 +137,25 @@ func (svc *Service) handleImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Path   string `json:"path"`
-		Author string `json:"author"`
+		Path            string `json:"path"`
+		Author          string `json:"author"`
+		InPlace         bool   `json:"in_place"`
+		WorkDir         string `json:"work_dir"`
+		ParentSessionID string `json:"parent_session_id"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	rec, err := svc.Store.ImportLocalPath(req.Path, req.Author)
+	var (
+		rec FileRecord
+		err error
+	)
+	if req.InPlace {
+		rec, err = svc.Store.MountLocalPath(req.Path, req.WorkDir, req.ParentSessionID, req.Author)
+	} else {
+		rec, err = svc.Store.ImportLocalPath(req.Path, req.Author)
+	}
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return

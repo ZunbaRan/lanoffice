@@ -26,19 +26,24 @@ const (
 	KindSheets Kind = "sheets"
 )
 
-// FileRecord describes a managed strict-Office file in the LAN workspace.
+// FileRecord describes a managed or in-place mounted strict-Office file in the LAN workspace.
 type FileRecord struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Kind        Kind   `json:"kind"`
-	Path        string `json:"path"`
-	Size        int64  `json:"size"`
-	SHA256      string `json:"sha256"`
-	Version     int    `json:"version"`
-	UpdatedAtMs int64  `json:"updated_at_ms"`
-	UpdatedBy   string `json:"updated_by,omitempty"`
-	RoomID      string `json:"room_id"`
-	PeerCount   int    `json:"peer_count"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Kind            Kind   `json:"kind"`
+	Path            string `json:"path"`
+	WorkDir         string `json:"work_dir"`
+	InPlace         bool   `json:"in_place,omitempty"`
+	Size            int64  `json:"size"`
+	SHA256          string `json:"sha256"`
+	Version         int    `json:"version"`
+	UpdatedAtMs     int64  `json:"updated_at_ms"`
+	UpdatedBy       string `json:"updated_by,omitempty"`
+	RoomID          string `json:"room_id"`
+	PeerCount       int    `json:"peer_count"`
+	DocSessionID    string `json:"doc_session_id,omitempty"`
+	ParentSessionID string `json:"parent_session_id,omitempty"`
+	SessionMode     string `json:"session_mode,omitempty"` // "doc" (default) | "fork"
 }
 
 // Comment represents a LAN review comment attached to a strict-Office file.
@@ -52,34 +57,40 @@ type Comment struct {
 	CreatedAtMs int64  `json:"created_at_ms"`
 }
 
-// RevisionEntry describes an archived snapshot created before a save overwrites disk.
-type RevisionEntry struct {
-	Version   int    `json:"version"`
-	SHA256    string `json:"sha256"`
-	Size      int64  `json:"size"`
-	SavedBy   string `json:"saved_by,omitempty"`
-	SavedAtMs int64  `json:"saved_at_ms"`
-	FileName  string `json:"file_name"`
+// MountedLink tracks an external file mounted in-place (e.g. inside a Lawrence thread workspace).
+type MountedLink struct {
+	Path            string `json:"path"`
+	WorkDir         string `json:"work_dir"`
+	ParentSessionID string `json:"parent_session_id,omitempty"`
+}
+
+// SessionBinding stores the OpenCode session attached to a document.
+type SessionBinding struct {
+	DocSessionID    string `json:"doc_session_id,omitempty"`
+	ParentSessionID string `json:"parent_session_id,omitempty"`
+	Mode            string `json:"mode,omitempty"` // "doc" | "fork"
 }
 
 type metaState struct {
-	Versions map[string]int       `json:"versions"`
-	Authors  map[string]string    `json:"authors"`
-	Comments map[string][]Comment `json:"comments"`
+	Versions map[string]int            `json:"versions"`
+	Authors  map[string]string         `json:"authors"`
+	Comments map[string][]Comment      `json:"comments"`
+	Mounts   map[string]MountedLink    `json:"mounts"`
+	Sessions map[string]SessionBinding `json:"sessions"`
 }
 
 // Store manages strict-Office files (.docx/.pdf/.pptx/.xlsx) under a workspace directory
-// and wires each document to a live lanhub collaborative room.
+// as well as in-place mounted external files, wiring each document to a live lanhub room.
 type Store struct {
-	mu          sync.RWMutex
-	rootDir     string
-	officeDir   string
-	metaDir     string
-	historyDir  string
-	hub         *lanhub.Hub
-	hostName    string
-	files       map[string]*FileRecord
-	meta        metaState
+	mu         sync.RWMutex
+	rootDir    string
+	officeDir  string
+	metaDir    string
+	historyDir string
+	hub        *lanhub.Hub
+	hostName   string
+	files      map[string]*FileRecord
+	meta       metaState
 }
 
 func NewStore(workspaceDir string, hub *lanhub.Hub, hostName string) (*Store, error) {
@@ -113,6 +124,8 @@ func NewStore(workspaceDir string, hub *lanhub.Hub, hostName string) (*Store, er
 			Versions: map[string]int{},
 			Authors:  map[string]string{},
 			Comments: map[string][]Comment{},
+			Mounts:   map[string]MountedLink{},
+			Sessions: map[string]SessionBinding{},
 		},
 	}
 	s.loadMetaLocked()
@@ -123,6 +136,7 @@ func NewStore(workspaceDir string, hub *lanhub.Hub, hostName string) (*Store, er
 }
 
 func (s *Store) OfficeDir() string { return s.officeDir }
+func (s *Store) Hub() *lanhub.Hub  { return s.hub }
 
 func KindFromExt(name string) (Kind, bool) {
 	switch strings.ToLower(filepath.Ext(name)) {
@@ -139,8 +153,8 @@ func KindFromExt(name string) (Kind, bool) {
 	}
 }
 
-func stableIDForName(name string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(name))))
+func stableIDForKey(key string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(key))))
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -173,6 +187,12 @@ func (s *Store) loadMetaLocked() {
 		if m.Comments == nil {
 			m.Comments = map[string][]Comment{}
 		}
+		if m.Mounts == nil {
+			m.Mounts = map[string]MountedLink{}
+		}
+		if m.Sessions == nil {
+			m.Sessions = map[string]SessionBinding{}
+		}
 		s.meta = m
 	}
 }
@@ -204,31 +224,50 @@ func (s *Store) ensureRoomLocked(rec *FileRecord) {
 	}, false)
 }
 
-// Rescan discovers all supported strict-Office files inside workspace/office.
+// Rescan discovers all managed files in workspace/office plus persisted in-place mounts.
 func (s *Store) Rescan() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	entries, err := os.ReadDir(s.officeDir)
-	if err != nil {
-		return err
-	}
 	seen := map[string]bool{}
-	for _, entry := range entries {
-		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "~$") {
-			continue
+
+	// 1. Managed files under workspace/office/
+	if entries, err := os.ReadDir(s.officeDir); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || strings.HasPrefix(entry.Name(), "~$") {
+				continue
+			}
+			kind, ok := KindFromExt(entry.Name())
+			if !ok {
+				continue
+			}
+			fullPath := filepath.Join(s.officeDir, entry.Name())
+			id := stableIDForKey(entry.Name())
+			rec, err := s.indexFileLocked(id, fullPath, entry.Name(), kind, s.officeDir, false)
+			if err != nil {
+				continue
+			}
+			seen[rec.ID] = true
 		}
-		kind, ok := KindFromExt(entry.Name())
+	}
+
+	// 2. Persisted in-place external mounts (e.g. Lawrence thread workspace files)
+	for id, m := range s.meta.Mounts {
+		kind, ok := KindFromExt(m.Path)
 		if !ok {
 			continue
 		}
-		fullPath := filepath.Join(s.officeDir, entry.Name())
-		rec, err := s.indexFileLocked(fullPath, entry.Name(), kind)
+		workDir := m.WorkDir
+		if strings.TrimSpace(workDir) == "" {
+			workDir = filepath.Dir(m.Path)
+		}
+		rec, err := s.indexFileLocked(id, m.Path, filepath.Base(m.Path), kind, workDir, true)
 		if err != nil {
 			continue
 		}
 		seen[rec.ID] = true
 	}
+
 	for id := range s.files {
 		if !seen[id] {
 			delete(s.files, id)
@@ -237,7 +276,7 @@ func (s *Store) Rescan() error {
 	return nil
 }
 
-func (s *Store) indexFileLocked(fullPath, name string, kind Kind) (*FileRecord, error) {
+func (s *Store) indexFileLocked(id, fullPath, name string, kind Kind, workDir string, inPlace bool) (*FileRecord, error) {
 	info, err := os.Stat(fullPath)
 	if err != nil {
 		return nil, err
@@ -248,30 +287,162 @@ func (s *Store) indexFileLocked(fullPath, name string, kind Kind) (*FileRecord, 
 	}
 	sum := sha256.Sum256(raw)
 	hashHex := hex.EncodeToString(sum[:])
-	id := stableIDForName(name)
 	ver := s.meta.Versions[id]
 	if ver <= 0 {
 		ver = 1
 		s.meta.Versions[id] = ver
 	}
+	sb := s.meta.Sessions[id]
+	mode := sb.Mode
+	if mode == "" {
+		mode = "doc"
+	}
+	parentSid := sb.ParentSessionID
+	if parentSid == "" {
+		if m, ok := s.meta.Mounts[id]; ok {
+			parentSid = m.ParentSessionID
+		}
+	}
 	rec := &FileRecord{
-		ID:          id,
-		Name:        name,
-		Kind:        kind,
-		Path:        fullPath,
-		Size:        info.Size(),
-		SHA256:      hashHex,
-		Version:     ver,
-		UpdatedAtMs: info.ModTime().UnixMilli(),
-		UpdatedBy:   s.meta.Authors[id],
-		RoomID:      "office-" + id,
+		ID:              id,
+		Name:            name,
+		Kind:            kind,
+		Path:            fullPath,
+		WorkDir:         workDir,
+		InPlace:         inPlace,
+		Size:            info.Size(),
+		SHA256:          hashHex,
+		Version:         ver,
+		UpdatedAtMs:     info.ModTime().UnixMilli(),
+		UpdatedBy:       s.meta.Authors[id],
+		RoomID:          "office-" + id,
+		DocSessionID:    sb.DocSessionID,
+		ParentSessionID: parentSid,
+		SessionMode:     mode,
 	}
 	s.files[id] = rec
 	s.ensureRoomLocked(rec)
 	return rec, nil
 }
 
-// List returns all managed strict-Office files sorted by most recently updated first.
+// StartWatchLoop periodically detects out-of-band disk edits (e.g. by OpenCode / Lawrence / Word)
+// and broadcasts live update notifications to every connected LAN peer.
+func (s *Store) StartWatchLoop(stopCh <-chan struct{}) {
+	go func() {
+		ticker := time.NewTicker(1500 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopCh:
+				return
+			case <-ticker.C:
+				s.checkAllDiskChanges()
+			}
+		}
+	}()
+}
+
+func (s *Store) checkAllDiskChanges() {
+	s.mu.RLock()
+	ids := make([]string, 0, len(s.files))
+	for id := range s.files {
+		ids = append(ids, id)
+	}
+	s.mu.RUnlock()
+	for _, id := range ids {
+		s.CheckDiskChange(id, "")
+	}
+}
+
+// CheckDiskChange inspects whether a file's on-disk content changed outside browser SaveBytes,
+// bumps its version, and notifies all connected peers over lanhub.
+func (s *Store) CheckDiskChange(id string, actorName string) (FileRecord, bool) {
+	s.mu.Lock()
+	rec, ok := s.files[id]
+	if !ok || rec == nil {
+		s.mu.Unlock()
+		return FileRecord{}, false
+	}
+	info, err := os.Stat(rec.Path)
+	if err != nil {
+		s.mu.Unlock()
+		return FileRecord{}, false
+	}
+	if info.ModTime().UnixMilli() == rec.UpdatedAtMs && info.Size() == rec.Size {
+		s.mu.Unlock()
+		return *rec, false
+	}
+	raw, err := os.ReadFile(rec.Path)
+	if err != nil || len(raw) == 0 {
+		s.mu.Unlock()
+		return FileRecord{}, false
+	}
+	sum := sha256.Sum256(raw)
+	hashHex := hex.EncodeToString(sum[:])
+	if hashHex == rec.SHA256 {
+		rec.UpdatedAtMs = info.ModTime().UnixMilli()
+		s.mu.Unlock()
+		return *rec, false
+	}
+	if strings.TrimSpace(actorName) == "" {
+		actorName = "外部编辑 / Agent"
+	}
+	s.meta.Versions[id]++
+	s.meta.Authors[id] = actorName
+	s.saveMetaLocked()
+	updated, err := s.indexFileLocked(id, rec.Path, rec.Name, rec.Kind, rec.WorkDir, rec.InPlace)
+	s.mu.Unlock()
+	if err != nil {
+		return FileRecord{}, false
+	}
+	s.broadcastUpdated(updated, actorName)
+	return *updated, true
+}
+
+func (s *Store) broadcastUpdated(updated *FileRecord, actorName string) {
+	if s.hub == nil || updated == nil {
+		return
+	}
+	if rm := s.hub.GetRoom(updated.RoomID); rm != nil {
+		if strings.TrimSpace(actorName) == "" {
+			actorName = s.hostName
+		}
+		actorKind := "human"
+		if strings.HasPrefix(actorName, "✦") {
+			actorKind = "agent"
+		}
+		rm.EmitRoomEvent(lanhub.Participant{
+			ID:   "office-save",
+			Name: actorName,
+			Kind: actorKind,
+		}, lanhub.RoomEvent{
+			Kind:      "office_doc_updated",
+			ActorName: actorName,
+			ActorKind: actorKind,
+			TargetID:  updated.ID,
+			Text:      updated.Name,
+			Count:     updated.Version,
+		})
+	}
+}
+
+// SetSessionBinding persists the active OpenCode session binding for a document.
+func (s *Store) SetSessionBinding(id string, sb SessionBinding) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sb.Mode == "" {
+		sb.Mode = "doc"
+	}
+	s.meta.Sessions[id] = sb
+	s.saveMetaLocked()
+	if rec, ok := s.files[id]; ok && rec != nil {
+		rec.DocSessionID = sb.DocSessionID
+		rec.ParentSessionID = sb.ParentSessionID
+		rec.SessionMode = sb.Mode
+	}
+}
+
+// List returns all managed & mounted strict-Office files sorted by most recently updated first.
 func (s *Store) List() []FileRecord {
 	_ = s.Rescan()
 	s.mu.RLock()
@@ -392,7 +563,7 @@ func (s *Store) PutFile(fileName string, data []byte, author string) (FileRecord
 		_ = os.Remove(tmpPath)
 		return FileRecord{}, err
 	}
-	id := stableIDForName(clean)
+	id := stableIDForKey(clean)
 	if s.meta.Versions[id] <= 0 {
 		s.meta.Versions[id] = 1
 	} else {
@@ -402,15 +573,15 @@ func (s *Store) PutFile(fileName string, data []byte, author string) (FileRecord
 		s.meta.Authors[id] = strings.TrimSpace(author)
 	}
 	s.saveMetaLocked()
-	rec, err := s.indexFileLocked(fullPath, clean, kind)
+	rec, err := s.indexFileLocked(id, fullPath, clean, kind, s.officeDir, false)
 	if err != nil {
 		return FileRecord{}, err
 	}
 	return *rec, nil
 }
 
-// SaveBytes atomically updates an existing managed file, archives the previous revision,
-// and broadcasts a real-time LAN sync event to all peers in the file's lanhub room.
+// SaveBytes atomically updates an existing managed or in-place mounted file,
+// archives the previous revision, and broadcasts a real-time LAN sync event.
 func (s *Store) SaveBytes(id string, data []byte, author string) (FileRecord, error) {
 	if len(data) == 0 {
 		return FileRecord{}, errors.New("empty save payload")
@@ -421,7 +592,6 @@ func (s *Store) SaveBytes(id string, data []byte, author string) (FileRecord, er
 		s.mu.Unlock()
 		return FileRecord{}, os.ErrNotExist
 	}
-	// Snapshot previous version before overwriting
 	if prevBytes, err := os.ReadFile(rec.Path); err == nil && len(prevBytes) > 0 {
 		revDir := filepath.Join(s.historyDir, id)
 		_ = os.MkdirAll(revDir, 0o755)
@@ -444,32 +614,12 @@ func (s *Store) SaveBytes(id string, data []byte, author string) (FileRecord, er
 		s.meta.Authors[id] = strings.TrimSpace(author)
 	}
 	s.saveMetaLocked()
-	updated, err := s.indexFileLocked(rec.Path, rec.Name, rec.Kind)
+	updated, err := s.indexFileLocked(id, rec.Path, rec.Name, rec.Kind, rec.WorkDir, rec.InPlace)
 	s.mu.Unlock()
 	if err != nil {
 		return FileRecord{}, err
 	}
-
-	// Broadcast live LAN sync event so all connected browsers see the fresh save immediately!
-	if s.hub != nil {
-		if rm := s.hub.GetRoom(updated.RoomID); rm != nil {
-			actorName := updated.UpdatedBy
-			if actorName == "" {
-				actorName = s.hostName
-			}
-			rm.EmitRoomEvent(lanhub.Participant{
-				ID:   "office-save",
-				Name: actorName,
-				Kind: "human",
-			}, lanhub.RoomEvent{
-				Kind:      "office_doc_updated",
-				ActorName: actorName,
-				TargetID:  updated.ID,
-				Text:      updated.Name,
-				Count:     updated.Version,
-			})
-		}
-	}
+	s.broadcastUpdated(updated, updated.UpdatedBy)
 	return *updated, nil
 }
 
@@ -480,6 +630,55 @@ func (s *Store) ImportLocalPath(srcPath string, author string) (FileRecord, erro
 		return FileRecord{}, err
 	}
 	return s.PutFile(filepath.Base(srcPath), raw, author)
+}
+
+// MountLocalPath mounts an existing local file in-place without moving or copying it out
+// of its original directory (ideal for Lawrence thread workspaces).
+func (s *Store) MountLocalPath(srcPath, workDir, parentSessionID, author string) (FileRecord, error) {
+	absPath, err := filepath.Abs(strings.TrimSpace(srcPath))
+	if err != nil {
+		return FileRecord{}, err
+	}
+	info, err := os.Stat(absPath)
+	if err != nil || info.IsDir() {
+		return FileRecord{}, fmt.Errorf("file not accessible: %s", absPath)
+	}
+	kind, ok := KindFromExt(absPath)
+	if !ok {
+		return FileRecord{}, errors.New("only .docx, .pdf, .pptx, and .xlsx files are supported")
+	}
+	if strings.TrimSpace(workDir) == "" {
+		workDir = filepath.Dir(absPath)
+	} else if absWD, err := filepath.Abs(workDir); err == nil {
+		workDir = absWD
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	id := stableIDForKey("inplace:" + absPath)
+	s.meta.Mounts[id] = MountedLink{
+		Path:            absPath,
+		WorkDir:         workDir,
+		ParentSessionID: strings.TrimSpace(parentSessionID),
+	}
+	if strings.TrimSpace(author) != "" {
+		s.meta.Authors[id] = strings.TrimSpace(author)
+	}
+	if strings.TrimSpace(parentSessionID) != "" {
+		sb := s.meta.Sessions[id]
+		sb.ParentSessionID = strings.TrimSpace(parentSessionID)
+		if sb.Mode == "" {
+			sb.Mode = "doc"
+		}
+		s.meta.Sessions[id] = sb
+	}
+	s.saveMetaLocked()
+	rec, err := s.indexFileLocked(id, absPath, filepath.Base(absPath), kind, workDir, true)
+	if err != nil {
+		return FileRecord{}, err
+	}
+	return *rec, nil
 }
 
 func (s *Store) ListComments(id string) []Comment {

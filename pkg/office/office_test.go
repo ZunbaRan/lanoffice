@@ -70,6 +70,33 @@ func TestBlankOfficeTemplatesAndStoreLifecycle(t *testing.T) {
 		t.Fatalf("updated_by = %q, want Bob", updated.UpdatedBy)
 	}
 
+	// Test In-Place Mount + External Disk Change Detection
+	extDir := t.TempDir()
+	extDoc, err := NewBlankDOCX("原地挂载测试")
+	if err != nil {
+		t.Fatal(err)
+	}
+	extPath := filepath.Join(extDir, "case_contract.docx")
+	if err := os.WriteFile(extPath, extDoc, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mounted, err := store.MountLocalPath(extPath, extDir, "ses_case_001", "Lawrence")
+	if err != nil {
+		t.Fatalf("MountLocalPath: %v", err)
+	}
+	if !mounted.InPlace || mounted.Path != extPath || mounted.WorkDir != extDir {
+		t.Fatalf("unexpected mounted record: %+v", mounted)
+	}
+	// Simulate OpenCode modifying the file externally on disk
+	extDoc2, _ := NewBlankDOCX("原地挂载测试-修订后")
+	if err := os.WriteFile(extPath, extDoc2, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	updatedMount, changed := store.CheckDiskChange(mounted.ID, "✦ Lawrence")
+	if !changed || updatedMount.Version != mounted.Version+1 {
+		t.Fatalf("expected CheckDiskChange to detect external edit, changed=%v ver=%d", changed, updatedMount.Version)
+	}
+
 	// Test Comments
 	c, err := store.AddComment(target.ID, "Bob", "human", "", "请核对第三条金额")
 	if err != nil {

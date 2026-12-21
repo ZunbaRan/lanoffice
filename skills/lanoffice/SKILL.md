@@ -45,10 +45,27 @@ Read `lan_url` (e.g. `http://192.168.x.x:7890`) from `lanoffice status` and alwa
 ## 3. Common Workflows
 
 ### Open an existing local Word / PDF / PPT / Excel file for LAN collaboration
+Use `--in-place` when opening files inside a thread/case workspace (such as **Lawrence / OpenCode**) so the file is edited in place without moving it outside the workspace sandbox:
+
 ```bash
+# In-place mount (recommended for OpenCode / Lawrence thread workspaces)
+lanoffice open --in-place /path/to/thread/contract.docx --dir "$(pwd)" --author "Lawrence"
+
+# Or copy/import a standalone file into LanOffice's managed workspace
 lanoffice open /path/to/contract.docx --author "AI助手"
 ```
-This imports the file into `workspace/office/`, attaches a live LAN room (`office-<id>`), and prints both local and LAN shareable URLs.
+This attaches a live LAN room (`office-<id>`), monitors disk changes automatically, and prints both local and LAN shareable URLs.
+
+### Bridging Editor Requests Directly to OpenCode / Lawrence
+Start `lanoffice serve` with the OpenCode adapter (auto-enabled when `opencode` is in `PATH`):
+
+```bash
+lanoffice serve --port 7890 --dir ./workspace --agent-adapter opencode --opencode-url http://127.0.0.1:4096 --agent-name "Lawrence"
+```
+- The native `Genspark` sidebar is hidden automatically and replaced by the right-hand **「✦ Lawrence + 局域网批注」** drawer.
+- Users default to **「仅当前文档（快）」** (fresh lightweight document session) and can switch to **「继承本案会话（Fork）」** (`opencode run --attach ... --fork`) anytime without triggering external chat outbound delivery.
+- Add `--agent-allow-lan` on trusted intranets if LAN teammates should execute Agent prompts directly without host approval.
+- **Safety rule when executing prompts from LanOffice**: modify the target local file in place (preserving Track Changes & comments) and reply in the session text only—**never** call external outbound messaging tools (`lawrence send` / `dm`).
 
 ### Create a new strict Office file or lightweight Artifact
 ```bash
