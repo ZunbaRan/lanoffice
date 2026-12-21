@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ZunbaRan/lanoffice/pkg/apps"
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts"
 	"github.com/ZunbaRan/lanoffice/pkg/daemon"
 	"github.com/ZunbaRan/lanoffice/pkg/lanhub"
@@ -28,7 +29,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.3.2"
+const Version = "0.4.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -143,7 +144,7 @@ func runEnsure(args []string) {
 	fs := flag.NewFlagSet("ensure", flag.ExitOnError)
 	port := fs.Int("port", 7890, "Preferred listen port when starting fresh")
 	dir := fs.String("dir", daemon.DefaultHubDir(), "Global hub directory (default ~/.lanoffice/hub)")
-	hostName := fs.String("name", "主办人", "Host display name in LAN rooms")
+	hostName := fs.String("name", "Host", "Host display name in LAN rooms")
 	agentAdapter := fs.String("agent-adapter", "auto", "Agent bridge adapter: auto | opencode | none")
 	opencodeURL := fs.String("opencode-url", "http://127.0.0.1:4096", "Running OpenCode server URL")
 	agentName := fs.String("agent-name", "Lawrence", "Display name of the bridged Agent")
@@ -239,7 +240,7 @@ func runServe(args []string) {
 	dir := fs.String("dir", daemon.DefaultHubDir(), "Global hub directory (default ~/.lanoffice/hub)")
 	officeDist := fs.String("office-dist", defaultOfficeDist(), "Directory holding built GenOffice web renderers (docs, pdf, slides, sheets)")
 	rpcBridge := fs.String("rpc-bridge", "", "Optional headless office-bridge URL for stateful Slides/Sheets RPC (e.g. http://127.0.0.1:7891)")
-	hostName := fs.String("name", "主办人", "Host display name in LAN rooms")
+	hostName := fs.String("name", "Host", "Host display name in LAN rooms")
 	seed := fs.Bool("seed", true, "Seed starter sample documents when workspace is empty")
 	agentAdapter := fs.String("agent-adapter", "auto", "Agent bridge adapter: auto | opencode | none")
 	opencodeURL := fs.String("opencode-url", "http://127.0.0.1:4096", "Running OpenCode server URL to attach to (e.g. Lawrence's opencode serve)")
@@ -304,21 +305,21 @@ func runServe(args []string) {
 		if !agentBridge.Enabled() {
 			return
 		}
-		studioSrv.EmitAgentStep(ev.ArtifactID, *agentName, "start", fmt.Sprintf("收到 %s 的评论指令，正在处理…", ev.SenderName))
+		studioSrv.EmitAgentStep(ev.ArtifactID, *agentName, "start", fmt.Sprintf("Processing comment from %s…", ev.SenderName))
 		reply, _, err := agentBridge.RunStudioPrompt(ev.ArtifactID, ev.Root, ev.Prompt, func(step string) {
 			studioSrv.EmitAgentStep(ev.ArtifactID, *agentName, "act", step)
 		})
 		if err != nil {
 			if ev.ThreadID != "" {
-				_ = studioSrv.ReplyFromAgent(ev.ArtifactID, ev.ThreadID, *agentName, "执行异常："+err.Error(), false)
+				_ = studioSrv.ReplyFromAgent(ev.ArtifactID, ev.ThreadID, *agentName, "Execution error: "+err.Error(), false)
 			}
-			studioSrv.EmitAgentStep(ev.ArtifactID, *agentName, "done", "执行失败")
+			studioSrv.EmitAgentStep(ev.ArtifactID, *agentName, "done", "Failed")
 			return
 		}
 		if ev.ThreadID != "" {
 			_ = studioSrv.ReplyFromAgent(ev.ArtifactID, ev.ThreadID, *agentName, reply, false)
 		} else {
-			studioSrv.EmitAgentStep(ev.ArtifactID, *agentName, "done", "已完成处理")
+			studioSrv.EmitAgentStep(ev.ArtifactID, *agentName, "done", "Completed")
 		}
 	})
 
@@ -388,6 +389,16 @@ func runServe(args []string) {
 	officeSvc.RegisterRoutes(mux)
 	agentBridge.RegisterRoutes(mux)
 
+	// 3b. Personal Artifacts App Service (per-Owner Vaults: Calendar & Subscriptions)
+	ownersRoot := filepath.Join(daemon.HomeDir(), "owners")
+	appsStore, err := apps.NewStore(ownersRoot)
+	if err != nil {
+		log.Fatalf("init owner apps store: %v", err)
+	}
+	appsResolver := apps.NewOwnerResolver("", "", *opencodeURL)
+	appsSvc := apps.NewService(appsStore, appsResolver, localBase, lanBase)
+	appsSvc.RegisterRoutes(mux)
+
 	// 4. Unified Workspace Control API (/api/v1/...) with Option B Case-Level LAN Isolation
 	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		isHost, allowedWS, ok := office.AuthorizeHubScope(r, officeStore)
@@ -398,12 +409,15 @@ func runServe(args []string) {
 			"lan_url":        lanBase,
 			"port":           actualPort,
 			"office_apps":    officeSvc.AppAvailability(),
+			"apps_enabled":   true,
 			"is_host":        isHost,
 			"lan_restricted": !ok,
 			"workspace_id":   allowedWS,
 		}
 		if isHost {
 			resp["workspace"] = absWS
+			resp["owners_dir"] = ownersRoot
+			resp["owner_vaults"] = len(appsStore.ListVaults())
 			resp["lan_ips"] = lanhub.DetectLANIPv4s()
 			resp["office_count"] = len(officeStore.List())
 			resp["studio_count"] = len(studioSrv.ListOpen())
@@ -800,19 +814,19 @@ func seedStarterWorkspace(officeStore *office.Store, studioSrv *artifacts.Server
 	if cwd, err := os.Getwd(); err == nil {
 		benchDoc := filepath.Join(cwd, "docs", "benchmark", "strict-word", "complex_torture_test.docx")
 		if _, err := os.Stat(benchDoc); err == nil {
-			_, _ = officeStore.ImportLocalPath(benchDoc, "LanOffice 示例")
+			_, _ = officeStore.ImportLocalPath(benchDoc, "LanOffice Sample")
 		}
 	}
 	if len(officeStore.List()) == 0 {
-		_, _ = officeStore.CreateNew(office.KindDocs, "团队协作周报模板", "LanOffice")
+		_, _ = officeStore.CreateNew(office.KindDocs, "Team Weekly Report Template", "LanOffice")
 	}
-	_, _ = officeStore.CreateNew(office.KindPDF, "LanOffice_PDF_审阅示例", "LanOffice")
+	_, _ = officeStore.CreateNew(office.KindPDF, "LanOffice_PDF_Review_Sample", "LanOffice")
 	wbDir := filepath.Join(studioRoot, "welcome-whiteboard")
 	if _, err := os.Stat(wbDir); os.IsNotExist(err) {
 		if _, err := studioSrv.Open(artifacts.OpenRequest{
 			Root:      wbDir,
 			Type:      artifacts.TypeWhiteboard,
-			Title:     "局域网头脑风暴白板",
+			Title:     "LAN Brainstorming Whiteboard",
 			SessionID: "lanoffice",
 			Create:    true,
 		}); err == nil {
@@ -1197,7 +1211,7 @@ func runAgentAct(args []string) {
 	roomID := fs.String("room", "", "Target LAN room ID (e.g. office-<id>)")
 	actor := fs.String("actor", "✦ AI Agent", "Agent display name")
 	phase := fs.String("phase", "act", "start | move | act | done")
-	summary := fs.String("summary", "正在审阅文档", "Action badge text")
+	summary := fs.String("summary", "Reviewing document", "Action badge text")
 	_ = fs.Parse(reorderFlagsFirst(args, nil))
 	if *roomID == "" {
 		log.Fatal("--room is required")
