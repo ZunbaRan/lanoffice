@@ -295,10 +295,9 @@ html, body { margin: 0; height: 100%; background: var(--m3-surface); color: var(
 <span class="cmt-quote-main">锚点：<strong id="cmt-anchor-label">全局设计系统</strong></span>
 <button type="button" class="btn sm" id="reset-anchor-btn" style="padding:2px 9px;flex-shrink:0;">重置</button>
 </div>
-<textarea id="cmt-input" placeholder="输入评审意见（例如：将品牌主色深色模式对比度提升至 AAA，或补齐语义色阶）…"></textarea>
+<textarea id="cmt-input" placeholder="输入批注，输入 @Lawrence 可提问或要求修改设计令牌…"></textarea>
 <div style="display:flex;gap:6px;justify-content:flex-end;">
-<button type="button" class="btn sm" id="add-cmt-btn">仅存批注</button>
-<button type="button" class="btn sm agent-tonal" id="send-agent-cmt-btn">发给 Agent 修改</button>
+<button type="button" class="btn sm primary" id="add-cmt-btn">添加批注</button>
 </div>
 </div>
 </aside>
@@ -970,7 +969,7 @@ const msgs = (t.messages || []).map((m) => (
 )).join('');
 return (
 '<div class="cmt-card" data-thread-id="' + escapeHtml(t.id) + '"><div class="cmt-quote"><span class="cmt-quote-main">#' + escapeHtml(t.n || '') + ' · ' + escapeHtml(t.label || t.anchor) + '</span>' +
-(state.cmtFilter !== 'resolved' ? '<div style="display:flex;gap:4px;flex-shrink:0;"><button type="button" class="btn sm agent-tonal" data-cmt-send="' + escapeHtml(t.id) + '">发给 Agent</button><button type="button" class="btn sm" data-cmt-resolve="' + escapeHtml(t.id) + '">解决</button></div>' : '<span class="badge pass">已解决</span>') +
+(state.cmtFilter !== 'resolved' ? '<div style="display:flex;gap:4px;flex-shrink:0;"><button type="button" class="btn sm" data-cmt-resolve="' + escapeHtml(t.id) + '">解决</button></div>' : '<span class="badge pass">已解决</span>') +
 '</div>' +
 msgs +
 '</div>'
@@ -1352,7 +1351,7 @@ showToast('提交批注失败：' + err.message);
 }
 }
 $('add-cmt-btn').addEventListener('click', () => { void createComment(false); });
-$('send-agent-cmt-btn').addEventListener('click', () => { void createComment(true); });
+$('send-agent-cmt-btn')?.addEventListener('click', () => { void createComment(true); });
 $('rail-list').addEventListener('click', async (e) => {
 const sendBtn = e.target.closest('button[data-cmt-send]');
 if (sendBtn) {

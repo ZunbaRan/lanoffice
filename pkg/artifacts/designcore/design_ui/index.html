@@ -397,10 +397,9 @@ html:root[data-al-skin="softdark"] .al-sheen-fallback::after,html:root[data-al-s
 <button type="button" class="filter-tab-btn" data-filter="all">全部</button>
 </div>
 <div id="general-cmt-box" style="display:none;flex-direction:column;gap:6px;padding:6px 0 10px;">
-<textarea class="textarea-input" id="general-cmt-input" placeholder="输入针对当前画板或整体流程的修改意见…"></textarea>
+<textarea class="textarea-input" id="general-cmt-input" placeholder="输入批注，输入 @Lawrence 可提问或要求修改画板…"></textarea>
 <div style="display:flex;justify-content:flex-end;gap:6px;">
-<button type="button" class="btn xs" id="general-cmt-save-btn">仅保存</button>
-<button type="button" class="btn xs agent" id="general-cmt-agent-btn"><span>✦ 发给 Agent 修改</span></button>
+<button type="button" class="btn xs primary" id="general-cmt-save-btn">添加批注</button>
 </div>
 </div>
 </div>
@@ -422,10 +421,9 @@ html:root[data-al-skin="softdark"] .al-sheen-fallback::after,html:root[data-al-s
 <button type="button" class="chip-btn" data-prompt="请优化此处的内边距、对齐节奏与圆角细节">优化间距圆角</button>
 <button type="button" class="chip-btn" data-prompt="请为该组件补充真实的点击交互反馈与状态切换">补充交互状态</button>
 </div>
-<textarea class="textarea-input" id="pin-comment-input" placeholder="输入批注说明或希望 Agent 执行的改稿要求…"></textarea>
-<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-<button type="button" class="btn sm" id="pin-save-only-btn">保存批注</button>
-<button type="button" class="btn sm agent" id="pin-send-agent-btn"><span>✦ 发给 Agent 修改</span></button>
+<textarea class="textarea-input" id="pin-comment-input" placeholder="输入批注说明，输入 @Lawrence 可直接让助手改稿…"></textarea>
+<div style="display:flex;align-items:center;justify-content:flex-end;gap:6px;">
+<button type="button" class="btn sm primary" id="pin-save-only-btn">添加批注</button>
 </div>
 </div>
 <div class="modal-backdrop" id="board-modal">
@@ -1797,7 +1795,7 @@ return(
 (isResolved?'<span class="badge pass">已解决</span>':'')+
 '</div><div style="display:flex;align-items:center;gap:3px;">'+
 (commentable
-?'<button type="button" class="btn xs agent" data-tact="send-agent" data-tid="'+esc(t.id)+'" title="再次唤醒 Agent 处理此批注">发给 Agent</button><button type="button" class="btn xs" data-tact="toggle-resolve" data-tid="'+esc(t.id)+'" data-resolved="'+(isResolved?'1':'0')+'">'+(isResolved?'重开':'解决')+'</button><button type="button" class="icon-btn" data-tact="remove" data-tid="'+esc(t.id)+'" title="删除批注">✕</button>'
+?'<button type="button" class="btn xs" data-tact="toggle-resolve" data-tid="'+esc(t.id)+'" data-resolved="'+(isResolved?'1':'0')+'">'+(isResolved?'重开':'解决')+'</button><button type="button" class="icon-btn" data-tact="remove" data-tid="'+esc(t.id)+'" title="删除批注">✕</button>'
 :'')+
 '</div></div><div class="thread-context-block"><div class="thread-anchor-line" title="'+esc(t.anchor)+'">'+esc(t.anchor||t.label)+'</div>'+
 (t.detail?'<div class="thread-quote-text">'+esc(t.detail)+'</div>':'')+'</div>'+
@@ -2806,7 +2804,7 @@ $('pin-comment-input').value=chip.dataset.prompt;
 $('pin-comment-input').focus();
 });
 $('pin-save-only-btn').addEventListener('click',()=>{void submitPinnedComment(false);});
-$('pin-send-agent-btn').addEventListener('click',()=>{void submitPinnedComment(true);});
+$('pin-send-agent-btn')?.addEventListener('click',()=>{void submitPinnedComment(true);});
 $('cmt-filter-tabs').addEventListener('click',(e)=>{
 const btn=e.target.closest('button[data-filter]');
 if(!btn||btn.dataset.filter===state.commentFilter)return;
@@ -2862,7 +2860,7 @@ if(sendToAgent&&!state.saving)setSaveStatus('pass','已保存');
 }
 }
 $('general-cmt-save-btn').addEventListener('click',()=>{void submitGeneralComment(false);});
-$('general-cmt-agent-btn').addEventListener('click',()=>{void submitGeneralComment(true);});
+$('general-cmt-agent-btn')?.addEventListener('click',()=>{void submitGeneralComment(true);});
 $('threads-scroll').addEventListener('click',async(e)=>{
 const actBtn=e.target.closest('button[data-tact]');
 if(actBtn){

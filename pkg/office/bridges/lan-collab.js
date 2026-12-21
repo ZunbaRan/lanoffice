@@ -1543,16 +1543,82 @@
       ta.setSelectionRange(ta.value.length, ta.value.length);
     };
 
-    function formatBodyHtml(text) {
-      const escaped = escHtml(text);
+    function formatInlineMd(raw) {
       const safeName = agentName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const agentRe = new RegExp(`(@(?:${safeName}|lawrence|ai|agent|助手))`, 'gi');
-      let out = escaped.replace(agentRe, '<span class="lo-mention-tag">$1</span>');
+      let out = escHtml(raw);
+      out = out.replace(/`([^`]+)`/g, '<code style="font-family:ui-monospace,Menlo,monospace;font-size:11.5px;padding:1px 4px;border-radius:4px;background:#F1F5F9;">$1</code>');
+      out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      out = out.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+      out = out.replace(agentRe, '<span class="lo-mention-tag">$1</span>');
       out = out.replace(/(^|[\s，,。：:])(@[^\s@<>&]{1,20})/g, (m, pre, tag) => {
         if (tag.toLowerCase() === '@' + agentName.toLowerCase()) return m;
         return `${pre}<span class="lo-mention-tag human">${tag}</span>`;
       });
       return out;
+    }
+
+    function formatBodyHtml(text) {
+      let src = String(text || '').replace(/\r\n/g, '\n');
+      src = src.replace(/\|\s*\|\s*(?=-{2,}|[^\n|]+\|)/g, '|\n|');
+      src = src.replace(/([^\n|])\s*(\|[^\n]+\|\n\|[\s:\-|]+\|)/g, '$1\n$2');
+      const blocks = [];
+      src = src.replace(/```([^\n]*)\n([\s\S]*?)```/g, (_, _lang, code) => {
+        const idx = blocks.length;
+        blocks.push(`<pre style="margin:6px 0;padding:8px;border-radius:6px;overflow-x:auto;background:#F8FAFC;border:1px solid #E2E8F0;font-size:11.5px;"><code>${escHtml(code.replace(/\n$/, ''))}</code></pre>`);
+        return `\n@@CB_${idx}@@\n`;
+      });
+      const lines = src.split('\n');
+      const html = [];
+      let i = 0;
+      while (i < lines.length) {
+        const ln = lines[i];
+        if (!ln.trim()) { i++; continue; }
+        const cb = ln.trim().match(/^@@CB_(\d+)@@$/);
+        if (cb) { html.push(blocks[parseInt(cb[1], 10)]); i++; continue; }
+        if (/^\s*\|.*\|\s*$/.test(ln)) {
+          const rows = [];
+          let j = i;
+          while (j < lines.length && /^\s*\|.*\|\s*$/.test(lines[j])) {
+            rows.push(lines[j].trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()));
+            j++;
+          }
+          if (rows.length >= 2 && rows[1].every(c => /^:?-{2,}:?$/.test(c))) {
+            const thead = `<thead><tr>${rows[0].map(c => `<th style="padding:4px 7px;border-bottom:1px solid #E2E8F0;background:#F8FAFC;text-align:left;font-weight:600;white-space:nowrap;">${formatInlineMd(c)}</th>`).join('')}</tr></thead>`;
+            const tbody = `<tbody>${rows.slice(2).map(r => `<tr>${r.map(c => `<td style="padding:4px 7px;border-bottom:1px solid #F1F5F9;vertical-align:top;">${formatInlineMd(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+            html.push(`<div style="margin:6px 0;overflow-x:auto;border:1px solid #E2E8F0;border-radius:6px;"><table style="width:100%;border-collapse:collapse;font-size:11.5px;line-height:1.45;">${thead}${tbody}</table></div>`);
+            i = j;
+            continue;
+          }
+        }
+        const hm = ln.match(/^(#{1,4})\s+(.+)$/);
+        if (hm) { html.push(`<div style="font-weight:600;margin:6px 0 3px;">${formatInlineMd(hm[2])}</div>`); i++; continue; }
+        if (/^\s*>\s?/.test(ln)) {
+          const bq = [];
+          while (i < lines.length && /^\s*>\s?/.test(lines[i])) { bq.push(formatInlineMd(lines[i].replace(/^\s*>\s?/, ''))); i++; }
+          html.push(`<blockquote style="margin:5px 0;padding:4px 9px;border-left:3px solid #2563EB;background:#F8FAFC;color:#475569;border-radius:0 5px 5px 0;">${bq.join('<br/>')}</blockquote>`);
+          continue;
+        }
+        if (/^\s*[-*•]\s+/.test(ln)) {
+          const ul = [];
+          while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) { ul.push(`<li>${formatInlineMd(lines[i].replace(/^\s*[-*•]\s+/, ''))}</li>`); i++; }
+          html.push(`<ul style="margin:4px 0 6px;padding-left:18px;">${ul.join('')}</ul>`);
+          continue;
+        }
+        if (/^\s*\d+\.\s+/.test(ln)) {
+          const ol = [];
+          while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) { ol.push(`<li>${formatInlineMd(lines[i].replace(/^\s*\d+\.\s+/, ''))}</li>`); i++; }
+          html.push(`<ol style="margin:4px 0 6px;padding-left:18px;">${ol.join('')}</ol>`);
+          continue;
+        }
+        const pl = [];
+        while (i < lines.length && lines[i].trim() && !/^\s*\|.*\|\s*$/.test(lines[i]) && !/^(#{1,4})\s+/.test(lines[i]) && !/^\s*>\s?/.test(lines[i]) && !/^\s*[-*•]\s+/.test(lines[i]) && !/^\s*\d+\.\s+/.test(lines[i]) && !/^@@CB_\d+@@$/.test(lines[i].trim())) {
+          pl.push(formatInlineMd(lines[i]));
+          i++;
+        }
+        html.push(`<p style="margin:0 0 5px;">${pl.join('<br/>')}</p>`);
+      }
+      return html.join('');
     }
 
     function renderComments(items) {

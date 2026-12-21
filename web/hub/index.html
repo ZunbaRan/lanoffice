@@ -226,6 +226,13 @@
     const qs = new URLSearchParams(location.search);
     const urlWs = qs.get('ws') || '';
     const urlTok = qs.get('t') || '';
+    try {
+      if (urlWs && urlTok) {
+        sessionStorage.setItem('lanoffice_hub_return', location.href);
+      } else if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+        sessionStorage.setItem('lanoffice_hub_return', '/');
+      }
+    } catch (_) {}
     let state = {
       isHost: false,
       lanRestricted: false,

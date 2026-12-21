@@ -384,10 +384,9 @@ html, body { margin: 0; height: 100%; background: var(--m3-surface); color: var(
        <span class="cmt-quote-main">锚点：<strong id="cmt-anchor-label">当前幻灯片</strong></span>
        <span id="marks-count-badge" class="badge warn" style="display:none">0 处红笔标记</span>
       </div>
-      <textarea id="cmt-input" placeholder="输入针对本页或圈选区域的改稿意见（如：将三张指标卡改为深色对比底，字号放大）…"></textarea>
+      <textarea id="cmt-input" placeholder="输入批注，输入 @Lawrence 可提问或要求修改本页幻灯片…"></textarea>
       <div style="display:flex;gap:6px;justify-content:flex-end;">
-       <button type="button" class="btn sm" id="save-cmt-btn">仅存批注</button>
-       <button type="button" class="btn sm agent-tonal" id="send-cmt-agent-btn">发给 Agent 修改</button>
+       <button type="button" class="btn sm primary" id="save-cmt-btn">添加批注</button>
       </div>
      </div>
     </aside>
@@ -1445,7 +1444,6 @@ html, body { margin: 0; height: 100%; background: var(--m3-surface); color: var(
         '<span class="cmt-quote-main">#' + t.n + ' · ' + escapeHtml(t.label || t.anchor) + '</span>' +
         (state.cmtFilter !== 'resolved' ? (
          '<div style="display:flex;gap:4px;flex-shrink:0;">' +
-          '<button type="button" class="btn sm agent-tonal" data-cmt-send="' + escapeHtml(t.id) + '">发给 Agent</button>' +
           '<button type="button" class="btn sm" data-cmt-resolve="' + escapeHtml(t.id) + '">解决</button>' +
          '</div>'
         ) : '<span class="badge pass">已解决</span>') +
@@ -1854,7 +1852,7 @@ html, body { margin: 0; height: 100%; background: var(--m3-surface); color: var(
     renderCommentsRail();
    });
    $('save-cmt-btn').addEventListener('click', () => { void submitSlideComment(false); });
-   $('send-cmt-agent-btn').addEventListener('click', () => { void submitSlideComment(true); });
+   $('send-cmt-agent-btn')?.addEventListener('click', () => { void submitSlideComment(true); });
    $('pins-overlay').addEventListener('click', (e) => {
     const pin = e.target.closest('.slide-pin');
     if (pin) $('right-rail').classList.remove('collapsed');

@@ -203,7 +203,7 @@ html:root[data-al-skin="softdark"] .al-sheen-fallback::after,html:root[data-al-s
 </div><canvas id="minimap-canvas" width="372" height="228"></canvas></div>
 </div><aside class="right-rail" id="right-rail"><div class="rail-header"><span>批注讨论 (<span id="rail-open-count">0</span>)</span><button type="button" class="btn sm" id="rail-pin-mode-btn" title="切换到打点批注工具">+ 图元打点</button>
 </div><div class="rail-composer"><div class="anchor-tag" id="composer-anchor-box"><span id="composer-anchor-label" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">锚点：全局白板</span><button type="button" class="cam-btn" id="clear-anchor-btn" style="padding:0 4px;font-size:11px;display:none;">清除</button>
-</div><textarea class="textarea-sm" id="new-comment-input" placeholder="输入针对选中节点或架构方案的评审意见…"></textarea><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;"><label style="font-size:11.5px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="auto-send-agent-chk" /><span>提交并立即发给 Agent</span></label>
+</div><textarea class="textarea-sm" id="new-comment-input" placeholder="输入批注，输入 @Lawrence 可提问或要求修改白板…"></textarea><div style="display:flex;justify-content:flex-end;align-items:center;gap:6px;">
 <button type="button" class="btn sm primary" id="create-comment-btn"><span>添加批注</span></button>
 </div></div>
 <div class="rail-tabs" id="wb-cmt-tabs" data-al-tabs role="tablist"><button type="button" class="rail-tab-btn active" data-filter="open">待处理 (<span id="wb-cnt-open">0</span>)</button><button type="button" class="rail-tab-btn" data-filter="resolved">已解决 (<span id="wb-cnt-resolved">0</span>)</button><button type="button" class="rail-tab-btn" data-filter="all">全部</button></div>
@@ -2549,7 +2549,7 @@ detail: anc?.quote || '',
 location: anc ? { elementId: anc.elementId, x: anc.x, y: anc.y, quote: anc.quote } : {},
 text
 };
-const sendNow = $('auto-send-agent-chk').checked;
+const sendNow = Boolean($('auto-send-agent-chk')?.checked);
 const createBtn = $('create-comment-btn');
 setBtnBusyShimmer(createBtn, true);
 if (sendNow) setSaveStatus('brand', '✦ 正在发送给 Agent…');
@@ -2621,7 +2621,6 @@ return (
 `<div class="cmt-head">` +
 `<button type="button" class="btn sm${focused ? ' active' : ''}" data-cmt-act="locate" data-thread-id="${escapeHtml(t.id)}" aria-label="#${escapeHtml(t.n)} 定位">#${escapeHtml(t.n)} 定位</button>` +
 `<div style="display:flex;gap:4px;">` +
-(commentable && !isResolved ? `<button type="button" class="btn sm iris-tonal" data-cmt-act="send-agent" data-thread-id="${escapeHtml(t.id)}">发给 Agent</button>` : '') +
 (commentable ? `<button type="button" class="btn sm" data-cmt-act="${isResolved ? 'reopen' : 'resolve'}" data-thread-id="${escapeHtml(t.id)}">${isResolved ? '重开' : '解决'}</button>` : '') +
 `</div>` +
 `</div>` +

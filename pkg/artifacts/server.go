@@ -1198,6 +1198,49 @@ func agentIdentityForViewer(r *http.Request, viewer Viewer) (actorID, actorName,
 	return actorID, actorName, ownerName
 }
 
+func isHostMachineRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	host := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	ipStr := ip.String()
+	for _, localIP := range lanhub.DetectLANIPv4s() {
+		if localIP == ipStr {
+			return true
+		}
+	}
+	return false
+}
+
+func hubReturnURLForRequest(r *http.Request) string {
+	if !isHostMachineRequest(r) {
+		return ""
+	}
+	host := r.Host
+	h, port, err := net.SplitHostPort(host)
+	if err != nil {
+		h = host
+		port = ""
+	}
+	if h == "127.0.0.1" || strings.EqualFold(h, "localhost") || h == "::1" {
+		return "/"
+	}
+	if port != "" {
+		return "http://127.0.0.1:" + port + "/"
+	}
+	return "http://127.0.0.1/"
+}
+
 func (s *Server) viewerForRequest(art *OpenArtifact, r *http.Request, isLANListener bool) (Viewer, error) {
 	if !isLANListener {
 		name := "Owner"
@@ -1620,8 +1663,9 @@ func (s *Server) handlePageAPI(art *OpenArtifact, route string, w http.ResponseW
 				"title": ReadIndexTitle(art.Root, art.Type),
 				"type":  art.Type,
 			},
-			"viewer": viewer,
-			"agent":  s.agentStatusOf(art),
+			"viewer":         viewer,
+			"agent":          s.agentStatusOf(art),
+			"hub_url":        hubReturnURLForRequest(r),
 			"uploadMaxBytes": uploadMax,
 			"stores":         stores,
 		})

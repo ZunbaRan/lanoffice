@@ -384,10 +384,9 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--m3-su
 </div>
 <div class="rail-compose">
 <span id="rail-anchor-label" class="rail-anchor-pill">锚点：Sheet1!A1</span>
-<textarea id="new-cmt-text" class="rail-textarea" placeholder="针对当前选中单元格添加评审批注，或发给 Agent 修改公式与数据…"></textarea>
+<textarea id="new-cmt-text" class="rail-textarea" placeholder="针对当前选中单元格添加批注，输入 @Lawrence 可提问或要求修改公式与数据…"></textarea>
 <div style="display:flex;justify-content:flex-end;gap:6px;">
-<button id="add-cmt-only-btn" class="btn sm tonal" type="button">添加批注</button>
-<button id="add-cmt-agent-btn" class="btn sm iris" type="button">✦ 添加并发给 Agent</button>
+<button id="add-cmt-only-btn" class="btn sm primary" type="button">添加批注</button>
 </div>
 </div>
 <div id="rail-list" class="rail-list al-scroll-fade"></div>
@@ -970,7 +969,6 @@ msgsHtml +
 `</div>` +
 `<div class="cmt-actions">` +
 `<button type="button" class="btn sm ghost" data-cmt-act="resolve" data-id="${escapeHtml(th.id)}">标记解决</button>` +
-`<button type="button" class="btn sm iris" data-cmt-act="send" data-id="${escapeHtml(th.id)}">✦ 发给 Agent</button>` +
 `</div>`
 ) : '') +
 `</div>`;
@@ -1406,7 +1404,7 @@ if (newCard) window.AgentLiteMotion?.sheenOnce?.(newCard, 'cmt:' + created.threa
 scheduleRender();
 showToast(sendToAgent ? '已添加单元格批注并发给 Agent' : '已添加单元格批注'); } catch (err) { showToast('批注提交失败：' + err.message);} }
 $('add-cmt-only-btn').addEventListener('click', () => void createCellComment(false));
-$('add-cmt-agent-btn').addEventListener('click', () => void createCellComment(true));
+$('add-cmt-agent-btn')?.addEventListener('click', () => void createCellComment(true));
 $('rail-list').addEventListener('click', async (e) => { const jumpBtn = e.target.closest('button[data-jump-anchor]');
 if (jumpBtn) { const { sheet, local } = splitSheetRange(jumpBtn.dataset.jumpAnchor);
 if (sheet) { const idx = state.sheets.findIndex((s) => s.name.toLowerCase() === sheet.toLowerCase());
