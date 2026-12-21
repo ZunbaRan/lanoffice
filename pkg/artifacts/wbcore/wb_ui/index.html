@@ -46,7 +46,7 @@ html, body{margin:0;width:100%;height:100%;background:var(--m3-surface);color:va
 .workspace{display:grid;grid-template-columns:minmax(0, 1fr) 320px;width:100%;height:100%;min-height:0;overflow:hidden;position:relative;background:var(--m3-surface);}
 .workspace.rail-collapsed{grid-template-columns:minmax(0, 1fr);}
 .workspace.rail-collapsed .right-rail{display:none;}
-.canvas-wrap{position:relative;min-width:0;min-height:0;margin:0 10px 10px 10px;border-radius:24px;background:var(--m3-lowest);border:none;box-shadow:none;overflow:hidden;touch-action:none;}
+.canvas-wrap{position:relative;min-width:0;min-height:0;margin:0 10px 10px 10px;border-radius:24px;background:var(--m3-lowest);border:none;box-shadow:none;overflow:hidden;touch-action:none;overscroll-behavior:none;}
 .canvas-wrap.cursor-grab{cursor:grab;}
 .canvas-wrap.cursor-grabbing{cursor:grabbing;}
 .canvas-wrap.cursor-crosshair{cursor:crosshair;}
@@ -2017,16 +2017,45 @@ renderScene();
 void diffAndPersistFromSnapshot(prevSnap);
 openInlineEditor(id, true);
 });
+let lastPinchZoomAt = 0;
+let safariGestureScale = 1;
 $('canvas-wrap').addEventListener('wheel', (e) => {
 if (e.target.closest('.tool-palette, .inspector, .inline-editor')) return;
 e.preventDefault();
-if (e.ctrlKey || e.metaKey || (!e.shiftKey && Math.abs(e.deltaX) === 0)) {
-const step = Math.max(-180, Math.min(180, e.deltaY));
-zoomAtScreenPoint(Math.exp(-step * 0.0025), e.clientX, e.clientY); } else {
-state.camera.panX -= (e.shiftKey && e.deltaX === 0) ? e.deltaY : e.deltaX;
-state.camera.panY -= (e.shiftKey && e.deltaX === 0) ? 0 : e.deltaY;
-updateCameraTransform();
+const unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 800 : 1);
+const dx = e.deltaX * unit;
+const dy = e.deltaY * unit;
+if (e.ctrlKey || e.metaKey) {
+lastPinchZoomAt = performance.now();
+const step = Math.max(-120, Math.min(120, dy));
+const k = Math.abs(dy) < 25 ? 0.0085 : 0.003;
+zoomAtScreenPoint(Math.exp(-step * k), e.clientX, e.clientY);
+return;
 }
+if (performance.now() - lastPinchZoomAt < 90) return;
+state.camera.panX -= (e.shiftKey && dx === 0) ? dy : dx;
+state.camera.panY -= (e.shiftKey && dx === 0) ? 0 : dy;
+updateCameraTransform();
+}, { passive: false });
+$('canvas-wrap').addEventListener('gesturestart', (e) => {
+e.preventDefault();
+safariGestureScale = e.scale || 1;
+lastPinchZoomAt = performance.now();
+}, { passive: false });
+$('canvas-wrap').addEventListener('gesturechange', (e) => {
+e.preventDefault();
+const cur = e.scale || 1;
+const factor = safariGestureScale > 0 ? (cur / safariGestureScale) : 1;
+safariGestureScale = cur;
+lastPinchZoomAt = performance.now();
+if (Number.isFinite(factor) && factor > 0.2 && factor < 5) {
+zoomAtScreenPoint(factor, e.clientX, e.clientY);
+}
+}, { passive: false });
+$('canvas-wrap').addEventListener('gestureend', (e) => {
+e.preventDefault();
+safariGestureScale = 1;
+lastPinchZoomAt = performance.now();
 }, { passive: false });
 function openInlineEditor(id, selectAll) {
 const el = state.elements[id];
