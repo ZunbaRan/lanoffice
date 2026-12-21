@@ -26,21 +26,25 @@ cp ~/.lanoffice-src/SKILL.md ~/.agents/skills/lanoffice/SKILL.md
 
 > Note: `lanoffice` automatically discovers `~/.lanoffice/office-dist` (or `--office-dist <path>` / `LANOFFICE_OFFICE_DIST`), so it can be launched from any working directory.
 
-## 2. Starting the LAN Server
+## 2. Starting the Host-Level Singleton Server (Multi-Workspace Safe)
 
-Check if a server is already running first:
+LanOffice enforces a **single host-level daemon** via an OS file lock (`~/.lanoffice/daemon.lock`) and discovery manifest (`~/.lanoffice/daemon.json`), so multiple workspaces (e.g. Lawrence case workspaces that each copy this skill) **never** spawn duplicate servers or collide on ports.
 
-```bash
-lanoffice status --server http://127.0.0.1:7890
-```
-
-If not running, launch it as a background process bound to `0.0.0.0` so teammates on the same LAN can join immediately:
+Always use the idempotent `lanoffice ensure` command first:
 
 ```bash
-lanoffice serve --port 7890 --dir ./workspace --name "主办人" --agent-adapter opencode --opencode-url http://127.0.0.1:4096 --agent-name "Lawrence"
+lanoffice ensure
 ```
 
-Read `lan_url` (e.g. `http://192.168.x.x:7890`) from `lanoffice status` and always present both `local_url` and `lan_url` to the user.
+- If the singleton server is already running, `lanoffice ensure` returns its `local_url` and `lan_url` in ~5 ms (`"already_running": true`) without starting a second instance.
+- If not running, it starts the detached singleton daemon (`~/.lanoffice/hub`), connected to local OpenCode (`http://127.0.0.1:4096`), and waits until healthy.
+- Calling `lanoffice serve` directly while another instance is running is strictly rejected.
+- All CLI commands (`open`, `new`, `list`, `check`, `delta`, `inspect`, `unmount`) automatically discover the active singleton from `~/.lanoffice/daemon.json`.
+
+### Workspace Grouping & Option B Case-Level LAN Isolation
+- Mounting a file (`lanoffice open <file> --dir "$(pwd)"`) or creating a Studio artifact (`lanoffice new whiteboard "架构图" --dir "$(pwd)"`) automatically binds it to the calling workspace (reading `[project] name` from `project.toml` if present, otherwise the directory name) while keeping files in place.
+- On the host (`127.0.0.1`), `/` shows all workspaces grouped in the left sidebar.
+- On the LAN (`192.168.x.x`), bare `/` is **locked** so guests never see unrelated cases; share either the specific document link (`LAN Doc`) or the tokenized single-workspace link (`LAN WS`, `/?ws=<id>&t=<token>`).
 
 ## 3. Progressive Document Change Sync Protocol (CRITICAL FOR CONTEXT EFFICIENCY)
 
@@ -93,25 +97,23 @@ lanoffice inspect /path/to/contract.docx --docx-comments
 ## 5. Common CLI Commands
 
 ```bash
-# Mount an existing local file in-place (recommended for OpenCode / case workspaces)
-lanoffice open --in-place /path/to/thread/contract.docx --dir "$(pwd)" --author "Lawrence"
+# Ensure host singleton is up, then mount a case file in-place (prints LAN Doc + LAN WS links)
+lanoffice ensure
+lanoffice open /path/to/case/contract.docx --dir "$(pwd)" --author "Lawrence"
 
-# Or copy/import a standalone file into LanOffice's managed workspace
-lanoffice open /path/to/contract.docx --author "AI助手"
+# Create a new strict Office file or lightweight Artifact inside the current case workspace
+lanoffice new docx "2026年度合作框架协议" --dir "$(pwd)"
+lanoffice new whiteboard "系统架构头脑风暴" --dir "$(pwd)"
+lanoffice new design "移动端首页原型" --dir "$(pwd)"
+lanoffice new sheet "Q3预算与排期测算" --dir "$(pwd)"
+lanoffice new slide "技术方案评审" --dir "$(pwd)"
+lanoffice new doc "项目需求文档" --dir "$(pwd)"
 
-# Create a new strict Office file or lightweight Artifact
-lanoffice new docx "2026年度合作框架协议"
-lanoffice new pdf "评审文档"
-lanoffice new whiteboard "系统架构头脑风暴"
-lanoffice new design "移动端首页原型"
-lanoffice new sheet "Q3预算与排期测算"
-lanoffice new slide "技术方案评审"
+# Detach a file or artifact from the Hub without deleting disk files
+lanoffice unmount <file-or-studio-id>
 
-# Broadcast visible AI Agent cursor & action badge into a live LAN room
-lanoffice agent-act --room office-<id> --actor "✦ AI 助手" --phase act --summary "正在核对违约金条款"
-
-# List active files and online teammates
-lanoffice list
+# Stop the singleton daemon cleanly
+lanoffice stop
 ```
 
 ## 6. Privacy & Compliance Rules

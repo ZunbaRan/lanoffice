@@ -2,6 +2,7 @@ package office
 
 import (
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,9 @@ type FileRecord struct {
 	Kind             Kind   `json:"kind"`
 	Path             string `json:"path"`
 	WorkDir          string `json:"work_dir"`
+	WorkspaceID      string `json:"workspace_id"`
+	WorkspaceName    string `json:"workspace_name"`
+	WorkspacePath    string `json:"workspace_path"`
 	InPlace          bool   `json:"in_place,omitempty"`
 	Size             int64  `json:"size"`
 	SHA256           string `json:"sha256"`
@@ -117,15 +121,27 @@ type SessionBinding struct {
 	Mode            string `json:"mode,omitempty"` // "fork" (default)
 }
 
+// StudioMount persists an in-place Artifacts Studio directory created inside a case workspace.
+type StudioMount struct {
+	Root          string `json:"root"`
+	Type          string `json:"type"`
+	Title         string `json:"title"`
+	WorkspaceID   string `json:"workspace_id"`
+	WorkspaceName string `json:"workspace_name"`
+	WorkspacePath string `json:"workspace_path"`
+}
+
 type metaState struct {
-	Versions    map[string]int                        `json:"versions"`
-	Hashes      map[string]string                     `json:"hashes"`
-	Authors     map[string]string                     `json:"authors"`
-	Comments    map[string][]Comment                  `json:"comments"`
-	CommentSeqs map[string]int                        `json:"comment_seqs"`
-	Watermarks  map[string]map[string]ReaderWatermark `json:"watermarks"`
-	Mounts      map[string]MountedLink                `json:"mounts"`
-	Sessions    map[string]SessionBinding             `json:"sessions"`
+	Versions        map[string]int                        `json:"versions"`
+	Hashes          map[string]string                     `json:"hashes"`
+	Authors         map[string]string                     `json:"authors"`
+	Comments        map[string][]Comment                  `json:"comments"`
+	CommentSeqs     map[string]int                        `json:"comment_seqs"`
+	Watermarks      map[string]map[string]ReaderWatermark `json:"watermarks"`
+	Mounts          map[string]MountedLink                `json:"mounts"`
+	Sessions        map[string]SessionBinding             `json:"sessions"`
+	WorkspaceTokens map[string]string                     `json:"workspace_tokens"`
+	StudioMounts    map[string]StudioMount                `json:"studio_mounts"`
 }
 
 // Store manages strict-Office files (.docx/.pdf/.pptx/.xlsx) under a workspace directory
@@ -170,14 +186,16 @@ func NewStore(workspaceDir string, hub *lanhub.Hub, hostName string) (*Store, er
 		hostName:   hostName,
 		files:      map[string]*FileRecord{},
 		meta: metaState{
-			Versions:    map[string]int{},
-			Hashes:      map[string]string{},
-			Authors:     map[string]string{},
-			Comments:    map[string][]Comment{},
-			CommentSeqs: map[string]int{},
-			Watermarks:  map[string]map[string]ReaderWatermark{},
-			Mounts:      map[string]MountedLink{},
-			Sessions:    map[string]SessionBinding{},
+			Versions:        map[string]int{},
+			Hashes:          map[string]string{},
+			Authors:         map[string]string{},
+			Comments:        map[string][]Comment{},
+			CommentSeqs:     map[string]int{},
+			Watermarks:      map[string]map[string]ReaderWatermark{},
+			Mounts:          map[string]MountedLink{},
+			Sessions:        map[string]SessionBinding{},
+			WorkspaceTokens: map[string]string{},
+			StudioMounts:    map[string]StudioMount{},
 		},
 	}
 	s.loadMetaLocked()
@@ -253,6 +271,12 @@ func (s *Store) loadMetaLocked() {
 		}
 		if m.Sessions == nil {
 			m.Sessions = map[string]SessionBinding{}
+		}
+		if m.WorkspaceTokens == nil {
+			m.WorkspaceTokens = map[string]string{}
+		}
+		if m.StudioMounts == nil {
+			m.StudioMounts = map[string]StudioMount{}
 		}
 		// Migrate legacy comments without ChangeSeq / UpdatedAtMs / Locator.Quote
 		for fid, list := range m.Comments {
@@ -518,12 +542,20 @@ func (s *Store) indexFileLocked(id, fullPath, name string, kind Kind, workDir st
 			parentSid = m.ParentSessionID
 		}
 	}
+	wsInfo := ResolveWorkspaceInfo(workDir, s.officeDir)
+	if s.meta.WorkspaceTokens[wsInfo.ID] == "" {
+		s.meta.WorkspaceTokens[wsInfo.ID] = randomHexToken(12)
+		s.saveMetaLocked()
+	}
 	rec := &FileRecord{
 		ID:               id,
 		Name:             name,
 		Kind:             kind,
 		Path:             fullPath,
 		WorkDir:          workDir,
+		WorkspaceID:      wsInfo.ID,
+		WorkspaceName:    wsInfo.Name,
+		WorkspacePath:    wsInfo.Path,
 		InPlace:          inPlace,
 		Size:             info.Size(),
 		SHA256:           hashHex,
@@ -1298,4 +1330,102 @@ func (s *Store) SetWatermark(id, readerID string, fileVer, commentSeq int) Reade
 	s.saveMetaLocked()
 	s.mu.Unlock()
 	return wm
+}
+
+// EnsureWorkspaceToken returns (or creates & persists) the LAN share token for a workspace ID.
+func (s *Store) EnsureWorkspaceToken(wsID string) string {
+	wsID = strings.TrimSpace(wsID)
+	if wsID == "" {
+		wsID = DefaultWorkspaceID
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if tok := s.meta.WorkspaceTokens[wsID]; tok != "" {
+		return tok
+	}
+	tok := randomHexToken(12)
+	s.meta.WorkspaceTokens[wsID] = tok
+	s.saveMetaLocked()
+	return tok
+}
+
+// ValidateWorkspaceToken verifies a LAN colleague's workspace share token in constant time.
+func (s *Store) ValidateWorkspaceToken(wsID, token string) bool {
+	wsID = strings.TrimSpace(wsID)
+	token = strings.TrimSpace(token)
+	if wsID == "" || token == "" {
+		return false
+	}
+	s.mu.RLock()
+	expected := s.meta.WorkspaceTokens[wsID]
+	s.mu.RUnlock()
+	if expected == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(expected), []byte(token)) == 1
+}
+
+// UnmountFile detaches an in-place mounted file from the Hub index without deleting the file on disk.
+// For hub-managed copies under workspace/office, it removes the copy cleanly.
+func (s *Store) UnmountFile(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.files[id]
+	if !ok {
+		return os.ErrNotExist
+	}
+	if rec.InPlace {
+		delete(s.meta.Mounts, id)
+	} else {
+		_ = os.Remove(rec.Path)
+	}
+	delete(s.files, id)
+	s.saveMetaLocked()
+	return nil
+}
+
+// RegisterStudioMount persists an Artifacts Studio directory created inside a case workspace.
+func (s *Store) RegisterStudioMount(m StudioMount) StudioMount {
+	if abs, err := filepath.Abs(m.Root); err == nil {
+		m.Root = abs
+	}
+	wsInfo := ResolveWorkspaceInfo(m.WorkspacePath, s.officeDir)
+	if m.WorkspacePath == "" {
+		wsInfo = ResolveWorkspaceInfo(m.Root, s.officeDir)
+	}
+	m.WorkspaceID = wsInfo.ID
+	m.WorkspaceName = wsInfo.Name
+	m.WorkspacePath = wsInfo.Path
+	s.mu.Lock()
+	if s.meta.WorkspaceTokens[wsInfo.ID] == "" {
+		s.meta.WorkspaceTokens[wsInfo.ID] = randomHexToken(12)
+	}
+	s.meta.StudioMounts[m.Root] = m
+	s.saveMetaLocked()
+	s.mu.Unlock()
+	return m
+}
+
+// ListStudioMounts returns all persisted in-place Studio mounts whose directories still exist.
+func (s *Store) ListStudioMounts() []StudioMount {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]StudioMount, 0, len(s.meta.StudioMounts))
+	for _, m := range s.meta.StudioMounts {
+		if info, err := os.Stat(m.Root); err == nil && info.IsDir() {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// RemoveStudioMount detaches a Studio directory from the Hub registry without deleting disk files.
+func (s *Store) RemoveStudioMount(root string) {
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	s.mu.Lock()
+	delete(s.meta.StudioMounts, root)
+	s.saveMetaLocked()
+	s.mu.Unlock()
 }

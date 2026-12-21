@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -11,11 +13,16 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts"
+	"github.com/ZunbaRan/lanoffice/pkg/daemon"
 	"github.com/ZunbaRan/lanoffice/pkg/lanhub"
 	"github.com/ZunbaRan/lanoffice/pkg/office"
 	"github.com/ZunbaRan/lanoffice/web/hub"
@@ -32,8 +39,14 @@ func main() {
 	switch sub {
 	case "serve":
 		runServe(os.Args[2:])
+	case "ensure":
+		runEnsure(os.Args[2:])
+	case "stop":
+		runStop(os.Args[2:])
 	case "open":
 		runOpen(os.Args[2:])
+	case "unmount":
+		runUnmount(os.Args[2:])
 	case "new":
 		runNew(os.Args[2:])
 	case "list":
@@ -63,18 +76,21 @@ func usage() {
 	fmt.Printf(`LanOffice %s — Open-source LAN Collaborative Office & Artifacts Workspace (Apache-2.0)
 
 Usage:
-  lanoffice serve [flags]          Start the unified LAN server (GenOffice + Artifacts 7-in-1 + 30Hz LAN Collab)
-  lanoffice open <file>            Import a local .docx/.pdf/.pptx/.xlsx into the running server and print LAN link
-  lanoffice new <kind> <title>     Create a new Office doc (docx|pdf|pptx|xlsx) or Studio artifact (doc|sheet|slide|design|whiteboard)
-  lanoffice list                   List all Office files & Artifacts in the running workspace
-  lanoffice status                 Show server health, LAN IP, and loaded editors
-  lanoffice check <file-or-id>     Lightweight change beacon (CLEAN vs DIRTY) without dumping full text
-  lanoffice delta <file-or-id>     Read only changed comments, native .docx annotations, or edited paragraphs
-  lanoffice inspect <file-or-id>   Targeted lookup by keyword, paragraph range, or comments
+  lanoffice ensure [flags]         Idempotently ensure the host singleton server is running (safe for multi-workspace Skills)
+  lanoffice serve [flags]          Start the singleton LAN server in foreground (refuses if already running)
+  lanoffice stop                   Stop the running host singleton server cleanly
+  lanoffice open <file>            Mount a local .docx/.pdf/.pptx/.xlsx in-place (grouped by workspace) and print LAN link
+  lanoffice unmount <file-or-id>   Remove a file or Studio artifact from the Hub without deleting it from disk
+  lanoffice new <kind> <title>     Create a new Office doc or Studio artifact (use --dir to place inside a case workspace)
+  lanoffice list                   List workspaces, Office files & Artifacts in the running Hub
+  lanoffice status                 Show singleton daemon health, LAN IP, and loaded editors
+  lanoffice check <target>         Lightweight change beacon (CLEAN vs DIRTY) without dumping full text
+  lanoffice delta <target>         Read only changed comments, native .docx annotations, or edited paragraphs/files
+  lanoffice inspect <target>       Targeted lookup by keyword, paragraph range, or comments
   lanoffice agent-act [flags]      Broadcast a visible AI Agent cursor/activity badge into a LAN room
   lanoffice version                Print version
 
-Run 'lanoffice serve -h' for server flags.
+Run 'lanoffice serve -h' or 'lanoffice ensure -h' for flags.
 `, Version)
 }
 
@@ -86,11 +102,19 @@ func detectLANIP() string {
 	return "127.0.0.1"
 }
 
+func isLoopbackRequest(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
 func defaultOfficeDist() string {
 	if env := strings.TrimSpace(os.Getenv("LANOFFICE_OFFICE_DIST")); env != "" {
 		return env
 	}
-	// Check relative to executable first, then current working directory, then ~/.lanoffice/office-dist
 	if exe, err := os.Executable(); err == nil {
 		cand := filepath.Join(filepath.Dir(exe), "web", "office-dist")
 		if _, err := os.Stat(cand); err == nil {
@@ -107,26 +131,133 @@ func defaultOfficeDist() string {
 			return cand
 		}
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".lanoffice", "office-dist")
+	return filepath.Join(daemon.HomeDir(), "office-dist")
+}
+
+// runEnsure guarantees exactly ONE host-level LanOffice singleton daemon is running.
+// If already running, returns its JSON manifest immediately without starting a second server.
+func runEnsure(args []string) {
+	fs := flag.NewFlagSet("ensure", flag.ExitOnError)
+	port := fs.Int("port", 7890, "Preferred listen port when starting fresh")
+	dir := fs.String("dir", daemon.DefaultHubDir(), "Global hub directory (default ~/.lanoffice/hub)")
+	hostName := fs.String("name", "主办人", "Host display name in LAN rooms")
+	agentAdapter := fs.String("agent-adapter", "auto", "Agent bridge adapter: auto | opencode | none")
+	opencodeURL := fs.String("opencode-url", "http://127.0.0.1:4096", "Running OpenCode server URL")
+	agentName := fs.String("agent-name", "Lawrence", "Display name of the bridged Agent")
+	agentAllowLAN := fs.Bool("agent-allow-lan", true, "Allow LAN colleagues to directly trigger Agent runs")
+	seed := fs.Bool("seed", false, "Seed starter sample documents when Hub is completely empty")
+	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"agent-allow-lan": true, "seed": true}))
+
+	if info, ok := daemon.CheckRunning(); ok {
+		out := map[string]any{
+			"ok":              true,
+			"already_running": true,
+			"pid":             info.PID,
+			"port":            info.Port,
+			"local_url":       info.LocalURL,
+			"lan_url":         info.LANURL,
+			"workspace_dir":   info.WorkspaceDir,
+			"version":         info.Version,
+		}
+		b, _ := json.MarshalIndent(out, "", "  ")
+		fmt.Println(string(b))
+		return
 	}
-	return "./web/office-dist"
+
+	exe, err := os.Executable()
+	if err != nil {
+		log.Fatalf("resolve executable: %v", err)
+	}
+	_ = os.MkdirAll(daemon.HomeDir(), 0o755)
+	logPath := filepath.Join(daemon.HomeDir(), "daemon.log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		log.Fatalf("open daemon log: %v", err)
+	}
+
+	cmdArgs := []string{
+		"serve",
+		"--port", fmt.Sprintf("%d", *port),
+		"--dir", *dir,
+		"--name", *hostName,
+		"--agent-adapter", *agentAdapter,
+		"--opencode-url", *opencodeURL,
+		"--agent-name", *agentName,
+		fmt.Sprintf("--agent-allow-lan=%v", *agentAllowLAN),
+		fmt.Sprintf("--seed=%v", *seed),
+	}
+	cmd := exec.Command(exe, cmdArgs...)
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		_ = logFile.Close()
+		log.Fatalf("spawn singleton daemon: %v", err)
+	}
+	_ = logFile.Close()
+
+	// Wait up to 6s for singleton daemon to become healthy
+	deadline := time.Now().Add(6 * time.Second)
+	for time.Now().Before(deadline) {
+		if info, ok := daemon.CheckRunning(); ok {
+			out := map[string]any{
+				"ok":              true,
+				"already_running": false,
+				"pid":             info.PID,
+				"port":            info.Port,
+				"local_url":       info.LocalURL,
+				"lan_url":         info.LANURL,
+				"workspace_dir":   info.WorkspaceDir,
+				"version":         info.Version,
+				"log":             logPath,
+			}
+			b, _ := json.MarshalIndent(out, "", "  ")
+			fmt.Println(string(b))
+			return
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	log.Fatalf("lanoffice daemon did not become ready within 6s (see %s)", logPath)
+}
+
+func runStop(args []string) {
+	info, err := daemon.StopRunning()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("Stopped LanOffice daemon (PID %d, %s)\n", info.PID, info.LocalURL)
 }
 
 func runServe(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	port := fs.Int("port", 7890, "HTTP/WebSocket listen port")
 	host := fs.String("host", "0.0.0.0", "Listen host (0.0.0.0 exposes to LAN)")
-	dir := fs.String("dir", "./workspace", "Workspace directory for Office files & Artifacts")
+	dir := fs.String("dir", daemon.DefaultHubDir(), "Global hub directory (default ~/.lanoffice/hub)")
 	officeDist := fs.String("office-dist", defaultOfficeDist(), "Directory holding built GenOffice web renderers (docs, pdf, slides, sheets)")
 	rpcBridge := fs.String("rpc-bridge", "", "Optional headless office-bridge URL for stateful Slides/Sheets RPC (e.g. http://127.0.0.1:7891)")
-	hostName := fs.String("name", "LanOffice Host", "Host display name in LAN rooms")
+	hostName := fs.String("name", "主办人", "Host display name in LAN rooms")
 	seed := fs.Bool("seed", true, "Seed starter sample documents when workspace is empty")
 	agentAdapter := fs.String("agent-adapter", "auto", "Agent bridge adapter: auto | opencode | none")
 	opencodeURL := fs.String("opencode-url", "http://127.0.0.1:4096", "Running OpenCode server URL to attach to (e.g. Lawrence's opencode serve)")
 	agentName := fs.String("agent-name", "Lawrence", "Display name of the bridged Agent in UI & LAN cursors")
 	agentAllowLAN := fs.Bool("agent-allow-lan", false, "Allow LAN colleagues to directly trigger Agent runs (default: host approves)")
-	_ = fs.Parse(args)
+	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"seed": true, "agent-allow-lan": true}))
+
+	// Enforce host-level singleton via OS advisory flock (~/.lanoffice/daemon.lock)
+	lock, existing, err := daemon.Acquire()
+	if err != nil {
+		if errors.Is(err, daemon.ErrAlreadyRunning) {
+			if existing != nil && existing.LocalURL != "" {
+				fmt.Fprintf(os.Stderr, "LanOffice singleton is already running (PID %d)\n  Local : %s\n  LAN   : %s\nUse 'lanoffice ensure' to reuse it safely, or 'lanoffice stop' first.\n", existing.PID, existing.LocalURL, existing.LANURL)
+			} else {
+				fmt.Fprintf(os.Stderr, "LanOffice singleton is already running (lock held at %s). Use 'lanoffice ensure' or 'lanoffice stop'.\n", daemon.LockPath())
+			}
+			os.Exit(2)
+		}
+		log.Fatalf("acquire singleton lock: %v", err)
+	}
+	defer lock.Release()
 
 	absWS, err := filepath.Abs(*dir)
 	if err != nil {
@@ -140,7 +271,6 @@ func runServe(args []string) {
 		}
 	}
 
-	// Start Artifacts Studio server (also initializes shared lanhub.Hub!)
 	studioSrv := artifacts.NewServer(nil, downloadsDir, nil)
 	if err := studioSrv.Start(); err != nil {
 		log.Fatalf("start artifacts studio: %v", err)
@@ -165,7 +295,6 @@ func runServe(args []string) {
 	}, officeStore)
 	officeSvc.AgentBridge = agentBridge
 
-	// Connect all 7 self-owned Artifacts Studio editors directly to the same OpenCode/Lawrence AgentBridge
 	studioSrv.SetAgentName(*agentName)
 	studioSrv.SetWatermarksPath(filepath.Join(absWS, ".lanoffice", "studio_watermarks.json"))
 	studioSrv.SetWakeHandler(func(ev artifacts.WakeEvent) {
@@ -190,21 +319,48 @@ func runServe(args []string) {
 		}
 	})
 
-	// Auto-open existing studio artifacts on disk
-	openExistingStudioArtifacts(studioSrv, studioRoot)
+	// Open both hub-managed studio artifacts and persisted case-workspace in-place studio mounts
+	openExistingStudioArtifacts(studioSrv, officeStore, studioRoot)
 
-	// Optional starter seed when workspace is completely empty
 	if *seed && len(officeStore.List()) == 0 {
 		seedStarterWorkspace(officeStore, studioSrv, studioRoot)
 	}
 
+	// Pick preferred port (or auto-fallback if preferred port is occupied by another unrelated app)
+	addr := fmt.Sprintf("%s:%d", *host, *port)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		// Try next few ports cleanly
+		for p := *port + 1; p <= *port+20; p++ {
+			if l2, e2 := net.Listen("tcp", fmt.Sprintf("%s:%d", *host, p)); e2 == nil {
+				ln = l2
+				*port = p
+				err = nil
+				break
+			}
+		}
+		if err != nil {
+			log.Fatalf("listen %s: %v", addr, err)
+		}
+	}
+	actualPort := ln.Addr().(*net.TCPAddr).Port
 	lanIP := detectLANIP()
-	localBase := fmt.Sprintf("http://127.0.0.1:%d", *port)
-	lanBase := fmt.Sprintf("http://%s:%d", lanIP, *port)
+	localBase := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
+	lanBase := fmt.Sprintf("http://%s:%d", lanIP, actualPort)
+
+	_ = daemon.WriteInfo(daemon.Info{
+		PID:          os.Getpid(),
+		Port:         actualPort,
+		LocalURL:     localBase,
+		LANURL:       lanBase,
+		WorkspaceDir: absWS,
+		Version:      Version,
+		StartedAtMs:  time.Now().UnixMilli(),
+	})
 
 	mux := http.NewServeMux()
 
-	// 1. Unified Hub UI at "/"
+	// 1. Unified Hub UI at "/" (Option B isolation enforced via backend APIs)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -212,16 +368,11 @@ func runServe(args []string) {
 			_, _ = w.Write([]byte(hub.IndexHTML))
 			return
 		}
-		// Delegate studio artifact paths: loopback host uses LoopbackHandler (owner); LAN guests use LANHandler (/s/<token>)
-		hostOnly := r.Host
-		if h, _, err := net.SplitHostPort(r.Host); err == nil {
-			hostOnly = h
-		}
-		if hostOnly == "127.0.0.1" || hostOnly == "localhost" || hostOnly == "::1" {
-			studioSrv.LoopbackHandler(*port).ServeHTTP(w, r)
+		if isLoopbackRequest(r) {
+			studioSrv.LoopbackHandler(actualPort).ServeHTTP(w, r)
 			return
 		}
-		studioSrv.LANHandler(*port).ServeHTTP(w, r)
+		studioSrv.LANHandler(actualPort).ServeHTTP(w, r)
 	})
 
 	// 2. Shared lanhub WebSocket & Collab Overlay SDK
@@ -230,46 +381,138 @@ func runServe(args []string) {
 	mux.Handle("/rooms", lanHandler)
 	mux.Handle("/rooms/", lanHandler)
 
-	// 3. GenOffice Strict Office SPAs + REST API + optional RPC proxy + OpenCode/Lawrence Agent Bridge
+	// 3. GenOffice Strict Office SPAs + REST API + OpenCode/Lawrence Agent Bridge
 	officeSvc.RegisterRoutes(mux)
 	agentBridge.RegisterRoutes(mux)
 
-	// 4. Unified Workspace Control API (/api/v1/...) for Hub UI, CLI & AI Agents
+	// 4. Unified Workspace Control API (/api/v1/...) with Option B Case-Level LAN Isolation
 	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, r *http.Request) {
+		isHost, allowedWS, ok := office.AuthorizeHubScope(r, officeStore)
+		resp := map[string]any{
+			"ok":             true,
+			"version":        Version,
+			"local_url":      localBase,
+			"lan_url":        lanBase,
+			"port":           actualPort,
+			"office_apps":    officeSvc.AppAvailability(),
+			"is_host":        isHost,
+			"lan_restricted": !ok,
+			"workspace_id":   allowedWS,
+		}
+		if isHost {
+			resp["workspace"] = absWS
+			resp["lan_ips"] = lanhub.DetectLANIPv4s()
+			resp["office_count"] = len(officeStore.List())
+			resp["studio_count"] = len(studioSrv.ListOpen())
+			resp["rooms"] = lanHub.ListRooms("")
+		}
+		writeJSON(w, http.StatusOK, resp)
+	})
+
+	// Grouped workspace summary endpoint (Option B: host sees all; LAN guest with valid ?ws=&t= sees ONLY that workspace)
+	mux.HandleFunc("/api/v1/workspaces", func(w http.ResponseWriter, r *http.Request) {
+		openExistingStudioArtifacts(studioSrv, officeStore, studioRoot)
+		isHost, allowedWS, ok := office.AuthorizeHubScope(r, officeStore)
+		if !ok {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"workspaces":     []any{},
+				"is_host":        false,
+				"lan_restricted": true,
+			})
+			return
+		}
+		type wsSummary struct {
+			ID          string `json:"id"`
+			Name        string `json:"name"`
+			Path        string `json:"path,omitempty"`
+			OfficeCount int    `json:"office_count"`
+			StudioCount int    `json:"studio_count"`
+			PeerCount   int    `json:"peer_count"`
+			ShareURL    string `json:"share_url,omitempty"`
+		}
+		wsMap := map[string]*wsSummary{}
+		ensureWS := func(wsID, wsName, wsPath string) *wsSummary {
+			if wsID == "" {
+				wsID = office.DefaultWorkspaceID
+				wsName = office.DefaultWorkspaceName
+			}
+			item, exists := wsMap[wsID]
+			if !exists {
+				item = &wsSummary{ID: wsID, Name: wsName}
+				if isHost {
+					item.Path = wsPath
+					tok := officeStore.EnsureWorkspaceToken(wsID)
+					item.ShareURL = fmt.Sprintf("%s/?ws=%s&t=%s", lanBase, url.QueryEscape(wsID), url.QueryEscape(tok))
+				}
+				wsMap[wsID] = item
+			}
+			return item
+		}
+
+		for _, f := range officeStore.List() {
+			if allowedWS != "" && f.WorkspaceID != allowedWS {
+				continue
+			}
+			wsu := ensureWS(f.WorkspaceID, f.WorkspaceName, f.WorkspacePath)
+			wsu.OfficeCount++
+			wsu.PeerCount += f.PeerCount
+		}
+		for _, it := range studioSrv.ListOpen() {
+			wsInfo := office.ResolveWorkspaceInfo(it.Root, officeStore.OfficeDir())
+			if allowedWS != "" && wsInfo.ID != allowedWS {
+				continue
+			}
+			wsu := ensureWS(wsInfo.ID, wsInfo.Name, wsInfo.Path)
+			wsu.StudioCount++
+		}
+		// Always show default workspace on host when empty so user can create/upload immediately
+		if isHost && len(wsMap) == 0 {
+			ensureWS(office.DefaultWorkspaceID, office.DefaultWorkspaceName, absWS)
+		}
+
+		list := make([]*wsSummary, 0, len(wsMap))
+		for _, v := range wsMap {
+			list = append(list, v)
+		}
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].ID == office.DefaultWorkspaceID && list[j].ID != office.DefaultWorkspaceID {
+				return false
+			}
+			if list[j].ID == office.DefaultWorkspaceID && list[i].ID != office.DefaultWorkspaceID {
+				return true
+			}
+			return list[i].Name < list[j].Name
+		})
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":           true,
-			"version":      Version,
-			"workspace":    absWS,
-			"local_url":    localBase,
-			"lan_url":      lanBase,
-			"lan_ips":      lanhub.DetectLANIPv4s(),
-			"port":         *port,
-			"office_apps":  officeSvc.AppAvailability(),
-			"office_count": len(officeStore.List()),
-			"studio_count": len(studioSrv.ListOpen()),
-			"rooms":        lanHub.ListRooms(""),
+			"workspaces":     list,
+			"is_host":        isHost,
+			"lan_restricted": false,
+			"workspace_id":   allowedWS,
 		})
 	})
 
 	mux.HandleFunc("/api/v1/studio/resolve", func(w http.ResponseWriter, r *http.Request) {
-		openExistingStudioArtifacts(studioSrv, studioRoot)
+		openExistingStudioArtifacts(studioSrv, officeStore, studioRoot)
 		ref := r.URL.Query().Get("ref")
 		art, ok := studioSrv.ResolveRef(ref)
 		if !ok {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "studio artifact not found"})
 			return
 		}
+		wsInfo := office.ResolveWorkspaceInfo(art.Root, officeStore.OfficeDir())
 		writeJSON(w, http.StatusOK, map[string]any{
-			"id":    art.ID,
-			"token": art.Token,
-			"type":  art.Type,
-			"title": artifacts.ReadIndexTitle(art.Root, art.Type),
-			"root":  art.Root,
+			"id":             art.ID,
+			"token":          art.Token,
+			"type":           art.Type,
+			"title":          artifacts.ReadIndexTitle(art.Root, art.Type),
+			"root":           art.Root,
+			"workspace_id":   wsInfo.ID,
+			"workspace_name": wsInfo.Name,
 		})
 	})
 
 	mux.HandleFunc("/api/v1/studio/items/", func(w http.ResponseWriter, r *http.Request) {
-		openExistingStudioArtifacts(studioSrv, studioRoot)
+		openExistingStudioArtifacts(studioSrv, officeStore, studioRoot)
 		rest := strings.TrimPrefix(r.URL.Path, "/api/v1/studio/items/")
 		parts := strings.Split(strings.Trim(rest, "/"), "/")
 		if len(parts) < 2 {
@@ -296,16 +539,37 @@ func runServe(args []string) {
 			cm := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("comments")))
 			incCmt := cm == "1" || cm == "true" || cm == "yes"
 			writeJSON(w, http.StatusOK, studioSrv.InspectStudio(art, query, incCmt))
+		case "unmount":
+			if !isLoopbackRequest(r) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "unmount is host-only"})
+				return
+			}
+			officeStore.RemoveStudioMount(art.Root)
+			_ = studioSrv.CloseArtifact(art.Root)
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 		default:
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown studio action"})
 		}
 	})
 
 	mux.HandleFunc("/api/v1/studio/list", func(w http.ResponseWriter, r *http.Request) {
-		openExistingStudioArtifacts(studioSrv, studioRoot)
+		openExistingStudioArtifacts(studioSrv, officeStore, studioRoot)
+		isHost, allowedWS, ok := office.AuthorizeHubScope(r, officeStore)
+		if !ok {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"artifacts":      []any{},
+				"is_host":        false,
+				"lan_restricted": true,
+			})
+			return
+		}
 		items := studioSrv.ListOpen()
 		out := make([]map[string]any, 0, len(items))
 		for _, it := range items {
+			wsInfo := office.ResolveWorkspaceInfo(it.Root, officeStore.OfficeDir())
+			if allowedWS != "" && wsInfo.ID != allowedWS {
+				continue
+			}
 			openPath := fmt.Sprintf("/%s/%s/", it.Type, it.Token)
 			shareInfo, _ := studioSrv.GetLANShare(it.Root)
 			if !shareInfo.Enabled {
@@ -315,19 +579,29 @@ func runServe(args []string) {
 			if shareInfo.Token != "" {
 				lanLink = fmt.Sprintf("%s/s/%s", lanBase, shareInfo.Token)
 			}
-			rel, _ := filepath.Rel(absWS, it.Root)
-			out = append(out, map[string]any{
-				"id":        it.Token,
-				"type":      it.Type,
-				"title":     it.Title,
-				"root":      it.Root,
-				"root_rel":  rel,
-				"open_path": openPath,
-				"url":       localBase + openPath,
-				"lan_url":   lanLink,
-			})
+			entry := map[string]any{
+				"id":             it.Token,
+				"artifact_id":    it.ID,
+				"type":           it.Type,
+				"title":          it.Title,
+				"workspace_id":   wsInfo.ID,
+				"workspace_name": wsInfo.Name,
+				"open_path":      openPath,
+				"url":            localBase + openPath,
+				"lan_url":        lanLink,
+			}
+			if isHost {
+				entry["root"] = it.Root
+				entry["workspace_path"] = wsInfo.Path
+			}
+			out = append(out, entry)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"artifacts": out})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"artifacts":      out,
+			"is_host":        isHost,
+			"lan_restricted": false,
+			"workspace_id":   allowedWS,
+		})
 	})
 
 	mux.HandleFunc("/api/v1/studio/create", func(w http.ResponseWriter, r *http.Request) {
@@ -335,9 +609,14 @@ func runServe(args []string) {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 			return
 		}
+		if _, _, ok := office.AuthorizeHubScope(r, officeStore); !ok {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "workspace share token required on LAN"})
+			return
+		}
 		var req struct {
-			Type  string `json:"type"`
-			Title string `json:"title"`
+			Type    string `json:"type"`
+			Title   string `json:"title"`
+			WorkDir string `json:"work_dir"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -353,6 +632,13 @@ func runServe(args []string) {
 		}
 		slug := fmt.Sprintf("%s-%d", typ, time.Now().Unix())
 		artDir := filepath.Join(studioRoot, slug)
+		wsPath := absWS
+		if wd := strings.TrimSpace(req.WorkDir); wd != "" && wd != absWS && wd != officeStore.OfficeDir() {
+			if absWD, err := filepath.Abs(wd); err == nil {
+				wsPath = absWD
+				artDir = filepath.Join(absWD, ".lanoffice-studio", slug)
+			}
+		}
 		res, err := studioSrv.Open(artifacts.OpenRequest{
 			Root:      artDir,
 			Type:      typ,
@@ -364,20 +650,34 @@ func runServe(args []string) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
+		wsInfo := office.ResolveWorkspaceInfo(wsPath, officeStore.OfficeDir())
+		if wsPath != absWS {
+			officeStore.RegisterStudioMount(office.StudioMount{
+				Root:          res.Root,
+				Type:          res.Type,
+				Title:         res.Title,
+				WorkspacePath: wsPath,
+			})
+		}
 		shareInfo, _ := studioSrv.SetLANShare(artDir, true, "editor", false)
 		openPath := fmt.Sprintf("/%s/%s/", res.Type, res.Token)
 		lanLink := lanBase + openPath
 		if shareInfo.Token != "" {
 			lanLink = fmt.Sprintf("%s/s/%s", lanBase, shareInfo.Token)
 		}
+		wsTok := officeStore.EnsureWorkspaceToken(wsInfo.ID)
 		writeJSON(w, http.StatusCreated, map[string]any{
-			"id":        res.Token,
-			"type":      res.Type,
-			"title":     res.Title,
-			"root":      res.Root,
-			"open_path": openPath,
-			"url":       localBase + openPath,
-			"lan_url":   lanLink,
+			"id":                  res.Token,
+			"artifact_id":         res.ID,
+			"type":                res.Type,
+			"title":               res.Title,
+			"root":                res.Root,
+			"workspace_id":        wsInfo.ID,
+			"workspace_name":      wsInfo.Name,
+			"workspace_share_url": fmt.Sprintf("%s/?ws=%s&t=%s", lanBase, url.QueryEscape(wsInfo.ID), url.QueryEscape(wsTok)),
+			"open_path":           openPath,
+			"url":                 localBase + openPath,
+			"lan_url":             lanLink,
 		})
 	})
 
@@ -431,55 +731,69 @@ func runServe(args []string) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
-	addr := fmt.Sprintf("%s:%d", *host, *port)
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		log.Fatalf("listen %s: %v", addr, err)
-	}
-	fmt.Printf("\n  LanOffice %s is running!\n", Version)
+	fmt.Printf("\n  LanOffice %s is running! (Singleton PID %d)\n", Version, os.Getpid())
 	fmt.Printf("  ───────────────────────────────────────────────\n")
 	fmt.Printf("  Local Workspace : %s\n", localBase)
-	fmt.Printf("  LAN Share URL   : %s\n", lanBase)
-	fmt.Printf("  Workspace Dir   : %s\n", absWS)
+	fmt.Printf("  LAN Share URL   : %s (Option B: Case-Isolated)\n", lanBase)
+	fmt.Printf("  Hub State Dir   : %s\n", absWS)
 	fmt.Printf("  GenOffice Dist  : %s (%v)\n", *officeDist, officeSvc.AppAvailability())
 	fmt.Printf("  Agent Bridge    : %s (%s -> %s, allow-lan=%v)\n", *agentName, *agentAdapter, *opencodeURL, *agentAllowLAN)
 	fmt.Printf("  ───────────────────────────────────────────────\n\n")
 
 	srv := &http.Server{Handler: mux}
-	log.Fatal(srv.Serve(ln))
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
+	}()
+
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatalf("serve: %v", err)
+	}
 }
 
-func openExistingStudioArtifacts(studioSrv *artifacts.Server, studioRoot string) {
-	entries, err := os.ReadDir(studioRoot)
-	if err != nil {
-		return
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-		full := filepath.Join(studioRoot, entry.Name())
+func openExistingStudioArtifacts(studioSrv *artifacts.Server, officeStore *office.Store, studioRoot string) {
+	openDir := func(full, title string) {
 		if _, already := studioSrv.GetByRoot(full); already {
-			continue
+			return
 		}
 		typ := artifacts.DetectType(full)
 		if typ == "" {
-			continue
+			return
+		}
+		if title == "" {
+			title = filepath.Base(full)
 		}
 		if _, err := studioSrv.Open(artifacts.OpenRequest{
 			Root:      full,
 			Type:      typ,
-			Title:     entry.Name(),
+			Title:     title,
 			SessionID: "lanoffice",
 			Create:    false,
 		}); err == nil {
 			_, _ = studioSrv.SetLANShare(full, true, "editor", false)
 		}
 	}
+
+	if entries, err := os.ReadDir(studioRoot); err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+			openDir(filepath.Join(studioRoot, entry.Name()), entry.Name())
+		}
+	}
+	if officeStore != nil {
+		for _, m := range officeStore.ListStudioMounts() {
+			openDir(m.Root, m.Title)
+		}
+	}
 }
 
 func seedStarterWorkspace(officeStore *office.Store, studioSrv *artifacts.Server, studioRoot string) {
-	// If the repo benchmark complex_torture_test.docx is nearby, copy it in as a showcase!
 	if cwd, err := os.Getwd(); err == nil {
 		benchDoc := filepath.Join(cwd, "docs", "benchmark", "strict-word", "complex_torture_test.docx")
 		if _, err := os.Stat(benchDoc); err == nil {
@@ -490,7 +804,6 @@ func seedStarterWorkspace(officeStore *office.Store, studioSrv *artifacts.Server
 		_, _ = officeStore.CreateNew(office.KindDocs, "团队协作周报模板", "LanOffice")
 	}
 	_, _ = officeStore.CreateNew(office.KindPDF, "LanOffice_PDF_审阅示例", "LanOffice")
-	// Also seed one lightweight Whiteboard artifact
 	wbDir := filepath.Join(studioRoot, "welcome-whiteboard")
 	if _, err := os.Stat(wbDir); os.IsNotExist(err) {
 		if _, err := studioSrv.Open(artifacts.OpenRequest{
@@ -533,16 +846,18 @@ func reorderFlagsFirst(args []string, boolFlags map[string]bool) []string {
 
 func runOpen(args []string) {
 	fs := flag.NewFlagSet("open", flag.ExitOnError)
-	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
+	server := fs.String("server", "", "Running LanOffice server URL (auto-discovered from ~/.lanoffice/daemon.json)")
 	author := fs.String("author", "CLI", "Author name")
-	inPlace := fs.Bool("in-place", false, "Mount file in-place without copying out of its workspace directory (ideal for Lawrence thread workspaces)")
-	workDir := fs.String("dir", "", "Optional working directory bound to this document for OpenCode sessions (defaults to file's parent dir)")
+	inPlace := fs.Bool("in-place", true, "Mount file in-place inside its workspace directory (default true)")
+	copyMode := fs.Bool("copy", false, "Copy file into LanOffice default hub instead of mounting in-place")
+	workDir := fs.String("dir", "", "Workspace directory bound to this file (defaults to cwd if parent of file, else file's dir)")
 	parentSession := fs.String("session", "", "Optional OpenCode case session ID (ses_xxx) available for --fork")
-	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"in-place": true}))
+	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"in-place": true, "copy": true}))
 	if fs.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "usage: lanoffice open [--in-place] [--dir DIR] [--session SES_ID] [--server URL] <file.docx|pdf|pptx|xlsx>")
+		fmt.Fprintln(os.Stderr, "usage: lanoffice open [--dir DIR] [--session SES_ID] [--copy] [--server URL] <file.docx|pdf|pptx|xlsx>")
 		os.Exit(1)
 	}
+	srvURL := daemon.DiscoverServerURL(*server)
 	abs, err := filepath.Abs(fs.Arg(0))
 	if err != nil {
 		log.Fatal(err)
@@ -552,79 +867,138 @@ func runOpen(args []string) {
 		if absWD, err := filepath.Abs(wd); err == nil {
 			wd = absWD
 		}
+	} else {
+		if cwd, err := os.Getwd(); err == nil && strings.HasPrefix(abs, cwd+string(os.PathSeparator)) {
+			wd = cwd
+		} else {
+			wd = filepath.Dir(abs)
+		}
 	}
-	rec := postJSON(*server+"/api/office/files/import", map[string]any{
+	useInPlace := *inPlace && !*copyMode
+	rec := postJSON(srvURL+"/api/office/files/import", map[string]any{
 		"path":              abs,
 		"author":            *author,
-		"in_place":          *inPlace,
+		"in_place":          useInPlace,
 		"work_dir":          wd,
 		"parent_session_id": strings.TrimSpace(*parentSession),
 	})
-	st := getJSON(*server + "/api/v1/status")
+	st := getJSON(srvURL + "/api/v1/status")
 	lanBase, _ := st["lan_url"].(string)
 	if lanBase == "" {
-		lanBase = *server
+		lanBase = srvURL
 	}
 	kind, _ := rec["kind"].(string)
 	id, _ := rec["id"].(string)
+	wsID, _ := rec["workspace_id"].(string)
+	wsName, _ := rec["workspace_name"].(string)
+	wsShare := ""
+	if wsList := getJSON(srvURL + "/api/v1/workspaces"); wsList != nil {
+		if items, ok := wsList["workspaces"].([]any); ok {
+			for _, raw := range items {
+				if m, ok := raw.(map[string]any); ok && m["id"] == wsID {
+					wsShare, _ = m["share_url"].(string)
+				}
+			}
+		}
+	}
 	path := fmt.Sprintf("/office/%s/?doc=%s", kind, id)
-	fmt.Printf("Opened : %v (in_place=%v)\nPath   : %v\nLocal  : %s%s\nLAN    : %s%s\nRoomID : %v\n", rec["name"], rec["in_place"], rec["path"], *server, path, lanBase, path, rec["room_id"])
+	fmt.Printf("Opened    : %v (in_place=%v)\nWorkspace : %s (%s)\nPath      : %v\nLocal     : %s%s\nLAN Doc   : %s%s\n", rec["name"], rec["in_place"], wsName, wsID, rec["path"], srvURL, path, lanBase, path)
+	if wsShare != "" {
+		fmt.Printf("LAN WS    : %s\n", wsShare)
+	}
+	fmt.Printf("RoomID    : %v\n", rec["room_id"])
+}
+
+func runUnmount(args []string) {
+	fs := flag.NewFlagSet("unmount", flag.ExitOnError)
+	server := fs.String("server", "", "Running LanOffice server URL (auto-discovered)")
+	_ = fs.Parse(reorderFlagsFirst(args, nil))
+	if fs.NArg() < 1 {
+		fmt.Fprintln(os.Stderr, "usage: lanoffice unmount <file-or-studio-id>")
+		os.Exit(1)
+	}
+	srvURL := daemon.DiscoverServerURL(*server)
+	kind, id := resolveRemoteTarget(srvURL, fs.Arg(0))
+	if kind == "studio" {
+		_ = postJSON(fmt.Sprintf("%s/api/v1/studio/items/%s/unmount", srvURL, id), map[string]any{})
+	} else {
+		_ = postJSON(fmt.Sprintf("%s/api/office/files/%s/unmount", srvURL, id), map[string]any{})
+	}
+	fmt.Printf("Unmounted %s (%s)\n", id, kind)
 }
 
 func runNew(args []string) {
 	fs := flag.NewFlagSet("new", flag.ExitOnError)
-	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
-	_ = fs.Parse(args)
+	server := fs.String("server", "", "Running LanOffice server URL (auto-discovered)")
+	workDir := fs.String("dir", "", "Optional case workspace directory to create the file/artifact inside")
+	_ = fs.Parse(reorderFlagsFirst(args, nil))
 	if fs.NArg() < 2 {
-		fmt.Fprintln(os.Stderr, "usage: lanoffice new <docx|pdf|pptx|xlsx|doc|sheet|slide|design|whiteboard> <title>")
+		fmt.Fprintln(os.Stderr, "usage: lanoffice new [--dir DIR] <docx|pdf|pptx|xlsx|doc|sheet|slide|design|whiteboard|design-system> <title>")
 		os.Exit(1)
 	}
+	srvURL := daemon.DiscoverServerURL(*server)
 	kind := strings.ToLower(fs.Arg(0))
 	title := strings.Join(fs.Args()[1:], " ")
-	st := getJSON(*server + "/api/v1/status")
+	wd := strings.TrimSpace(*workDir)
+	if wd != "" {
+		if absWD, err := filepath.Abs(wd); err == nil {
+			wd = absWD
+		}
+	}
+	st := getJSON(srvURL + "/api/v1/status")
 	lanBase, _ := st["lan_url"].(string)
 	if lanBase == "" {
-		lanBase = *server
+		lanBase = srvURL
 	}
 	switch kind {
 	case "docx", "word":
-		rec := postJSON(*server+"/api/office/files/create", map[string]any{"kind": "docs", "title": title})
-		fmt.Printf("Created: %v\nLAN URL: %s/office/docs/?doc=%v\n", rec["name"], lanBase, rec["id"])
+		rec := postJSON(srvURL+"/api/office/files/create", map[string]any{"kind": "docs", "title": title, "work_dir": wd})
+		fmt.Printf("Created   : %v\nWorkspace : %v (%v)\nLAN URL   : %s/office/docs/?doc=%v\n", rec["name"], rec["workspace_name"], rec["workspace_id"], lanBase, rec["id"])
 	case "pdf":
-		rec := postJSON(*server+"/api/office/files/create", map[string]any{"kind": "pdf", "title": title})
-		fmt.Printf("Created: %v\nLAN URL: %s/office/pdf/?doc=%v\n", rec["name"], lanBase, rec["id"])
+		rec := postJSON(srvURL+"/api/office/files/create", map[string]any{"kind": "pdf", "title": title, "work_dir": wd})
+		fmt.Printf("Created   : %v\nWorkspace : %v (%v)\nLAN URL   : %s/office/pdf/?doc=%v\n", rec["name"], rec["workspace_name"], rec["workspace_id"], lanBase, rec["id"])
 	case "pptx", "ppt":
-		rec := postJSON(*server+"/api/office/files/create", map[string]any{"kind": "slides", "title": title})
-		fmt.Printf("Created: %v\nLAN URL: %s/office/slides/?doc=%v\n", rec["name"], lanBase, rec["id"])
+		rec := postJSON(srvURL+"/api/office/files/create", map[string]any{"kind": "slides", "title": title, "work_dir": wd})
+		fmt.Printf("Created   : %v\nWorkspace : %v (%v)\nLAN URL   : %s/office/slides/?doc=%v\n", rec["name"], rec["workspace_name"], rec["workspace_id"], lanBase, rec["id"])
 	case "xlsx", "excel":
-		rec := postJSON(*server+"/api/office/files/create", map[string]any{"kind": "sheets", "title": title})
-		fmt.Printf("Created: %v\nLAN URL: %s/office/sheets/?doc=%v\n", rec["name"], lanBase, rec["id"])
+		rec := postJSON(srvURL+"/api/office/files/create", map[string]any{"kind": "sheets", "title": title, "work_dir": wd})
+		fmt.Printf("Created   : %v\nWorkspace : %v (%v)\nLAN URL   : %s/office/sheets/?doc=%v\n", rec["name"], rec["workspace_name"], rec["workspace_id"], lanBase, rec["id"])
 	default:
 		mapType := map[string]string{"doc": "docs", "docs": "docs", "sheet": "sheets", "sheets": "sheets", "slide": "slides", "slides": "slides", "design": "design", "whiteboard": "whiteboard", "wb": "whiteboard", "design-system": "design-system"}
 		t := mapType[kind]
 		if t == "" {
 			log.Fatalf("unknown kind %q", kind)
 		}
-		rec := postJSON(*server+"/api/v1/studio/create", map[string]any{"type": t, "title": title})
-		fmt.Printf("Created: %v (%s)\nLAN URL: %v\n", rec["title"], t, rec["lan_url"])
+		rec := postJSON(srvURL+"/api/v1/studio/create", map[string]any{"type": t, "title": title, "work_dir": wd})
+		fmt.Printf("Created   : %v (%s)\nWorkspace : %v (%v)\nRoot      : %v\nLAN URL   : %v\n", rec["title"], t, rec["workspace_name"], rec["workspace_id"], rec["root"], rec["lan_url"])
+		if wsURL, _ := rec["workspace_share_url"].(string); wsURL != "" {
+			fmt.Printf("LAN WS    : %s\n", wsURL)
+		}
 	}
 }
 
 func runList(args []string) {
 	fs := flag.NewFlagSet("list", flag.ExitOnError)
-	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
-	_ = fs.Parse(args)
-	off := getJSON(*server + "/api/office/files")
-	stu := getJSON(*server + "/api/v1/studio/list")
-	b, _ := json.MarshalIndent(map[string]any{"office": off["files"], "studio": stu["artifacts"]}, "", "  ")
+	server := fs.String("server", "", "Running LanOffice server URL (auto-discovered)")
+	_ = fs.Parse(reorderFlagsFirst(args, nil))
+	srvURL := daemon.DiscoverServerURL(*server)
+	wss := getJSON(srvURL + "/api/v1/workspaces")
+	off := getJSON(srvURL + "/api/office/files")
+	stu := getJSON(srvURL + "/api/v1/studio/list")
+	b, _ := json.MarshalIndent(map[string]any{
+		"workspaces": wss["workspaces"],
+		"office":     off["files"],
+		"studio":     stu["artifacts"],
+	}, "", "  ")
 	fmt.Println(string(b))
 }
 
 func runStatus(args []string) {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)
-	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
-	_ = fs.Parse(args)
-	st := getJSON(*server + "/api/v1/status")
+	server := fs.String("server", "", "Running LanOffice server URL (auto-discovered)")
+	_ = fs.Parse(reorderFlagsFirst(args, nil))
+	srvURL := daemon.DiscoverServerURL(*server)
+	st := getJSON(srvURL + "/api/v1/status")
 	b, _ := json.MarshalIndent(st, "", "  ")
 	fmt.Println(string(b))
 }
@@ -641,7 +1015,6 @@ func resolveRemoteTarget(server, ref string) (kind string, id string) {
 		}
 	}
 	base := strings.TrimRight(server, "/")
-	// 1. Try Strict Office file
 	if resp, err := http.Get(fmt.Sprintf("%s/api/office/resolve?ref=%s", base, url.QueryEscape(ref))); err == nil {
 		defer resp.Body.Close()
 		var out map[string]any
@@ -652,7 +1025,6 @@ func resolveRemoteTarget(server, ref string) (kind string, id string) {
 			}
 		}
 	}
-	// 2. Fallback to Artifacts Studio project
 	if resp, err := http.Get(fmt.Sprintf("%s/api/v1/studio/resolve?ref=%s", base, url.QueryEscape(ref))); err == nil {
 		defer resp.Body.Close()
 		var out map[string]any
@@ -669,7 +1041,7 @@ func resolveRemoteTarget(server, ref string) (kind string, id string) {
 
 func runCheck(args []string) {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
-	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
+	server := fs.String("server", "", "Running LanOffice server URL (auto-discovered)")
 	since := fs.Int("since", -1, "Compare against specific file version (defaults to reader watermark or v1)")
 	commentSince := fs.Int("comment-since", -1, "Compare against specific comment sequence")
 	reader := fs.String("reader", "", "Reader/session identifier for independent change watermarks")
@@ -679,7 +1051,8 @@ func runCheck(args []string) {
 		fmt.Fprintln(os.Stderr, "usage: lanoffice check [--reader SESSION_ID] [--since VER] [--json] <file-or-studio-id>")
 		os.Exit(1)
 	}
-	kind, id := resolveRemoteTarget(*server, fs.Arg(0))
+	srvURL := daemon.DiscoverServerURL(*server)
+	kind, id := resolveRemoteTarget(srvURL, fs.Arg(0))
 	q := url.Values{}
 	if *since >= 0 {
 		q.Set("since", fmt.Sprintf("%d", *since))
@@ -690,10 +1063,9 @@ func runCheck(args []string) {
 	if strings.TrimSpace(*reader) != "" {
 		q.Set("reader", strings.TrimSpace(*reader))
 	}
-	base := strings.TrimRight(*server, "/")
-	u := fmt.Sprintf("%s/api/office/files/%s/check?%s", base, id, q.Encode())
+	u := fmt.Sprintf("%s/api/office/files/%s/check?%s", srvURL, id, q.Encode())
 	if kind == "studio" {
-		u = fmt.Sprintf("%s/api/v1/studio/items/%s/check?%s", base, id, q.Encode())
+		u = fmt.Sprintf("%s/api/v1/studio/items/%s/check?%s", srvURL, id, q.Encode())
 	}
 	res := getJSON(u)
 	if *asJSON {
@@ -711,7 +1083,7 @@ func runCheck(args []string) {
 
 func runDelta(args []string) {
 	fs := flag.NewFlagSet("delta", flag.ExitOnError)
-	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
+	server := fs.String("server", "", "Running LanOffice server URL (auto-discovered)")
 	since := fs.Int("since", -1, "Compare against specific file version")
 	commentSince := fs.Int("comment-since", -1, "Compare against specific comment sequence")
 	reader := fs.String("reader", "", "Reader/session identifier for independent change watermarks")
@@ -723,7 +1095,8 @@ func runDelta(args []string) {
 		fmt.Fprintln(os.Stderr, "usage: lanoffice delta [--reader SESSION_ID] [--scope all|comments|docx-comments|body] [--mark-read] [--json] <file-or-studio-id>")
 		os.Exit(1)
 	}
-	kind, id := resolveRemoteTarget(*server, fs.Arg(0))
+	srvURL := daemon.DiscoverServerURL(*server)
+	kind, id := resolveRemoteTarget(srvURL, fs.Arg(0))
 	q := url.Values{}
 	if *since >= 0 {
 		q.Set("since", fmt.Sprintf("%d", *since))
@@ -740,10 +1113,9 @@ func runDelta(args []string) {
 	if *markRead {
 		q.Set("mark_read", "1")
 	}
-	base := strings.TrimRight(*server, "/")
-	u := fmt.Sprintf("%s/api/office/files/%s/delta?%s", base, id, q.Encode())
+	u := fmt.Sprintf("%s/api/office/files/%s/delta?%s", srvURL, id, q.Encode())
 	if kind == "studio" {
-		u = fmt.Sprintf("%s/api/v1/studio/items/%s/delta?%s", base, id, q.Encode())
+		u = fmt.Sprintf("%s/api/v1/studio/items/%s/delta?%s", srvURL, id, q.Encode())
 	}
 	res := getJSON(u)
 	if *asJSON {
@@ -757,7 +1129,7 @@ func runDelta(args []string) {
 
 func runInspect(args []string) {
 	fs := flag.NewFlagSet("inspect", flag.ExitOnError)
-	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
+	server := fs.String("server", "", "Running LanOffice server URL (auto-discovered)")
 	query := fs.String("query", "", "Keyword or clause number to search (returns matching paragraphs ±1 context)")
 	para := fs.String("para", "", "1-based paragraph index or range (e.g. 12 or 10-20)")
 	docxComments := fs.Bool("docx-comments", false, "Include native Word word/comments.xml entries")
@@ -767,7 +1139,8 @@ func runInspect(args []string) {
 		fmt.Fprintln(os.Stderr, "usage: lanoffice inspect [--query KEYWORD] [--para START-END] [--docx-comments] [--comments] <file-or-studio-id>")
 		os.Exit(1)
 	}
-	kind, id := resolveRemoteTarget(*server, fs.Arg(0))
+	srvURL := daemon.DiscoverServerURL(*server)
+	kind, id := resolveRemoteTarget(srvURL, fs.Arg(0))
 	q := url.Values{}
 	if strings.TrimSpace(*query) != "" {
 		q.Set("query", strings.TrimSpace(*query))
@@ -781,10 +1154,9 @@ func runInspect(args []string) {
 	if *comments {
 		q.Set("comments", "1")
 	}
-	base := strings.TrimRight(*server, "/")
-	u := fmt.Sprintf("%s/api/office/files/%s/inspect?%s", base, id, q.Encode())
+	u := fmt.Sprintf("%s/api/office/files/%s/inspect?%s", srvURL, id, q.Encode())
 	if kind == "studio" {
-		u = fmt.Sprintf("%s/api/v1/studio/items/%s/inspect?%s", base, id, q.Encode())
+		u = fmt.Sprintf("%s/api/v1/studio/items/%s/inspect?%s", srvURL, id, q.Encode())
 	}
 	res := getJSON(u)
 	b, _ := json.MarshalIndent(res, "", "  ")
@@ -793,16 +1165,17 @@ func runInspect(args []string) {
 
 func runAgentAct(args []string) {
 	fs := flag.NewFlagSet("agent-act", flag.ExitOnError)
-	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
+	server := fs.String("server", "", "Running LanOffice server URL (auto-discovered)")
 	roomID := fs.String("room", "", "Target LAN room ID (e.g. office-<id>)")
 	actor := fs.String("actor", "✦ AI Agent", "Agent display name")
 	phase := fs.String("phase", "act", "start | move | act | done")
 	summary := fs.String("summary", "正在审阅文档", "Action badge text")
-	_ = fs.Parse(args)
+	_ = fs.Parse(reorderFlagsFirst(args, nil))
 	if *roomID == "" {
 		log.Fatal("--room is required")
 	}
-	res := postJSON(*server+"/api/v1/rooms/agent-act", map[string]any{
+	srvURL := daemon.DiscoverServerURL(*server)
+	res := postJSON(srvURL+"/api/v1/rooms/agent-act", map[string]any{
 		"room_id":    *roomID,
 		"actor_name": *actor,
 		"phase":      *phase,

@@ -88,6 +88,22 @@ func parseBoolQuery(r *http.Request, key string) bool {
 	return raw == "1" || raw == "true" || raw == "yes"
 }
 
+// AuthorizeHubScope enforces Option B case-level LAN isolation:
+// - Loopback host (127.0.0.1 / localhost): full access to all workspaces (optional ?ws= filter).
+// - LAN guests (non-loopback): require valid ?ws=<ws_id>&t=<ws_token> to view ONLY that workspace;
+//   bare LAN requests without a valid token are restricted (zero unrelated cases leaked).
+func AuthorizeHubScope(r *http.Request, store *Store) (isHost bool, allowedWS string, authorized bool) {
+	if isLoopbackReq(r) {
+		return true, strings.TrimSpace(r.URL.Query().Get("ws")), true
+	}
+	ws := strings.TrimSpace(r.URL.Query().Get("ws"))
+	tok := strings.TrimSpace(r.URL.Query().Get("t"))
+	if ws != "" && tok != "" && store.ValidateWorkspaceToken(ws, tok) {
+		return false, ws, true
+	}
+	return false, "", false
+}
+
 func (svc *Service) handleResolve(w http.ResponseWriter, r *http.Request) {
 	ref := r.URL.Query().Get("ref")
 	rec, ok := svc.Store.ResolveFileRef(ref)
@@ -103,10 +119,32 @@ func (svc *Service) handleFilesRoot(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
+	isHost, allowedWS, ok := AuthorizeHubScope(r, svc.Store)
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"files":          []FileRecord{},
+			"availability":   svc.AppAvailability(),
+			"rpc_bridge":     svc.RPCUpstream != "",
+			"is_host":        false,
+			"lan_restricted": true,
+		})
+		return
+	}
+	all := svc.Store.List()
+	out := make([]FileRecord, 0, len(all))
+	for _, f := range all {
+		if allowedWS != "" && f.WorkspaceID != allowedWS {
+			continue
+		}
+		out = append(out, f)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"files":        svc.Store.List(),
-		"availability": svc.AppAvailability(),
-		"rpc_bridge":   svc.RPCUpstream != "",
+		"files":          out,
+		"availability":   svc.AppAvailability(),
+		"rpc_bridge":     svc.RPCUpstream != "",
+		"is_host":        isHost,
+		"lan_restricted": false,
+		"workspace_id":   allowedWS,
 	})
 }
 
@@ -115,14 +153,59 @@ func (svc *Service) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
+	if _, _, ok := AuthorizeHubScope(r, svc.Store); !ok {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "workspace share token required on LAN"})
+		return
+	}
 	var req struct {
-		Kind   string `json:"kind"`
-		Title  string `json:"title"`
-		Author string `json:"author"`
+		Kind    string `json:"kind"`
+		Title   string `json:"title"`
+		Author  string `json:"author"`
+		WorkDir string `json:"work_dir"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
+	}
+	// If work_dir is provided (e.g. from a case workspace), create the file in-place inside that case dir!
+	if wd := strings.TrimSpace(req.WorkDir); wd != "" && wd != svc.Store.OfficeDir() {
+		if absWD, err := filepath.Abs(wd); err == nil {
+			kind := Kind(strings.ToLower(strings.TrimSpace(req.Kind)))
+			extMap := map[Kind]string{KindDocs: ".docx", KindPDF: ".pdf", KindSlides: ".pptx", KindSheets: ".xlsx"}
+			if ext, ok := extMap[kind]; ok {
+				title := strings.TrimSpace(req.Title)
+				if title == "" {
+					title = "新建文档"
+				}
+				fname := sanitizeFileName(title)
+				if !strings.HasSuffix(strings.ToLower(fname), ext) {
+					fname += ext
+				}
+				var data []byte
+				var bErr error
+				switch kind {
+				case KindDocs:
+					data, bErr = NewBlankDOCX(title)
+				case KindPDF:
+					data, bErr = NewBlankPDF(title)
+				case KindSlides:
+					data, bErr = NewBlankPPTX(title)
+				case KindSheets:
+					data, bErr = NewBlankXLSX(title)
+				}
+				if bErr == nil {
+					_ = os.MkdirAll(absWD, 0o755)
+					targetPath := filepath.Join(absWD, fname)
+					if err := os.WriteFile(targetPath, data, 0o644); err == nil {
+						rec, err := svc.Store.MountLocalPath(targetPath, absWD, "", req.Author)
+						if err == nil {
+							writeJSON(w, http.StatusCreated, rec)
+							return
+						}
+					}
+				}
+			}
+		}
 	}
 	rec, err := svc.Store.CreateNew(Kind(strings.ToLower(strings.TrimSpace(req.Kind))), req.Title, req.Author)
 	if err != nil {
@@ -135,6 +218,10 @@ func (svc *Service) handleCreate(w http.ResponseWriter, r *http.Request) {
 func (svc *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	if _, _, ok := AuthorizeHubScope(r, svc.Store); !ok {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "workspace share token required on LAN"})
 		return
 	}
 	if err := r.ParseMultipartForm(128 << 20); err != nil {
@@ -153,6 +240,21 @@ func (svc *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	author := r.FormValue("author")
+	workDir := strings.TrimSpace(r.FormValue("work_dir"))
+	if workDir != "" && workDir != svc.Store.OfficeDir() {
+		if absWD, err := filepath.Abs(workDir); err == nil {
+			if _, ok := KindFromExt(header.Filename); ok {
+				_ = os.MkdirAll(absWD, 0o755)
+				targetPath := filepath.Join(absWD, sanitizeFileName(header.Filename))
+				if err := os.WriteFile(targetPath, data, 0o644); err == nil {
+					if rec, err := svc.Store.MountLocalPath(targetPath, absWD, "", author); err == nil {
+						writeJSON(w, http.StatusCreated, rec)
+						return
+					}
+				}
+			}
+		}
+	}
 	rec, err := svc.Store.PutFile(header.Filename, data, author)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -164,6 +266,10 @@ func (svc *Service) handleUpload(w http.ResponseWriter, r *http.Request) {
 func (svc *Service) handleImport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	if !isLoopbackReq(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "local path import is host-only"})
 		return
 	}
 	var req struct {
@@ -249,6 +355,21 @@ func (svc *Service) handleFileSubroute(w http.ResponseWriter, r *http.Request) {
 		default:
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		}
+
+	case "unmount":
+		if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		if !isLoopbackReq(r) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "unmount is host-only"})
+			return
+		}
+		if err := svc.Store.UnmountFile(id); err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 
 	case "comments":
 		svc.handleCommentsSubroute(w, r, id, parts[2:])

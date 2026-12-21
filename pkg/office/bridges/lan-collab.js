@@ -1015,12 +1015,18 @@
     // 2. Slim LAN presence & auto-save status chip
     const chip = document.createElement('div');
     chip.id = '__lanoffice_status_chip__';
+    const wsBackHref = (() => {
+      const ws = params.get('ws');
+      const t = params.get('t');
+      if (ws && t) return `/?ws=${encodeURIComponent(ws)}&t=${encodeURIComponent(t)}`;
+      return isHostViewer ? '/' : '';
+    })();
     chip.innerHTML = `
       <span class="lo-dot" title="局域网协作已连接"></span>
       <span class="lo-sync-state" id="__lo_sync_state__">${escHtml(syncStateText)}</span>
       <button id="__lo_name_btn__" title="修改我在局域网中的显示名称">${escHtml(getUserName())}</button>
       <button id="__lo_share_btn__" class="lo-share-link" title="复制局域网直达链接">分享链接</button>
-      <a href="/" title="返回 LanOffice 工作台">工作台</a>
+      ${wsBackHref ? `<a href="${escHtml(wsBackHref)}" title="返回 LanOffice 工作台">工作台</a>` : ''}
     `;
     document.body.appendChild(chip);
 

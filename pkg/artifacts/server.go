@@ -422,6 +422,31 @@ func (s *Server) ensureLANListenerLocked() (int, error) {
 	return port, nil
 }
 
+// CloseArtifact unregisters one open artifact from the live Studio server without deleting disk files.
+func (s *Server) CloseArtifact(root string) error {
+	absRoot, err := filepath.Abs(strings.TrimSpace(root))
+	if err != nil {
+		absRoot = root
+	}
+	s.mu.Lock()
+	art, ok := s.byRoot[absRoot]
+	if !ok {
+		s.mu.Unlock()
+		return os.ErrNotExist
+	}
+	delete(s.byRoot, absRoot)
+	delete(s.byID, art.ID)
+	delete(s.byToken, art.Token)
+	if art.lan.Token != "" {
+		delete(s.byShareToken, art.lan.Token)
+	}
+	s.mu.Unlock()
+	if art.Collab != nil {
+		art.Collab.Close()
+	}
+	return nil
+}
+
 func (s *Server) Close() error {
 	s.mu.Lock()
 	select {

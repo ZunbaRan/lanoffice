@@ -57,11 +57,11 @@ cp ~/.lanoffice-src/SKILL.md ~/.agents/skills/lanoffice/SKILL.md
 ## 🚀 启动与局域网协作
 
 ```bash
-# 启动统一局域网工作台（默认自动对接本机 OpenCode/Lawrence 服务 127.0.0.1:4096，隐藏原生 Genspark 侧栏）
-lanoffice serve --port 7890 --dir ./workspace --name "主办人" --agent-name "Lawrence"
+# 幂等确保本机唯一单例服务运行（多工作区安全，绝不重复启第二个服务）
+lanoffice ensure
 
-# 如需允许同局域网可信同事直接触发本机 Agent（默认由主办人点击批准）
-lanoffice serve --port 7890 --dir ./workspace --agent-adapter opencode --opencode-url http://127.0.0.1:4096 --agent-allow-lan
+# 或前台启动单例服务（自动监听 ~/.lanoffice/daemon.lock，重复启动会被拦截）
+lanoffice serve --port 7890 --name "主办人" --agent-name "Lawrence" --agent-allow-lan
 ```
 
 启动后终端会直接打印本机地址与局域网分享地址：
