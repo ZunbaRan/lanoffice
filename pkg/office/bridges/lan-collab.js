@@ -699,17 +699,39 @@
         white-space: nowrap;
       }
       .lo-time { font-size: 11px; color: #8F959E; }
-      .lo-card-tools { display: inline-flex; gap: 2px; }
+      .lo-card-tools { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
       .lo-card-tools button {
         border: 0;
         background: transparent;
         color: #646A73;
-        border-radius: 4px;
-        padding: 2px 5px;
-        font-size: 12px;
+        border-radius: 5px;
+        min-width: 24px;
+        height: 24px;
+        padding: 0 5px;
+        font-size: 13px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         cursor: pointer;
       }
       .lo-card-tools button:hover { background: #F1F3F7; color: #1F2329; }
+      .lo-card-tools .lo-collapse-btn {
+        min-width: 28px;
+        height: 24px;
+        color: #475467;
+        background: #F5F7FA;
+        margin-right: 5px;
+      }
+      .lo-card-tools .lo-collapse-btn:hover {
+        background: #E8EEF7;
+        color: #1D4ED8;
+      }
+      .lo-card-tools .lo-tools-sep {
+        width: 1px;
+        height: 14px;
+        background: #E5E7EB;
+        margin-right: 4px;
+      }
       .lo-card-quote {
         margin-bottom: 7px;
         padding: 4px 8px;
@@ -1626,6 +1648,10 @@
               : '▸ 点击展开回复');
         const collapsedSummaryHtml = `<div class="lo-collapsed-summary" data-toggle-collapse="${escHtml(c.id)}"><span>${summaryLeft}</span><span>展开</span></div>`;
 
+        const chevronSvg = isCollapsed
+          ? `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>`
+          : `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg>`;
+
         return `<div class="lo-card ${c.resolved ? 'resolved' : ''} ${isCollapsed ? 'collapsed' : ''}" data-cid="${escHtml(c.id)}">
           <div class="lo-card-hdr">
             <div class="lo-author-row">
@@ -1634,7 +1660,8 @@
               <span class="lo-time">${formatRelTime(c.created_at_ms)}</span>
             </div>
             <div class="lo-card-tools">
-              <button data-toggle-collapse="${escHtml(c.id)}" title="${isCollapsed ? '展开评论' : '折叠收起'}">${isCollapsed ? '▾' : '▴'}</button>
+              <button class="lo-collapse-btn" data-toggle-collapse="${escHtml(c.id)}" title="${isCollapsed ? '展开评论' : '折叠收起'}">${chevronSvg}</button>
+              <span class="lo-tools-sep"></span>
               <button data-toggle-resolve="${escHtml(c.id)}" data-resolved="${c.resolved ? '1' : '0'}" title="${c.resolved ? '重新打开' : '标记已解决'}">${c.resolved ? '↺' : '✓'}</button>
               <button data-del-cid="${escHtml(c.id)}" title="删除评论">✕</button>
             </div>
