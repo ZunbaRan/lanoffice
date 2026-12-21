@@ -969,6 +969,36 @@ const studioCollabBootScript = `<script id="__agentlite_collab_boot__">(function
 	`if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",boot,{once:true});}else{boot();}` +
 	`})();</script>`
 
+const studioMentionScript = `<script id="__lanoffice_studio_mention__">(function(){` +
+	`if(window.__LO_STUDIO_MENTION__)return;window.__LO_STUDIO_MENTION__=true;` +
+	`var agentName="Lawrence";` +
+	`fetch("/api/v1/agent/status").then(function(r){return r.ok?r.json():null;}).then(function(d){if(d&&d.agent_name)agentName=d.agent_name;}).catch(function(){});` +
+	`var pop=null,st={open:false,el:null,start:-1,items:[],idx:0};` +
+	`function ensurePop(){if(pop)return pop;pop=document.createElement("div");pop.id="__lo_studio_mention_pop__";pop.style.cssText="position:fixed;z-index:2147483000;display:none;min-width:190px;max-width:260px;background:#fff;color:#1F2329;border:1px solid #D0D5DD;border-radius:8px;box-shadow:0 10px 28px rgba(15,23,42,0.16);padding:4px;font:400 12.5px/1.4 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;";document.body.appendChild(pop);` +
+	`pop.addEventListener("mousedown",function(e){e.preventDefault();var r=e.target.closest("[data-mi]");if(r)pick(parseInt(r.dataset.mi,10));});` +
+	`document.addEventListener("mousedown",function(e){if(st.open&&!e.target.closest("#__lo_studio_mention_pop__")&&e.target!==st.el)closePop();});return pop;}` +
+	`function closePop(){st.open=false;st.el=null;if(pop)pop.style.display="none";}` +
+	`function pick(i){if(!st.open||!st.el)return;var it=st.items[i];if(!it)return;var el=st.el,pos=typeof el.selectionStart==="number"?el.selectionStart:el.value.length;` +
+	`var ins="@"+it.name+" ";var nv=el.value.slice(0,st.start)+ins+el.value.slice(pos);var nc=st.start+ins.length;` +
+	`var proto=el.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;var set=Object.getOwnPropertyDescriptor(proto,"value");` +
+	`if(set&&set.set)set.set.call(el,nv);else el.value=nv;el.dispatchEvent(new Event("input",{bubbles:true}));el.focus();try{el.setSelectionRange(nc,nc);}catch(_){}closePop();}` +
+	`function render(){if(!st.open||!st.items.length||!st.el){closePop();return;}var p=ensurePop();` +
+	`p.innerHTML=st.items.map(function(it,i){return '<div data-mi="'+i+'" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;background:'+(i===st.idx?'#EFF6FF':'transparent')+';color:'+(i===st.idx?'#1D4ED8':'#1F2329')+';"><span style="font-weight:600;">'+(it.agent?'✦ ':'')+it.name+'</span><span style="font-size:10.5px;color:#646A73;">'+it.sub+'</span></div>';}).join("");` +
+	`var rect=st.el.getBoundingClientRect();p.style.display="block";var h=p.offsetHeight||44;var top=rect.top>h+12?rect.top-h-6:Math.min(window.innerHeight-h-8,rect.bottom+6);` +
+	`p.style.top=Math.max(8,top)+"px";p.style.left=Math.min(window.innerWidth-210,Math.max(8,rect.left))+"px";}` +
+	`function check(el){if(!el||(el.tagName!=="TEXTAREA"&&el.tagName!=="INPUT"))return;if(el.tagName==="INPUT"&&el.type&&el.type!=="text"&&el.type!=="search")return;` +
+	`var pos=typeof el.selectionStart==="number"?el.selectionStart:el.value.length;var head=el.value.slice(0,pos);var m=head.match(/(^|[\s，,。：:(（])@([^\s@]{0,20})$/);` +
+	`if(!m){closePop();return;}var q=m[2].toLowerCase();var list=[];` +
+	`if(!q||agentName.toLowerCase().indexOf(q)>=0||"lawrence".indexOf(q)>=0||"ai".indexOf(q)>=0||"助手".indexOf(q)>=0){list.push({name:agentName,agent:true,sub:"AI 助手"});}` +
+	`if(!list.length){closePop();return;}st={open:true,el:el,start:head.length-m[2].length-1,items:list,idx:0};render();}` +
+	`document.addEventListener("input",function(e){check(e.target);},true);` +
+	`document.addEventListener("keydown",function(e){if(!st.open||e.target!==st.el)return;` +
+	`if(e.key==="ArrowDown"){e.preventDefault();st.idx=(st.idx+1)%st.items.length;render();}` +
+	`else if(e.key==="ArrowUp"){e.preventDefault();st.idx=(st.idx-1+st.items.length)%st.items.length;render();}` +
+	`else if(e.key==="Enter"||e.key==="Tab"){e.preventDefault();e.stopImmediatePropagation();pick(st.idx);}` +
+	`else if(e.key==="Escape"){e.preventDefault();closePop();}},true);` +
+	`})();</script>`
+
 // InjectEditorHTML injects the optional LAN non-HTTPS `crypto.randomUUID` shim,
 // the Agent Lite Theme 2.0 `matchMedia` / `data-theme` / `data-al-skin` early bridge,
 // the 4-skin Quiet-M3E CSS custom property sheet, and the LAN multiplayer cursor +
@@ -991,7 +1021,7 @@ func InjectEditorHTML(htmlText string, skin string, needSecureShim bool) string 
 		out = early + out
 	}
 
-	tail := agentLiteStudioThemeCSS + studioMotionScript + studioCollabBootScript
+	tail := agentLiteStudioThemeCSS + studioMotionScript + studioCollabBootScript + studioMentionScript
 	lower = strings.ToLower(out)
 	if endHead := strings.Index(lower, "</head>"); endHead >= 0 {
 		out = out[:endHead] + tail + out[endHead:]

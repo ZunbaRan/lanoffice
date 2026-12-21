@@ -65,15 +65,16 @@ type runSubscriber struct {
 // AgentBridge manages OpenCode / Lawrence execution with silent default --fork session routing,
 // live progress streaming into LAN comment threads, and automatic reply writeback.
 type AgentBridge struct {
-	cfg       AgentConfig
-	store     *Store
-	binPath   string
-	mentionRe *regexp.Regexp
-	stripRe   *regexp.Regexp
-	mu        sync.RWMutex
-	history   map[string][]*AgentTurn // fileID -> turns
-	runs      map[string]*AgentTurn   // runID -> turn
-	subs      map[string][]*runSubscriber
+	cfg            AgentConfig
+	store          *Store
+	binPath        string
+	mentionRe      *regexp.Regexp
+	stripRe        *regexp.Regexp
+	mu             sync.RWMutex
+	history        map[string][]*AgentTurn // fileID -> turns
+	runs           map[string]*AgentTurn   // runID -> turn
+	subs           map[string][]*runSubscriber
+	studioSessions map[string]string       // studio artifactID -> opencode sessionID
 }
 
 func NewAgentBridge(cfg AgentConfig, store *Store) *AgentBridge {
@@ -94,11 +95,12 @@ func NewAgentBridge(cfg AgentConfig, store *Store) *AgentBridge {
 		cfg:       cfg,
 		store:     store,
 		binPath:   binPath,
-		mentionRe: regexp.MustCompile(pat),
-		stripRe:   regexp.MustCompile(stripPat),
-		history:   map[string][]*AgentTurn{},
-		runs:      map[string]*AgentTurn{},
-		subs:      map[string][]*runSubscriber{},
+		mentionRe:      regexp.MustCompile(pat),
+		stripRe:        regexp.MustCompile(stripPat),
+		history:        map[string][]*AgentTurn{},
+		runs:           map[string]*AgentTurn{},
+		subs:           map[string][]*runSubscriber{},
+		studioSessions: map[string]string{},
 	}
 }
 
@@ -1052,6 +1054,157 @@ func (b *AgentBridge) exportLatestAssistant(sessionID string) ([]string, string)
 		}
 	}
 	return steps, strings.Join(lastTexts, "\n\n")
+}
+
+// RunStudioPrompt executes an OpenCode/Lawrence turn for any of the 7 Artifacts Studio editors
+// using silent default --fork (reusing the artifact's forked session across follow-up turns)
+// and streams live tool progress via onStep.
+func (b *AgentBridge) RunStudioPrompt(artifactID, workDir, prompt string, onStep func(string)) (string, string, error) {
+	if b == nil || !b.Enabled() {
+		return "", "", errors.New("opencode CLI not found or agent adapter disabled")
+	}
+	if strings.TrimSpace(workDir) == "" {
+		workDir = b.store.OfficeDir()
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	var sb strings.Builder
+	sb.WriteString("[LanOffice 自研轻协作工坊 · 评论协同与安全规则]\n")
+	sb.WriteString("1. 你正在响应 LanOffice 轻协作工坊（Docs/Sheets/Slides/Design/Whiteboard/DesignSystem/Verify）中的评论协同请求。\n")
+	sb.WriteString("2. 严禁调用任何外部消息发送工具（如 lawrence send / dm、飞书、微信、邮件外发接口），所有答复仅以本会话文本返回，LanOffice 会自动把你的回复贴回该条评论线程。\n")
+	sb.WriteString("3. 若用户仅提问或咨询，请勿改动磁盘文件；若用户要求修改内容/设计/表格/幻灯片/白板，请直接原地编辑目标产物目录中的文件（LanOffice 文件监听会自动实时刷新所有在线成员的浏览器），随后用简洁中文说明改动点。\n\n")
+	sb.WriteString(prompt)
+	fullPrompt := sb.String()
+
+	b.mu.RLock()
+	existingSID := b.studioSessions[artifactID]
+	b.mu.RUnlock()
+
+	args := []string{"run"}
+	if b.ServerReachable() {
+		args = append(args, "--attach", b.cfg.OpenCodeURL)
+	}
+	args = append(args, "--dir", workDir, "--format", "json")
+	usedFork := false
+	if existingSID != "" {
+		args = append(args, "--session", existingSID)
+	} else {
+		args = append(args, "--continue", "--fork")
+		usedFork = true
+	}
+	args = append(args, fullPrompt)
+
+	runOne := func(cmdArgs []string) (string, string, error) {
+		cmd := exec.CommandContext(ctx, b.binPath, cmdArgs...)
+		cmd.Dir = workDir
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			return "", "", err
+		}
+		stderr, err := cmd.StderrPipe()
+		if err != nil {
+			return "", "", err
+		}
+		if err := cmd.Start(); err != nil {
+			return "", "", err
+		}
+
+		var errBuf strings.Builder
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = io.Copy(&errBuf, stderr)
+		}()
+
+		var sid string
+		var sidMu sync.Mutex
+		pollDone := make(chan struct{})
+		go func() {
+			tk := time.NewTicker(1500 * time.Millisecond)
+			defer tk.Stop()
+			lastCnt := 0
+			for {
+				select {
+				case <-pollDone:
+					return
+				case <-tk.C:
+					sidMu.Lock()
+					curSID := sid
+					sidMu.Unlock()
+					if curSID == "" {
+						continue
+					}
+					steps, _ := b.exportLatestAssistant(curSID)
+					if len(steps) > lastCnt {
+						for _, st := range steps[lastCnt:] {
+							if onStep != nil {
+								onStep(st)
+							}
+						}
+						lastCnt = len(steps)
+					}
+				}
+			}
+		}()
+
+		sc := bufio.NewScanner(stdout)
+		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" || !strings.HasPrefix(line, "{") {
+				continue
+			}
+			var ev map[string]any
+			if json.Unmarshal([]byte(line), &ev) != nil {
+				continue
+			}
+			if s, _ := ev["sessionID"].(string); s != "" {
+				sidMu.Lock()
+				sid = s
+				sidMu.Unlock()
+			}
+		}
+		wg.Wait()
+		waitErr := cmd.Wait()
+		close(pollDone)
+
+		sidMu.Lock()
+		finalSID := sid
+		sidMu.Unlock()
+		return finalSID, strings.TrimSpace(errBuf.String()), waitErr
+	}
+
+	sid, errText, err := runOne(args)
+	if err != nil && usedFork {
+		fallbackArgs := []string{"run"}
+		if b.ServerReachable() {
+			fallbackArgs = append(fallbackArgs, "--attach", b.cfg.OpenCodeURL)
+		}
+		fallbackArgs = append(fallbackArgs, "--dir", workDir, "--format", "json", fullPrompt)
+		sid, errText, err = runOne(fallbackArgs)
+	}
+	if err != nil {
+		msg := err.Error()
+		if errText != "" {
+			msg = errText
+		}
+		return "", sid, errors.New(truncateRunes(msg, 400))
+	}
+
+	var reply string
+	if sid != "" {
+		b.mu.Lock()
+		b.studioSessions[artifactID] = sid
+		b.mu.Unlock()
+		_, reply = b.exportLatestAssistant(sid)
+	}
+	if strings.TrimSpace(reply) == "" {
+		reply = "已完成处理。"
+	}
+	return reply, sid, nil
 }
 
 func truncateRunes(s string, max int) string {

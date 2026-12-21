@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -176,6 +177,8 @@ type Server struct {
 	broker      Broker
 	downloads   string
 	hostSkin    string
+	agentName   string
+	mentionRe   *regexp.Regexp
 	onWake      func(WakeEvent)
 	loopbackSrv *http.Server
 	loopbackLn  net.Listener
@@ -188,8 +191,19 @@ type Server struct {
 	byRoot       map[string]*OpenArtifact
 	byShareToken map[string]*OpenArtifact
 
+	watermarksPath string
+	watermarks     map[string]map[string]StudioWatermark
+
 	stopWatch chan struct{}
 	watchOnce sync.Once
+}
+
+func compileAgentMentionRe(name string) *regexp.Regexp {
+	if strings.TrimSpace(name) == "" {
+		name = "Lawrence"
+	}
+	escaped := regexp.QuoteMeta(strings.TrimSpace(name))
+	return regexp.MustCompile(fmt.Sprintf(`(?i)@(?:%s|lawrence|ai|agent|助手)(?:\b|[\s，,。：:！？!\?\p{Han}]|$)`, escaped))
 }
 
 func NewServer(broker Broker, downloadsDir string, onWake func(WakeEvent)) *Server {
@@ -201,12 +215,15 @@ func NewServer(broker Broker, downloadsDir string, onWake func(WakeEvent)) *Serv
 	return &Server{
 		broker:       broker,
 		downloads:    downloadsDir,
+		agentName:    "Lawrence",
+		mentionRe:    compileAgentMentionRe("Lawrence"),
 		onWake:       onWake,
 		lanHub:       lanhub.NewHub(),
 		byID:         map[string]*OpenArtifact{},
 		byToken:      map[string]*OpenArtifact{},
 		byRoot:       map[string]*OpenArtifact{},
 		byShareToken: map[string]*OpenArtifact{},
+		watermarks:   map[string]map[string]StudioWatermark{},
 		stopWatch:    make(chan struct{}),
 	}
 }
@@ -226,6 +243,102 @@ func (s *Server) SetWakeHandler(fn func(WakeEvent)) {
 	s.mu.Lock()
 	s.onWake = fn
 	s.mu.Unlock()
+}
+
+// SetAgentName configures the primary AI assistant name matched by @mentions inside Studio comments.
+func (s *Server) SetAgentName(name string) {
+	s.mu.Lock()
+	if strings.TrimSpace(name) == "" {
+		name = "Lawrence"
+	}
+	s.agentName = strings.TrimSpace(name)
+	s.mentionRe = compileAgentMentionRe(s.agentName)
+	s.mu.Unlock()
+}
+
+func (s *Server) mentionsAgent(text string) bool {
+	s.mu.RLock()
+	re := s.mentionRe
+	s.mu.RUnlock()
+	if re == nil {
+		return false
+	}
+	return re.MatchString(text)
+}
+
+func (s *Server) GetByID(id string) (*OpenArtifact, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if art, ok := s.byID[id]; ok {
+		return art, true
+	}
+	if art, ok := s.byToken[id]; ok {
+		return art, true
+	}
+	return nil, false
+}
+
+// ResolveRef locates an open Studio artifact by ID, token, folder basename, title, or absolute path.
+func (s *Server) ResolveRef(ref string) (*OpenArtifact, bool) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil, false
+	}
+	if art, ok := s.GetByID(ref); ok {
+		return art, true
+	}
+	absRef, _ := filepath.Abs(ref)
+	baseRef := filepath.Base(ref)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if absRef != "" {
+		if art, ok := s.byRoot[absRef]; ok {
+			return art, true
+		}
+	}
+	for _, art := range s.byID {
+		if strings.EqualFold(filepath.Base(art.Root), ref) ||
+			strings.EqualFold(filepath.Base(art.Root), baseRef) ||
+			strings.EqualFold(art.Title, ref) ||
+			strings.EqualFold(ReadIndexTitle(art.Root, art.Type), ref) {
+			return art, true
+		}
+	}
+	return nil, false
+}
+
+// EmitAgentStep broadcasts a live AI Agent cursor/activity badge into a Studio artifact's LAN room.
+func (s *Server) EmitAgentStep(artifactID, agentName, phase, summary string) {
+	art, ok := s.GetByID(artifactID)
+	if !ok || art == nil {
+		return
+	}
+	if strings.TrimSpace(agentName) == "" {
+		agentName = "Lawrence"
+	}
+	art.EmitAgentTrajectoryAs("opencode-agent", "✦ "+agentName, "", "edit_file", art.Type+":"+art.Title, art.Title, summary, phase, 0.52, 0.38)
+}
+
+// ReplyFromAgent writes an AI Agent reply directly into a Studio comment thread and broadcasts it live.
+func (s *Server) ReplyFromAgent(artifactID, threadID, agentName, replyText string, resolve bool) error {
+	art, ok := s.GetByID(artifactID)
+	if !ok || art == nil {
+		return fmt.Errorf("studio artifact not found: %s", artifactID)
+	}
+	if strings.TrimSpace(agentName) == "" {
+		agentName = "Lawrence"
+	}
+	replyText = strings.TrimSpace(replyText)
+	if replyText == "" {
+		return errors.New("empty reply")
+	}
+	thread, err := art.Comments.Reply(threadID, replyText, CommentAuthor{Kind: "agent", Name: agentName}, nil, nil, nil, resolve)
+	if err != nil {
+		return err
+	}
+	s.syncCommentsCacheAndBroadcast(art)
+	art.EmitAgentTrajectoryAs("opencode-agent", "✦ "+agentName, "", "comment_reply", "comment:"+strconv.Itoa(thread.N), fmt.Sprintf("#%d", thread.N), fmt.Sprintf("已在评论 #%d 回复", thread.N), "done", 0.52, 0.38)
+	return nil
 }
 
 // SetHostSkin updates the active Agent Lite Theme 2.0 skin (`paper`, `softdark`, `dark`, `glass`)
@@ -1842,6 +1955,11 @@ func (s *Server) handlePageAPI(art *OpenArtifact, route string, w http.ResponseW
 				Payload: map[string]any{"n": thread.N, "label": thread.Label},
 			})
 		}
+		if !isAgent && s.mentionsAgent(body.Input.Text) {
+			_, _ = art.Comments.MarkDelivered(thread.ID, "delivered")
+			s.syncCommentsCacheAndBroadcast(art)
+			s.deliverCommentWake(art, thread, viewer, body.Input.Text, nil)
+		}
 		return sendJSON(w, http.StatusOK, map[string]any{"thread": thread})
 
 	case "_api/comments/reply":
@@ -1872,6 +1990,10 @@ func (s *Server) handlePageAPI(art *OpenArtifact, route string, w http.ResponseW
 		if isAgent {
 			aID, aName, oName := agentIdentityForViewer(r, viewer)
 			art.EmitAgentTrajectoryAs(aID, aName, oName, "comment_reply", "comment:"+strconv.Itoa(thread.N), fmt.Sprintf("#%d", thread.N), fmt.Sprintf("回复了批注 #%d", thread.N), "done", 0, 0)
+		} else if s.mentionsAgent(body.Text) {
+			_, _ = art.Comments.MarkDelivered(thread.ID, "delivered")
+			s.syncCommentsCacheAndBroadcast(art)
+			s.deliverCommentWake(art, thread, viewer, body.Text, nil)
 		}
 		return sendJSON(w, http.StatusOK, map[string]any{"thread": thread})
 
@@ -2362,11 +2484,22 @@ func (s *Server) deliverCommentWake(art *OpenArtifact, thread CommentThread, vie
 		words = strings.TrimSpace(last.Text)
 	}
 	var lines []string
-	lines = append(lines, fmt.Sprintf("[Studio %s 批注回执 · %s]", StudioTypeTitle(art.Type), ReadIndexTitle(art.Root, art.Type)))
-	lines = append(lines, fmt.Sprintf("- 产物目录: `%s`", art.Root))
-	lines = append(lines, fmt.Sprintf("- 批注线程 ID: `%s` (锚点: `%s`, 位置标签: `%s`)", thread.ID, thread.Anchor, thread.Label))
-	lines = append(lines, fmt.Sprintf("- 提交人: %s (%s)", viewer.Name, viewer.Role))
-	lines = append(lines, fmt.Sprintf("- 修改要求: %s", words))
+	lines = append(lines, fmt.Sprintf("[Studio %s 评论协同请求 · %s]", StudioTypeTitle(art.Type), ReadIndexTitle(art.Root, art.Type)))
+	lines = append(lines, fmt.Sprintf("- 产物类型: `%s`", art.Type))
+	lines = append(lines, fmt.Sprintf("- 产物目录（绝对路径）: `%s`", art.Root))
+	lines = append(lines, fmt.Sprintf("- 评论线程 ID: `%s` (编号 #%d, 锚点: `%s`, 位置标签: `%s`)", thread.ID, thread.N, thread.Anchor, thread.Label))
+	lines = append(lines, fmt.Sprintf("- 发起人: %s (%s)", viewer.Name, viewer.Role))
+	if len(thread.Messages) > 1 {
+		lines = append(lines, "- 该锚点下的完整多人讨论记录（按时间顺序）:")
+		for i, m := range thread.Messages {
+			tag := m.Author.Name
+			if m.Author.Kind == "agent" {
+				tag = "✦ " + tag + " (AI)"
+			}
+			lines = append(lines, fmt.Sprintf("  %d. [%s] %s", i+1, tag, strings.TrimSpace(m.Text)))
+		}
+	}
+	lines = append(lines, fmt.Sprintf("- 最新指令: %s", words))
 
 	var images []string
 	picPath := ""
@@ -2393,7 +2526,7 @@ func (s *Server) deliverCommentWake(art *OpenArtifact, thread CommentThread, vie
 			lines = append(lines, fmt.Sprintf("- 选中元素快照: `%s`", string(sb)))
 		}
 	}
-	lines = append(lines, "请针对该锚点位置完成精准修改，随后调用 `artifact_studio` 的 `comments_reply`（可设 `resolve: true`）回复处理结果。")
+	lines = append(lines, "说明：若用户仅提问或咨询，请勿修改产物文件，直接用简洁中文回复；若用户要求修改画布/文档/表格/幻灯片/设计稿，请直接原地编辑上方产物目录内的对应文件（LanOffice 会自动实时刷新所有协作成员页面），并在本会话文本中简明回复处理结果，LanOffice 会自动把你的回复贴回当前评论线程。")
 
 	s.fireWake(WakeEvent{
 		ArtifactID:    art.ID,

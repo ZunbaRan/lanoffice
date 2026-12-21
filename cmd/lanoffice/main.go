@@ -165,6 +165,31 @@ func runServe(args []string) {
 	}, officeStore)
 	officeSvc.AgentBridge = agentBridge
 
+	// Connect all 7 self-owned Artifacts Studio editors directly to the same OpenCode/Lawrence AgentBridge
+	studioSrv.SetAgentName(*agentName)
+	studioSrv.SetWatermarksPath(filepath.Join(absWS, ".lanoffice", "studio_watermarks.json"))
+	studioSrv.SetWakeHandler(func(ev artifacts.WakeEvent) {
+		if !agentBridge.Enabled() {
+			return
+		}
+		studioSrv.EmitAgentStep(ev.ArtifactID, *agentName, "start", fmt.Sprintf("收到 %s 的评论指令，正在处理…", ev.SenderName))
+		reply, _, err := agentBridge.RunStudioPrompt(ev.ArtifactID, ev.Root, ev.Prompt, func(step string) {
+			studioSrv.EmitAgentStep(ev.ArtifactID, *agentName, "act", step)
+		})
+		if err != nil {
+			if ev.ThreadID != "" {
+				_ = studioSrv.ReplyFromAgent(ev.ArtifactID, ev.ThreadID, *agentName, "执行异常："+err.Error(), false)
+			}
+			studioSrv.EmitAgentStep(ev.ArtifactID, *agentName, "done", "执行失败")
+			return
+		}
+		if ev.ThreadID != "" {
+			_ = studioSrv.ReplyFromAgent(ev.ArtifactID, ev.ThreadID, *agentName, reply, false)
+		} else {
+			studioSrv.EmitAgentStep(ev.ArtifactID, *agentName, "done", "已完成处理")
+		}
+	})
+
 	// Auto-open existing studio artifacts on disk
 	openExistingStudioArtifacts(studioSrv, studioRoot)
 
@@ -224,6 +249,56 @@ func runServe(args []string) {
 			"studio_count": len(studioSrv.ListOpen()),
 			"rooms":        lanHub.ListRooms(""),
 		})
+	})
+
+	mux.HandleFunc("/api/v1/studio/resolve", func(w http.ResponseWriter, r *http.Request) {
+		openExistingStudioArtifacts(studioSrv, studioRoot)
+		ref := r.URL.Query().Get("ref")
+		art, ok := studioSrv.ResolveRef(ref)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "studio artifact not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id":    art.ID,
+			"token": art.Token,
+			"type":  art.Type,
+			"title": artifacts.ReadIndexTitle(art.Root, art.Type),
+			"root":  art.Root,
+		})
+	})
+
+	mux.HandleFunc("/api/v1/studio/items/", func(w http.ResponseWriter, r *http.Request) {
+		openExistingStudioArtifacts(studioSrv, studioRoot)
+		rest := strings.TrimPrefix(r.URL.Path, "/api/v1/studio/items/")
+		parts := strings.Split(strings.Trim(rest, "/"), "/")
+		if len(parts) < 2 {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "missing studio id or action"})
+			return
+		}
+		art, ok := studioSrv.ResolveRef(parts[0])
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "studio artifact not found"})
+			return
+		}
+		switch parts[1] {
+		case "check":
+			reader := r.URL.Query().Get("reader")
+			writeJSON(w, http.StatusOK, studioSrv.CheckStudioChanges(art, reader))
+		case "delta":
+			reader := r.URL.Query().Get("reader")
+			scope := r.URL.Query().Get("scope")
+			mr := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("mark_read")))
+			markRead := mr == "1" || mr == "true" || mr == "yes"
+			writeJSON(w, http.StatusOK, studioSrv.BuildStudioDelta(art, reader, scope, markRead))
+		case "inspect":
+			query := r.URL.Query().Get("query")
+			cm := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("comments")))
+			incCmt := cm == "1" || cm == "true" || cm == "yes"
+			writeJSON(w, http.StatusOK, studioSrv.InspectStudio(art, query, incCmt))
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown studio action"})
+		}
 	})
 
 	mux.HandleFunc("/api/v1/studio/list", func(w http.ResponseWriter, r *http.Request) {
@@ -554,30 +629,42 @@ func runStatus(args []string) {
 	fmt.Println(string(b))
 }
 
-func resolveRemoteFileID(server, ref string) string {
+// resolveRemoteTarget resolves <file-or-id> against Strict Office files first, then Artifacts Studio projects.
+func resolveRemoteTarget(server, ref string) (kind string, id string) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		log.Fatal("missing <file-or-id> argument")
 	}
-	// If local path exists, convert to abs so server matches in-place mounts cleanly
 	if _, err := os.Stat(ref); err == nil {
 		if abs, err := filepath.Abs(ref); err == nil {
 			ref = abs
 		}
 	}
-	u := fmt.Sprintf("%s/api/office/resolve?ref=%s", strings.TrimRight(server, "/"), url.QueryEscape(ref))
-	resp, err := http.Get(u)
-	if err != nil {
-		log.Fatalf("GET %s: %v", u, err)
+	base := strings.TrimRight(server, "/")
+	// 1. Try Strict Office file
+	if resp, err := http.Get(fmt.Sprintf("%s/api/office/resolve?ref=%s", base, url.QueryEscape(ref))); err == nil {
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		if resp.StatusCode < 400 {
+			if fid, _ := out["id"].(string); fid != "" {
+				return "office", fid
+			}
+		}
 	}
-	defer resp.Body.Close()
-	var out map[string]any
-	_ = json.NewDecoder(resp.Body).Decode(&out)
-	if resp.StatusCode >= 400 {
-		log.Fatalf("file %q not found in running LanOffice server (%s): %v", ref, server, out["error"])
+	// 2. Fallback to Artifacts Studio project
+	if resp, err := http.Get(fmt.Sprintf("%s/api/v1/studio/resolve?ref=%s", base, url.QueryEscape(ref))); err == nil {
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		if resp.StatusCode < 400 {
+			if sid, _ := out["id"].(string); sid != "" {
+				return "studio", sid
+			}
+		}
 	}
-	id, _ := out["id"].(string)
-	return id
+	log.Fatalf("target %q not found in running LanOffice server (%s)", ref, server)
+	return "", ""
 }
 
 func runCheck(args []string) {
@@ -589,10 +676,10 @@ func runCheck(args []string) {
 	asJSON := fs.Bool("json", false, "Output structured JSON")
 	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"json": true}))
 	if fs.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "usage: lanoffice check [--reader SESSION_ID] [--since VER] [--json] <file-or-id>")
+		fmt.Fprintln(os.Stderr, "usage: lanoffice check [--reader SESSION_ID] [--since VER] [--json] <file-or-studio-id>")
 		os.Exit(1)
 	}
-	id := resolveRemoteFileID(*server, fs.Arg(0))
+	kind, id := resolveRemoteTarget(*server, fs.Arg(0))
 	q := url.Values{}
 	if *since >= 0 {
 		q.Set("since", fmt.Sprintf("%d", *since))
@@ -603,7 +690,11 @@ func runCheck(args []string) {
 	if strings.TrimSpace(*reader) != "" {
 		q.Set("reader", strings.TrimSpace(*reader))
 	}
-	u := fmt.Sprintf("%s/api/office/files/%s/check?%s", strings.TrimRight(*server, "/"), id, q.Encode())
+	base := strings.TrimRight(*server, "/")
+	u := fmt.Sprintf("%s/api/office/files/%s/check?%s", base, id, q.Encode())
+	if kind == "studio" {
+		u = fmt.Sprintf("%s/api/v1/studio/items/%s/check?%s", base, id, q.Encode())
+	}
 	res := getJSON(u)
 	if *asJSON {
 		b, _ := json.MarshalIndent(res, "", "  ")
@@ -629,10 +720,10 @@ func runDelta(args []string) {
 	asJSON := fs.Bool("json", false, "Output structured JSON")
 	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"mark-read": true, "json": true}))
 	if fs.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "usage: lanoffice delta [--reader SESSION_ID] [--scope all|comments|docx-comments|body] [--mark-read] [--json] <file-or-id>")
+		fmt.Fprintln(os.Stderr, "usage: lanoffice delta [--reader SESSION_ID] [--scope all|comments|docx-comments|body] [--mark-read] [--json] <file-or-studio-id>")
 		os.Exit(1)
 	}
-	id := resolveRemoteFileID(*server, fs.Arg(0))
+	kind, id := resolveRemoteTarget(*server, fs.Arg(0))
 	q := url.Values{}
 	if *since >= 0 {
 		q.Set("since", fmt.Sprintf("%d", *since))
@@ -649,7 +740,11 @@ func runDelta(args []string) {
 	if *markRead {
 		q.Set("mark_read", "1")
 	}
-	u := fmt.Sprintf("%s/api/office/files/%s/delta?%s", strings.TrimRight(*server, "/"), id, q.Encode())
+	base := strings.TrimRight(*server, "/")
+	u := fmt.Sprintf("%s/api/office/files/%s/delta?%s", base, id, q.Encode())
+	if kind == "studio" {
+		u = fmt.Sprintf("%s/api/v1/studio/items/%s/delta?%s", base, id, q.Encode())
+	}
 	res := getJSON(u)
 	if *asJSON {
 		b, _ := json.MarshalIndent(res, "", "  ")
@@ -669,10 +764,10 @@ func runInspect(args []string) {
 	comments := fs.Bool("comments", false, "Include internal LAN collaborative comments")
 	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"docx-comments": true, "comments": true}))
 	if fs.NArg() < 1 {
-		fmt.Fprintln(os.Stderr, "usage: lanoffice inspect [--query KEYWORD] [--para START-END] [--docx-comments] [--comments] <file-or-id>")
+		fmt.Fprintln(os.Stderr, "usage: lanoffice inspect [--query KEYWORD] [--para START-END] [--docx-comments] [--comments] <file-or-studio-id>")
 		os.Exit(1)
 	}
-	id := resolveRemoteFileID(*server, fs.Arg(0))
+	kind, id := resolveRemoteTarget(*server, fs.Arg(0))
 	q := url.Values{}
 	if strings.TrimSpace(*query) != "" {
 		q.Set("query", strings.TrimSpace(*query))
@@ -686,7 +781,11 @@ func runInspect(args []string) {
 	if *comments {
 		q.Set("comments", "1")
 	}
-	u := fmt.Sprintf("%s/api/office/files/%s/inspect?%s", strings.TrimRight(*server, "/"), id, q.Encode())
+	base := strings.TrimRight(*server, "/")
+	u := fmt.Sprintf("%s/api/office/files/%s/inspect?%s", base, id, q.Encode())
+	if kind == "studio" {
+		u = fmt.Sprintf("%s/api/v1/studio/items/%s/inspect?%s", base, id, q.Encode())
+	}
 	res := getJSON(u)
 	b, _ := json.MarshalIndent(res, "", "  ")
 	fmt.Println(string(b))
