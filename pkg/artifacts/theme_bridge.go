@@ -999,6 +999,56 @@ const studioMentionScript = `<script id="__lanoffice_studio_mention__">(function
 	`else if(e.key==="Escape"){e.preventDefault();closePop();}},true);` +
 	`})();</script>`
 
+const studioIdentityScript = `<script id="__lanoffice_studio_identity__">(function(){` +
+	`if(window.__LO_STUDIO_IDENTITY__)return;window.__LO_STUDIO_IDENTITY__=true;` +
+	`function displayOf(v){if(!v)return"局域网成员";if(v.role==="owner"&&(!v.name||v.name==="Owner"))return"本机主办";return v.name||"局域网成员";}` +
+	`function mountPill(viewer){` +
+	`if(document.getElementById("__lo_identity_pill__"))return;` +
+	`var curName=displayOf(viewer);` +
+	`var btn=document.createElement("button");` +
+	`btn.id="__lo_identity_pill__";btn.type="button";btn.title="点击修改你的协作署名";` +
+	`btn.style.cssText="display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--m3-line,rgba(148,163,184,0.35));background:var(--m3-container,rgba(148,163,184,0.14));color:var(--m3-ink,#E2E2E7);font:500 12px/1 var(--font-sans,-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif);cursor:pointer;white-space:nowrap;flex-shrink:0;transition:opacity .15s ease;";` +
+	`var dot=document.createElement("span");dot.style.cssText="width:7px;height:7px;border-radius:50%;background:#10B981;flex-shrink:0;";` +
+	`var lbl=document.createElement("span");lbl.id="__lo_identity_label__";lbl.textContent=curName;lbl.style.cssText="max-width:120px;overflow:hidden;text-overflow:ellipsis;";` +
+	`var pen=document.createElement("span");pen.textContent="✎";pen.style.cssText="font-size:11px;opacity:.68;";` +
+	`btn.appendChild(dot);btn.appendChild(lbl);btn.appendChild(pen);` +
+	`var topRight=document.querySelector("header.topbar .top-right, header.topbar .topbar-right, header.topbar .actions, header.topbar .toolbar-right");` +
+	`var topbar=document.querySelector("header.topbar");` +
+	`if(topRight){topRight.insertBefore(btn,topRight.firstChild);}` +
+	`else if(topbar){topbar.appendChild(btn);}` +
+	`else{btn.style.position="fixed";btn.style.top="10px";btn.style.right="14px";btn.style.zIndex="2147483001";document.body.appendChild(btn);}` +
+	`var pop=null;` +
+	`function closePop(){if(pop){pop.remove();pop=null;}}` +
+	`btn.addEventListener("click",function(e){` +
+	`e.stopPropagation();if(pop){closePop();return;}` +
+	`pop=document.createElement("div");pop.id="__lo_identity_pop__";` +
+	`pop.style.cssText="position:fixed;z-index:2147483602;width:248px;padding:12px;border-radius:12px;background:var(--m3-lowest,#1E1E22);color:var(--m3-ink,#E2E2E7);border:1px solid var(--m3-line,rgba(148,163,184,0.32));box-shadow:0 12px 32px rgba(0,0,0,0.28);font:400 12.5px/1.45 var(--font-sans,-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif);";` +
+	`pop.innerHTML='<div style="font-weight:600;margin-bottom:6px;">修改协作署名</div><div style="font-size:11px;opacity:.72;margin-bottom:8px;">显示在局域网光标与批注评论旁</div><div style="display:flex;gap:6px;"><input id="__lo_id_inp__" type="text" maxlength="40" placeholder="输入你的名字" style="flex:1;min-width:0;height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--m3-line,rgba(148,163,184,0.35));background:var(--m3-surface,transparent);color:inherit;font:inherit;outline:none;" /><button id="__lo_id_save__" type="button" style="height:30px;padding:0 12px;border:0;border-radius:8px;background:var(--m3-primary,#335CBD);color:var(--m3-on-primary,#fff);font:600 12px/1 inherit;cursor:pointer;flex-shrink:0;">保存</button></div>';` +
+	`document.body.appendChild(pop);` +
+	`var r=btn.getBoundingClientRect();` +
+	`pop.style.top=Math.min(window.innerHeight-120,r.bottom+8)+"px";` +
+	`pop.style.left=Math.max(10,Math.min(window.innerWidth-260,r.right-248))+"px";` +
+	`var inp=pop.querySelector("#__lo_id_inp__"),sv=pop.querySelector("#__lo_id_save__");` +
+	`inp.value=lbl.textContent;inp.focus();inp.select();` +
+	`function save(){var nv=(inp.value||"").trim();if(!nv)return;sv.disabled=true;sv.textContent="...";` +
+	`fetch("_api/viewer/rename",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:nv})})` +
+	`.then(function(res){return res.json();})` +
+	`.then(function(d){if(d&&d.ok){lbl.textContent=d.name;try{localStorage.setItem("lanoffice_author",d.name);}catch(_){}closePop();` +
+	`if(window.__AL_STUDIO_COLLAB__&&typeof window.__AL_STUDIO_COLLAB__.destroy==="function"){try{window.__AL_STUDIO_COLLAB__.destroy();}catch(_){}}` +
+	`var u=new URL(window.location.href);u.searchParams.set("al_name",d.name);window.history.replaceState(null,"",u.toString());` +
+	`window.__AL_STUDIO_COLLAB_MOUNTED__=false;` +
+	`if(window.AgentLiteCollab&&window.AgentLiteCollab.mountCollabOverlay){var tab="";try{tab=sessionStorage.getItem("__al_tab_id__")||"";}catch(_){}var ws=new URL("_api/collab/ws",window.location.href);ws.protocol=(window.location.protocol==="https:"?"wss:":"ws:");if(tab)ws.searchParams.set("tab",tab);ws.searchParams.set("name",d.name);window.__AL_STUDIO_COLLAB__=window.AgentLiteCollab.mountCollabOverlay({wsUrl:ws.toString(),surface:window.location.pathname,showHud:true});}` +
+	`}else{sv.disabled=false;sv.textContent="保存";}})` +
+	`.catch(function(){sv.disabled=false;sv.textContent="保存";});}` +
+	`sv.addEventListener("click",save);` +
+	`inp.addEventListener("keydown",function(ev){if(ev.key==="Enter"){ev.preventDefault();save();}else if(ev.key==="Escape"){ev.preventDefault();closePop();}});` +
+	`});` +
+	`document.addEventListener("mousedown",function(e){if(pop&&!e.target.closest("#__lo_identity_pop__")&&!e.target.closest("#__lo_identity_pill__"))closePop();});` +
+	`}` +
+	`function boot(){fetch("_api/session").then(function(r){return r.ok?r.json():null;}).then(function(d){if(d&&d.viewer)mountPill(d.viewer);}).catch(function(){});}` +
+	`if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",boot,{once:true});}else{boot();}` +
+	`})();</script>`
+
 // InjectEditorHTML injects the optional LAN non-HTTPS `crypto.randomUUID` shim,
 // the Agent Lite Theme 2.0 `matchMedia` / `data-theme` / `data-al-skin` early bridge,
 // the 4-skin Quiet-M3E CSS custom property sheet, and the LAN multiplayer cursor +
@@ -1021,7 +1071,7 @@ func InjectEditorHTML(htmlText string, skin string, needSecureShim bool) string 
 		out = early + out
 	}
 
-	tail := agentLiteStudioThemeCSS + studioMotionScript + studioCollabBootScript + studioMentionScript
+	tail := agentLiteStudioThemeCSS + studioMotionScript + studioCollabBootScript + studioMentionScript + studioIdentityScript
 	lower = strings.ToLower(out)
 	if endHead := strings.Index(lower, "</head>"); endHead >= 0 {
 		out = out[:endHead] + tail + out[endHead:]

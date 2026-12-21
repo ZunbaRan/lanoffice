@@ -814,6 +814,39 @@ func (a *OpenArtifact) saveLANStateLocked() {
 	_ = writeFileAtomic(filepath.Join(a.Root, ".sharing.json"), append(raw, '\n'), 0o600)
 }
 
+const guestDisplayNameCookie = "lanoffice_display_name"
+
+func sanitizeViewerName(raw string) string {
+	name := strings.TrimSpace(raw)
+	name = strings.Map(func(r rune) rune {
+		if r < 32 || r == '<' || r == '>' || r == '"' || r == '\'' {
+			return -1
+		}
+		return r
+	}, name)
+	if runes := []rune(name); len(runes) > 40 {
+		name = string(runes[:40])
+	}
+	return strings.TrimSpace(name)
+}
+
+func readPreferredDisplayName(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if ck, err := r.Cookie(guestDisplayNameCookie); err == nil && ck.Value != "" {
+		if unesc, err := url.QueryUnescape(ck.Value); err == nil {
+			if n := sanitizeViewerName(unesc); n != "" {
+				return n
+			}
+		}
+		if n := sanitizeViewerName(ck.Value); n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
 func guestCookieName(root string) string {
 	return "oa_guest_" + sha256Hex([]byte(root))[:12]
 }
@@ -1113,7 +1146,7 @@ func roleAllowsWrite(role, route string) bool {
 		return true
 	}
 	switch route {
-	case "_api/presence", "_api/room/emit", "_api/sheet/read", "_api/sheet/state",
+	case "_api/presence", "_api/room/emit", "_api/viewer/rename", "_api/sheet/read", "_api/sheet/state",
 		"_api/sheet/export", "_api/doc/export", "_api/slides/export", "_api/wb/export.svg",
 		"_api/share":
 		// Note: _api/share enforces RoleOwner inside handler when mutating sharing state.
@@ -1167,7 +1200,11 @@ func agentIdentityForViewer(r *http.Request, viewer Viewer) (actorID, actorName,
 
 func (s *Server) viewerForRequest(art *OpenArtifact, r *http.Request, isLANListener bool) (Viewer, error) {
 	if !isLANListener {
-		return Viewer{ID: "owner", Name: "Owner", Role: RoleOwner}, nil
+		name := "Owner"
+		if pref := readPreferredDisplayName(r); pref != "" {
+			name = pref
+		}
+		return Viewer{ID: "owner", Name: name, Role: RoleOwner}, nil
 	}
 	art.mu.Lock()
 	defer art.mu.Unlock()
@@ -1437,24 +1474,21 @@ func (s *Server) handleShareInvite(w http.ResponseWriter, r *http.Request, share
 		return nil
 	}
 
-	if r.Method == http.MethodPost {
-		raw, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
-		vals, _ := url.ParseQuery(string(raw))
-		name := strings.TrimSpace(vals.Get("name"))
-		name = strings.Map(func(r rune) rune {
-			if r < 32 || r == '<' || r == '>' || r == '"' || r == '\'' {
-				return -1
-			}
-			return r
-		}, name)
-		if len([]rune(name)) > 40 {
-			name = string([]rune(name)[:40])
+	mintAndRedirect := func(requestedName string) {
+		gid := randomHex(4)
+		name := sanitizeViewerName(requestedName)
+		if name == "" {
+			name = readPreferredDisplayName(r)
 		}
 		if name == "" {
-			name = "内网评审员"
+			suffix := strings.ToUpper(gid)
+			if len(suffix) > 3 {
+				suffix = suffix[:3]
+			}
+			name = "局域网成员-" + suffix
 		}
 		guest := lanGuestRecord{
-			ID:     randomHex(4),
+			ID:     gid,
 			Secret: randomHex(20),
 			Name:   name,
 			Joined: time.Now().UTC().Format(time.RFC3339),
@@ -1477,6 +1511,16 @@ func (s *Server) handleShareInvite(w http.ResponseWriter, r *http.Request, share
 		})
 		w.Header().Set("Location", fmt.Sprintf("/%s/%s/?lang=zh-Hans", artType, artToken))
 		w.WriteHeader(http.StatusSeeOther)
+	}
+
+	if r.Method == http.MethodPost {
+		raw, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
+		vals, _ := url.ParseQuery(string(raw))
+		name := sanitizeViewerName(vals.Get("name"))
+		if name == "" {
+			name = "内网评审员"
+		}
+		mintAndRedirect(name)
 		return nil
 	}
 
@@ -1492,22 +1536,10 @@ func (s *Server) handleShareInvite(w http.ResponseWriter, r *http.Request, share
 		}
 	}
 
-	roleDesc := "查看画布、试玩交互原型并打点圈画批注（不会误改源文件）"
-	if role == RoleEditor {
-		roleDesc = "协同改稿与批注评审（修改将实时同步写回源文件）"
-	} else if role == RoleViewer {
-		roleDesc = "只读浏览与交互试玩"
-	}
-	bodyHTML := fmt.Sprintf(
-		`<h1>%s</h1><p>邀请你进入 <strong>%s</strong> 进行内网评审：%s。</p>`+
-			`<form method="POST"><label>你的署名（将显示在批注与光标旁）</label>`+
-			`<input name="name" placeholder="例如：产品-阿泽 / 设计-小林" maxlength="40" autofocus required />`+
-			`<button type="submit">进入评审画布</button></form>`,
-		htmlEscape(artTitle), htmlEscape(StudioTypeTitle(artType)), htmlEscape(roleDesc),
-	)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.WriteString(w, wrapLANCardHTML(artTitle+" — 内网评审", bodyHTML))
+	// Zero-friction LAN entry: auto-issue a guest session and enter immediately; users can rename inside the editor.
+	_ = role
+	_ = artTitle
+	mintAndRedirect(r.URL.Query().Get("name"))
 	return nil
 }
 
@@ -1592,6 +1624,46 @@ func (s *Server) handlePageAPI(art *OpenArtifact, route string, w http.ResponseW
 			"agent":  s.agentStatusOf(art),
 			"uploadMaxBytes": uploadMax,
 			"stores":         stores,
+		})
+
+	case "_api/viewer/rename":
+		if r.Method != http.MethodPost {
+			return newHTTPError(405, "invalid", "POST only.", nil)
+		}
+		var body struct {
+			Name string `json:"name"`
+		}
+		if err := readJSONBody(r, 4096, &body); err != nil {
+			return err
+		}
+		newName := sanitizeViewerName(body.Name)
+		if newName == "" {
+			return newHTTPError(400, "invalid", "署名不能为空。", nil)
+		}
+		if ck, err := r.Cookie(guestCookieName(art.Root)); err == nil && ck.Value != "" {
+			art.mu.Lock()
+			for i := range art.lan.Guests {
+				if art.lan.Guests[i].Secret == ck.Value {
+					art.lan.Guests[i].Name = newName
+					art.saveLANStateLocked()
+					break
+				}
+			}
+			art.mu.Unlock()
+		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     guestDisplayNameCookie,
+			Value:    url.QueryEscape(newName),
+			Path:     "/",
+			HttpOnly: false,
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   365 * 24 * 3600,
+		})
+		updated := Viewer{ID: viewer.ID, Name: newName, Role: viewer.Role}
+		return sendJSON(w, http.StatusOK, map[string]any{
+			"ok":     true,
+			"name":   newName,
+			"viewer": updated,
 		})
 
 	case "_api/files":
