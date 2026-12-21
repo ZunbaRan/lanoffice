@@ -28,7 +28,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.3.0"
+const Version = "0.3.1"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -59,6 +59,8 @@ func main() {
 		runDelta(os.Args[2:])
 	case "inspect":
 		runInspect(os.Args[2:])
+	case "capture", "screenshot":
+		runCapture(os.Args[2:])
 	case "agent-act":
 		runAgentAct(os.Args[2:])
 	case "version", "--version", "-v":
@@ -87,6 +89,7 @@ Usage:
   lanoffice check <target>         Lightweight change beacon (CLEAN vs DIRTY) without dumping full text
   lanoffice delta <target>         Read only changed comments, native .docx annotations, or edited paragraphs/files
   lanoffice inspect <target>       Targeted lookup by keyword, paragraph range, or comments
+  lanoffice capture <target>       Render a crisp PNG preview of any Office doc, Studio artifact, or URL (for channel visual delivery)
   lanoffice agent-act [flags]      Broadcast a visible AI Agent cursor/activity badge into a LAN room
   lanoffice version                Print version
 
@@ -950,19 +953,44 @@ func runNew(args []string) {
 	if lanBase == "" {
 		lanBase = srvURL
 	}
+	lookupWS := func(wsID string) string {
+		if wsID == "" {
+			return ""
+		}
+		wss := getJSON(srvURL + "/api/v1/workspaces")
+		if arr, ok := wss["workspaces"].([]any); ok {
+			for _, raw := range arr {
+				if m, ok := raw.(map[string]any); ok {
+					if idStr, _ := m["id"].(string); idStr == wsID {
+						s, _ := m["share_url"].(string)
+						return s
+					}
+				}
+			}
+		}
+		return ""
+	}
+	printOfficeCreated := func(appPath string, rec map[string]any) {
+		wsID, _ := rec["workspace_id"].(string)
+		fmt.Printf("Created   : %v\nID        : %v\nWorkspace : %v (%v)\nPath      : %v\nLAN Doc   : %s/office/%s/?doc=%v\n",
+			rec["name"], rec["id"], rec["workspace_name"], wsID, rec["path"], lanBase, appPath, rec["id"])
+		if wsShare := lookupWS(wsID); wsShare != "" {
+			fmt.Printf("LAN WS    : %s\n", wsShare)
+		}
+	}
 	switch kind {
 	case "docx", "word":
 		rec := postJSON(srvURL+"/api/office/files/create", map[string]any{"kind": "docs", "title": title, "work_dir": wd})
-		fmt.Printf("Created   : %v\nWorkspace : %v (%v)\nLAN URL   : %s/office/docs/?doc=%v\n", rec["name"], rec["workspace_name"], rec["workspace_id"], lanBase, rec["id"])
+		printOfficeCreated("docs", rec)
 	case "pdf":
 		rec := postJSON(srvURL+"/api/office/files/create", map[string]any{"kind": "pdf", "title": title, "work_dir": wd})
-		fmt.Printf("Created   : %v\nWorkspace : %v (%v)\nLAN URL   : %s/office/pdf/?doc=%v\n", rec["name"], rec["workspace_name"], rec["workspace_id"], lanBase, rec["id"])
+		printOfficeCreated("pdf", rec)
 	case "pptx", "ppt":
 		rec := postJSON(srvURL+"/api/office/files/create", map[string]any{"kind": "slides", "title": title, "work_dir": wd})
-		fmt.Printf("Created   : %v\nWorkspace : %v (%v)\nLAN URL   : %s/office/slides/?doc=%v\n", rec["name"], rec["workspace_name"], rec["workspace_id"], lanBase, rec["id"])
+		printOfficeCreated("slides", rec)
 	case "xlsx", "excel":
 		rec := postJSON(srvURL+"/api/office/files/create", map[string]any{"kind": "sheets", "title": title, "work_dir": wd})
-		fmt.Printf("Created   : %v\nWorkspace : %v (%v)\nLAN URL   : %s/office/sheets/?doc=%v\n", rec["name"], rec["workspace_name"], rec["workspace_id"], lanBase, rec["id"])
+		printOfficeCreated("sheets", rec)
 	default:
 		mapType := map[string]string{"doc": "docs", "docs": "docs", "sheet": "sheets", "sheets": "sheets", "slide": "slides", "slides": "slides", "design": "design", "whiteboard": "whiteboard", "wb": "whiteboard", "design-system": "design-system"}
 		t := mapType[kind]
@@ -970,7 +998,7 @@ func runNew(args []string) {
 			log.Fatalf("unknown kind %q", kind)
 		}
 		rec := postJSON(srvURL+"/api/v1/studio/create", map[string]any{"type": t, "title": title, "work_dir": wd})
-		fmt.Printf("Created   : %v (%s)\nWorkspace : %v (%v)\nRoot      : %v\nLAN URL   : %v\n", rec["title"], t, rec["workspace_name"], rec["workspace_id"], rec["root"], rec["lan_url"])
+		fmt.Printf("Created   : %v (%s)\nID        : %v\nWorkspace : %v (%v)\nRoot      : %v\nLAN URL   : %v\n", rec["title"], t, rec["id"], rec["workspace_name"], rec["workspace_id"], rec["root"], rec["lan_url"])
 		if wsURL, _ := rec["workspace_share_url"].(string); wsURL != "" {
 			fmt.Printf("LAN WS    : %s\n", wsURL)
 		}
@@ -1183,6 +1211,127 @@ func runAgentAct(args []string) {
 	})
 	b, _ := json.Marshal(res)
 	fmt.Println(string(b))
+}
+
+func runCapture(args []string) {
+	fs := flag.NewFlagSet("capture", flag.ExitOnError)
+	server := fs.String("server", "", "Running LanOffice server URL (auto-discovered)")
+	outPath := fs.String("out", "", "Output PNG file path (defaults to ./lanoffice_preview.png in cwd)")
+	width := fs.Int("width", 1440, "Viewport width in CSS pixels")
+	height := fs.Int("height", 960, "Viewport height in CSS pixels")
+	waitMs := fs.Int("wait", 900, "Extra settle delay in ms after load")
+	fullPage := fs.Bool("full-page", false, "Capture full scroll height (auto-enabled for Design artboards and HTML files)")
+	editorMode := fs.Bool("editor", false, "For Design artifacts, capture the full Studio editor UI instead of the clean artboard HTML")
+	artboard := fs.String("artboard", "Main.html", "Artboard filename under project/ when capturing a Design artifact")
+	timeoutSec := fs.Int("timeout", 25, "Max seconds to wait for render and screenshot")
+	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"full-page": true, "editor": true}))
+	if fs.NArg() < 1 {
+		fmt.Fprintln(os.Stderr, "usage: lanoffice capture [--out path.png] [--width 1440] [--height 960] [--full-page] [--editor] [--artboard Main.html] <file|id|url>")
+		os.Exit(1)
+	}
+	explicitFullPage := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "full-page" {
+			explicitFullPage = true
+		}
+	})
+
+	ref := strings.TrimSpace(fs.Arg(0))
+	targetURL := ""
+	autoFullPage := false
+
+	switch {
+	case strings.HasPrefix(ref, "http://"), strings.HasPrefix(ref, "https://"), strings.HasPrefix(ref, "file://"):
+		targetURL = ref
+	default:
+		if st, err := os.Stat(ref); err == nil && !st.IsDir() {
+			ext := strings.ToLower(filepath.Ext(ref))
+			if ext == ".html" || ext == ".htm" {
+				if abs, err := filepath.Abs(ref); err == nil {
+					targetURL = (&url.URL{Scheme: "file", Path: abs}).String()
+					autoFullPage = true
+				}
+			}
+		}
+	}
+
+	if targetURL == "" {
+		srvURL := daemon.DiscoverServerURL(*server)
+		kind, id := resolveRemoteTarget(srvURL, ref)
+		if kind == "office" {
+			off := getJSON(srvURL + "/api/office/files")
+			if arr, ok := off["files"].([]any); ok {
+				for _, raw := range arr {
+					if m, ok := raw.(map[string]any); ok {
+						if mid, _ := m["id"].(string); mid == id {
+							appKind, _ := m["kind"].(string)
+							if appKind == "" {
+								appKind = "docs"
+							}
+							targetURL = fmt.Sprintf("%s/office/%s/?doc=%s", srvURL, appKind, id)
+							break
+						}
+					}
+				}
+			}
+		} else {
+			stu := getJSON(srvURL + "/api/v1/studio/list")
+			if arr, ok := stu["artifacts"].([]any); ok {
+				for _, raw := range arr {
+					if m, ok := raw.(map[string]any); ok {
+						mid, _ := m["id"].(string)
+						aid, _ := m["artifact_id"].(string)
+						if mid == id || aid == id {
+							typ, _ := m["type"].(string)
+							root, _ := m["root"].(string)
+							if typ == "design" && !*editorMode && root != "" {
+								ab := filepath.Join(root, "project", filepath.Base(*artboard))
+								if st, err := os.Stat(ab); err == nil && !st.IsDir() {
+									targetURL = (&url.URL{Scheme: "file", Path: ab}).String()
+									autoFullPage = true
+								}
+							}
+							if targetURL == "" {
+								if u, _ := m["url"].(string); u != "" {
+									targetURL = u
+								} else if op, _ := m["open_path"].(string); op != "" {
+									targetURL = srvURL + op
+								}
+							}
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	if targetURL == "" {
+		log.Fatalf("could not resolve capture target %q", ref)
+	}
+
+	dest := strings.TrimSpace(*outPath)
+	if dest == "" {
+		cwd, _ := os.Getwd()
+		dest = filepath.Join(cwd, "lanoffice_preview.png")
+	}
+	useFullPage := *fullPage
+	if !explicitFullPage && autoFullPage {
+		useFullPage = true
+	}
+
+	res, err := office.CaptureURL(context.Background(), office.CaptureOptions{
+		URL:        targetURL,
+		OutPath:    dest,
+		Width:      *width,
+		Height:     *height,
+		WaitMs:     *waitMs,
+		FullPage:   useFullPage,
+		TimeoutSec: *timeoutSec,
+	})
+	if err != nil {
+		log.Fatalf("capture failed: %v", err)
+	}
+	fmt.Printf("Captured  : %s (%dx%d, %.1f KB)\nSource    : %s\n", res.OutPath, res.Width, res.Height, float64(res.Bytes)/1024.0, res.URL)
 }
 
 func getJSON(u string) map[string]any {
