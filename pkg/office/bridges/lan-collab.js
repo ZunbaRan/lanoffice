@@ -540,6 +540,199 @@
     }
     window.__LANOFFICE_REFRESH_COMMENTS__ = loadComments;
 
+    async function triggerAgentFromHook({ prompt, selection, source, targetCommentText, postToLanComments, keepDrawerClosed }) {
+      const cleanPrompt = String(prompt || '').trim();
+      if (!cleanPrompt || !fileId) return;
+      if (!keepDrawerClosed) openDrawer('agent');
+      window.__LANOFFICE_TOAST__(`✦ ${agentName} 收到${source || '指令'}，正在审阅回复…`, false);
+      const res = await fetch('/api/v1/agent/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_id: fileId,
+          prompt: cleanPrompt,
+          selection: String(selection || '').trim().slice(0, 1200),
+          author: getUserName(),
+          mode: sessionMode,
+          parent_session_id: sessionMode === 'fork' ? (document.getElementById('__lo_fork_sel__')?.value || '') : '',
+        }),
+      });
+      const turn = await res.json().catch(() => null);
+      if (!res.ok || !turn) {
+        window.__LANOFFICE_TOAST__('触发失败：' + ((turn && turn.error) || res.status), false);
+        return;
+      }
+      await loadAgentHistory();
+      if (turn.status !== 'running') {
+        if (turn.status === 'pending_approval') {
+          window.__LANOFFICE_TOAST__('已提交至待办，等待主办人放行执行', false);
+        }
+        return;
+      }
+      try {
+        const es = new EventSource(`/api/v1/agent/runs/${encodeURIComponent(turn.id)}/stream`);
+        es.onmessage = async (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            loadAgentHistory();
+            if (msg.type === 'done' && msg.turn) {
+              es.close();
+              const reply = String(msg.turn.reply || '').trim();
+              if (reply && targetCommentText) {
+                tryReplyIntoNativeWordComment(targetCommentText, `【${agentName}】${reply}`);
+              }
+              if (reply && postToLanComments) {
+                await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ author: agentName, author_kind: 'agent', body: reply }),
+                });
+                await loadComments();
+              }
+              if (msg.turn.doc_updated) {
+                window.__LANOFFICE_TOAST__(`✦ ${agentName} 已更新原件，点击刷新查看最新版`, true);
+              } else {
+                window.__LANOFFICE_TOAST__(`✦ ${agentName} 已回复你的批注`, false);
+              }
+            } else if (msg.type === 'error') {
+              es.close();
+            }
+          } catch (_) {}
+        };
+        es.onerror = () => { es.close(); setTimeout(loadAgentHistory, 1200); };
+      } catch (_) {}
+    }
+
+    function setReactNativeValue(el, value) {
+      const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(el, value);
+      else el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function tryReplyIntoNativeWordComment(matchCommentText, replyBody) {
+      try {
+        const needle = matchCommentText.trim().slice(0, 48);
+        if (!needle) return false;
+        const pane = document.querySelector('.comments-pane') || document;
+        const cards = [...pane.querySelectorAll('.comment-card, .comment-thread')];
+        const card = cards.find((c) => (c.innerText || '').includes(needle));
+        if (!card) return false;
+        card.scrollIntoView({ block: 'center' });
+        const box = card.querySelector('.comment-reply-input, .comment-reply-compose textarea, .comment-reply-compose input, input[placeholder*="回复"], textarea[placeholder*="回复"]');
+        if (!box) return false;
+        box.focus();
+        setReactNativeValue(box, replyBody.slice(0, 1800));
+        setTimeout(() => {
+          try {
+            const submitBtn = [...card.querySelectorAll('.comment-reply-compose button, button')].find((b) => {
+              const t = (b.innerText || b.getAttribute('aria-label') || '').trim();
+              return (/^(回复|发送|提交|Reply|Send|Post)$/i.test(t)) && !b.disabled;
+            });
+            if (submitBtn) {
+              submitBtn.click();
+            } else {
+              box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+              box.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+            }
+          } catch (_) {}
+        }, 160);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function mentionsAgent(text) {
+      const raw = String(text || '');
+      const escaped = agentName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`@(?:${escaped}|lawrence|ai|agent|助手)\\b|@(?:${escaped}|lawrence|ai|agent|助手)(?=[\\s，,。：:！？!\\?\\u4e00-\\u9fa5]|$)`, 'i');
+      return re.test(raw);
+    }
+
+    function stripMention(text) {
+      const escaped = agentName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`@(?:${escaped}|lawrence|ai|agent|助手)\\s*`, 'ig');
+      return String(text || '').replace(re, '').trim() || String(text || '').trim();
+    }
+
+    // Hook 1: Intercept GenOffice inline AI modification popover (.ai-ask-pop -> .ai-ask-confirm / Enter)
+    let lastInlineSubmitAt = 0;
+    function handleInlineAskPopover(pop) {
+      if (!pop) return;
+      const now = Date.now();
+      if (now - lastInlineSubmitAt < 600) return;
+      const input = pop.querySelector('.ai-ask-pop-input, input, textarea');
+      const sub = pop.querySelector('.ai-ask-pop-sub');
+      const promptText = (input && input.value ? input.value : '').trim();
+      const quoteText = (sub && sub.innerText ? sub.innerText : latestSelection || '').trim();
+      if (!promptText) return;
+      lastInlineSubmitAt = now;
+      triggerAgentFromHook({
+        prompt: promptText,
+        selection: quoteText,
+        source: '划选修改意见',
+      });
+    }
+
+    // Hook 2: Intercept GenOffice native Word comments (.comment-compose / .comment-reply-compose) mentioning @Lawrence
+    let lastCommentMentionAt = 0;
+    function handleNativeCommentSubmit(container) {
+      if (!container) return;
+      const now = Date.now();
+      if (now - lastCommentMentionAt < 600) return;
+      const input = container.querySelector('textarea, input[type="text"], .comment-reply-input');
+      const text = (input && input.value ? input.value : '').trim();
+      if (!text || !mentionsAgent(text)) return;
+      lastCommentMentionAt = now;
+      const card = container.closest('.comment-card, .comment-thread');
+      const anchorEl = card ? card.querySelector('.comment-anchor') : null;
+      const parentTxtEl = card ? card.querySelector('.comment-text') : null;
+      const selection = (anchorEl && anchorEl.innerText ? anchorEl.innerText.trim() : '') || latestSelection || '';
+      const parentContext = parentTxtEl && parentTxtEl.innerText ? `\n（原批注上下文：${parentTxtEl.innerText.trim()}）` : '';
+      triggerAgentFromHook({
+        prompt: stripMention(text) + parentContext,
+        selection,
+        source: 'Word 批注 @' + agentName,
+        targetCommentText: text,
+        keepDrawerClosed: true,
+      });
+    }
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!btn || btn.closest('#__lanoffice_drawer__, #__lanoffice_bar__')) return;
+      // Inline instruction popover confirm ("更新" / "添加" / "提交")
+      if (btn.classList.contains('ai-ask-confirm') || (btn.closest('.ai-ask-pop') && /更新|添加|提交|确认|发送|Apply|Update|Add|Send/i.test((btn.innerText || '').trim()))) {
+        handleInlineAskPopover(btn.closest('.ai-ask-pop'));
+        return;
+      }
+      // Native Word comment compose or reply submit ("批注" / "回复" / "发送")
+      const cmtWrap = btn.closest('.comment-compose, .comment-reply-compose');
+      if (cmtWrap && /批注|回复|提交|发送|Comment|Reply|Post/i.test((btn.innerText || '').trim())) {
+        handleNativeCommentSubmit(cmtWrap);
+      }
+    }, true);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const target = e.target;
+      if (!target || !target.closest || target.closest('#__lanoffice_drawer__, #__lanoffice_bar__')) return;
+      // Enter in .ai-ask-pop-input
+      if (target.closest('.ai-ask-pop') && !e.shiftKey) {
+        handleInlineAskPopover(target.closest('.ai-ask-pop'));
+        return;
+      }
+      // Cmd/Ctrl+Enter in Word comment composer
+      const cmtWrap = target.closest('.comment-compose, .comment-reply-compose');
+      if (cmtWrap && (e.metaKey || e.ctrlKey)) {
+        handleNativeCommentSubmit(cmtWrap);
+      }
+    }, true);
+
+    // Hook 3: Also support @Lawrence inside LanOffice's own LAN comments tab!
     document.getElementById('__lo_cmt_send__').onclick = async () => {
       const inp = document.getElementById('__lo_cmt_input__');
       const body = inp.value.trim();
@@ -551,6 +744,14 @@
         body: JSON.stringify({ author: getUserName(), body }),
       });
       await loadComments();
+      if (mentionsAgent(body)) {
+        triggerAgentFromHook({
+          prompt: stripMention(body),
+          selection: latestSelection || '',
+          source: '局域网批注 @' + agentName,
+          postToLanComments: true,
+        });
+      }
     };
   }
 
