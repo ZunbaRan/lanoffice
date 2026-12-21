@@ -67,7 +67,7 @@ lanoffice serve --port 7890 --name "主办人" --agent-name "Lawrence" --agent-a
 启动后终端会直接打印本机地址与局域网分享地址：
 
 ```text
-  LanOffice 0.2.0 is running!
+  LanOffice 0.3.0 is running!
   ───────────────────────────────────────────────
   Local Workspace : http://127.0.0.1:7890
   LAN Share URL   : http://192.168.x.x:7890
