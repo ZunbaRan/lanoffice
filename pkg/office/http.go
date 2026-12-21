@@ -363,11 +363,22 @@ func (svc *Service) handleCommentsSubroute(w http.ResponseWriter, r *http.Reques
 					openCnt++
 				}
 			}
+			var peers []string
+			if svc.Store.Hub() != nil && rec.RoomID != "" {
+				if rm := svc.Store.Hub().GetRoom(rec.RoomID); rm != nil {
+					for _, p := range rm.Peers() {
+						if strings.TrimSpace(p.Name) != "" {
+							peers = append(peers, p.Name)
+						}
+					}
+				}
+			}
 			writeJSON(w, http.StatusOK, map[string]any{
 				"comments":     comments,
 				"comment_seq":  svc.Store.CommentSeq(fileID),
 				"file_version": rec.Version,
 				"open_count":   openCnt,
+				"peers":        peers,
 				"is_host":      isLoopbackReq(r),
 			})
 		case http.MethodPost:
@@ -451,23 +462,30 @@ func (svc *Service) handleCommentsSubroute(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		var req struct {
-			Author       string `json:"author"`
-			AuthorKind   string `json:"author_kind"`
-			Body         string `json:"body"`
-			TriggerAgent bool   `json:"trigger_agent"`
+			Author         string `json:"author"`
+			AuthorKind     string `json:"author_kind"`
+			Body           string `json:"body"`
+			ReplyToID      string `json:"reply_to_id"`
+			ReplyToAuthor  string `json:"reply_to_author"`
+			ReplyToExcerpt string `json:"reply_to_excerpt"`
+			TriggerAgent   bool   `json:"trigger_agent"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
-		_, updatedThread, err := svc.Store.AddCommentReply(fileID, commentID, req.Author, req.AuthorKind, req.Body, false, 0)
+		rep, updatedThread, err := svc.Store.AddCommentReply(fileID, commentID, req.Author, req.AuthorKind, req.Body, false, 0, ReplyTarget{
+			ReplyToID:      req.ReplyToID,
+			ReplyToAuthor:  req.ReplyToAuthor,
+			ReplyToExcerpt: req.ReplyToExcerpt,
+		})
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return
 		}
 		if svc.AgentBridge != nil && req.AuthorKind != "agent" && (req.TriggerAgent || svc.AgentBridge.MentionsAgent(req.Body)) {
 			if rec, ok := svc.Store.Get(fileID); ok {
-				if _, err := svc.AgentBridge.DispatchFromComment(rec, updatedThread, req.Body, req.Author, isLoopbackReq(r)); err == nil {
+				if _, err := svc.AgentBridge.DispatchFromComment(rec, updatedThread, req.Body, rep.Author, isLoopbackReq(r), rep.ID); err == nil {
 					if fresh, ok := svc.Store.GetComment(fileID, commentID); ok {
 						updatedThread = fresh
 					}

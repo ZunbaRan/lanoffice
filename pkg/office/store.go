@@ -61,14 +61,17 @@ type CommentLocator struct {
 
 // CommentReply represents one threaded reply inside a LAN collaborative comment.
 type CommentReply struct {
-	ID          string `json:"id"`
-	Author      string `json:"author"`
-	AuthorKind  string `json:"author_kind"` // "human" | "agent"
-	Body        string `json:"body"`
-	DocUpdated  bool   `json:"doc_updated,omitempty"`
-	DocVersion  int    `json:"doc_version,omitempty"`
-	ChangeSeq   int    `json:"change_seq"`
-	CreatedAtMs int64  `json:"created_at_ms"`
+	ID             string `json:"id"`
+	Author         string `json:"author"`
+	AuthorKind     string `json:"author_kind"` // "human" | "agent"
+	Body           string `json:"body"`
+	ReplyToID      string `json:"reply_to_id,omitempty"`
+	ReplyToAuthor  string `json:"reply_to_author,omitempty"`
+	ReplyToExcerpt string `json:"reply_to_excerpt,omitempty"`
+	DocUpdated     bool   `json:"doc_updated,omitempty"`
+	DocVersion     int    `json:"doc_version,omitempty"`
+	ChangeSeq      int    `json:"change_seq"`
+	CreatedAtMs    int64  `json:"created_at_ms"`
 }
 
 // Comment represents a Feishu-style universal internal LAN comment thread.
@@ -1067,8 +1070,15 @@ func (s *Store) AddCommentThread(id, author, authorKind string, loc CommentLocat
 	return c, nil
 }
 
+// ReplyTarget optionally references a specific earlier reply in a nested ("楼中楼") comment discussion.
+type ReplyTarget struct {
+	ReplyToID      string
+	ReplyToAuthor  string
+	ReplyToExcerpt string
+}
+
 // AddCommentReply appends a threaded reply inside an existing internal comment and bumps CommentSeq.
-func (s *Store) AddCommentReply(id, commentID, author, authorKind, body string, docUpdated bool, docVersion int) (CommentReply, Comment, error) {
+func (s *Store) AddCommentReply(id, commentID, author, authorKind, body string, docUpdated bool, docVersion int, targets ...ReplyTarget) (CommentReply, Comment, error) {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return CommentReply{}, Comment{}, errors.New("reply body is empty")
@@ -1078,6 +1088,10 @@ func (s *Store) AddCommentReply(id, commentID, author, authorKind, body string, 
 	}
 	if authorKind != "agent" {
 		authorKind = "human"
+	}
+	var tgt ReplyTarget
+	if len(targets) > 0 {
+		tgt = targets[0]
 	}
 	now := time.Now().UnixMilli()
 
@@ -1094,23 +1108,43 @@ func (s *Store) AddCommentReply(id, commentID, author, authorKind, body string, 
 		s.mu.Unlock()
 		return CommentReply{}, Comment{}, os.ErrNotExist
 	}
+	// If ReplyToID is provided without author/excerpt, auto-resolve from existing thread replies
+	if tgt.ReplyToID != "" && (tgt.ReplyToAuthor == "" || tgt.ReplyToExcerpt == "") {
+		for _, prev := range list[idx].Replies {
+			if prev.ID == tgt.ReplyToID {
+				if tgt.ReplyToAuthor == "" {
+					tgt.ReplyToAuthor = prev.Author
+				}
+				if tgt.ReplyToExcerpt == "" {
+					tgt.ReplyToExcerpt = truncateRunes(prev.Body, 80)
+				}
+				break
+			}
+		}
+	}
 	s.meta.CommentSeqs[id]++
 	seq := s.meta.CommentSeqs[id]
 	rep := CommentReply{
-		ID:          fmt.Sprintf("r-%d", time.Now().UnixNano()),
-		Author:      strings.TrimSpace(author),
-		AuthorKind:  authorKind,
-		Body:        body,
-		DocUpdated:  docUpdated,
-		DocVersion:  docVersion,
-		ChangeSeq:   seq,
-		CreatedAtMs: now,
+		ID:             fmt.Sprintf("r-%d", time.Now().UnixNano()),
+		Author:         strings.TrimSpace(author),
+		AuthorKind:     authorKind,
+		Body:           body,
+		ReplyToID:      strings.TrimSpace(tgt.ReplyToID),
+		ReplyToAuthor:  strings.TrimSpace(tgt.ReplyToAuthor),
+		ReplyToExcerpt: truncateRunes(strings.TrimSpace(tgt.ReplyToExcerpt), 96),
+		DocUpdated:     docUpdated,
+		DocVersion:     docVersion,
+		ChangeSeq:      seq,
+		CreatedAtMs:    now,
 	}
 	list[idx].Replies = append(list[idx].Replies, rep)
 	list[idx].UpdatedAtMs = now
 	s.meta.Comments[id] = list
 	s.saveMetaLocked()
 	updatedThread := list[idx]
+	if len(list[idx].Replies) > 0 {
+		updatedThread.Replies = append([]CommentReply(nil), list[idx].Replies...)
+	}
 	rec := s.files[id]
 	if rec != nil {
 		rec.CommentSeq = seq

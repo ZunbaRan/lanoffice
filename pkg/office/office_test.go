@@ -97,13 +97,24 @@ func TestBlankOfficeTemplatesAndStoreLifecycle(t *testing.T) {
 		t.Fatalf("expected CheckDiskChange to detect external edit, changed=%v ver=%d", changed, updatedMount.Version)
 	}
 
-	// Test Comments
+	// Test Comments & nested ("楼中楼") replies
 	c, err := store.AddComment(target.ID, "Bob", "human", "", "请核对第三条金额")
 	if err != nil {
 		t.Fatalf("AddComment: %v", err)
 	}
 	if c.Author != "Bob" || len(store.ListComments(target.ID)) != 1 {
 		t.Fatalf("unexpected comments state")
+	}
+	r1, _, err := store.AddCommentReply(target.ID, c.ID, "Carol", "human", "第三条金额写的是 285 万美元", false, 0)
+	if err != nil {
+		t.Fatalf("AddCommentReply r1: %v", err)
+	}
+	r2, updatedThread, err := store.AddCommentReply(target.ID, c.ID, "Bob", "human", "@Lawrence 请核实是否含税", false, 0, ReplyTarget{ReplyToID: r1.ID})
+	if err != nil {
+		t.Fatalf("AddCommentReply r2: %v", err)
+	}
+	if r2.ReplyToAuthor != "Carol" || !strings.Contains(r2.ReplyToExcerpt, "285") || len(updatedThread.Replies) != 2 {
+		t.Fatalf("expected auto-resolved nested reply target, got %+v", r2)
 	}
 }
 

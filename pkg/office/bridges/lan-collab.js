@@ -62,11 +62,18 @@
 
     /* Push editor workspace left when docked Office 「评论」 pane is open so contextual balloons stay fully visible */
     body.lo-comments-open .editor-area {
-      margin-right: 340px !important;
-      transition: margin-right 0.16s ease;
+      margin-right: var(--lo-pane-w, 340px) !important;
+      transition: margin-right 0.14s ease;
+    }
+    body.lo-resizing, body.lo-resizing * {
+      user-select: none !important;
+      cursor: col-resize !important;
+    }
+    body.lo-resizing .editor-area, body.lo-resizing #__lanoffice_comments_pane__ {
+      transition: none !important;
     }
     body.lo-comments-open #__lanoffice_status_chip__:not(.in-ribbon) {
-      right: 356px !important;
+      right: calc(var(--lo-pane-w, 340px) + 16px) !important;
     }
     #__lanoffice_status_chip__.in-ribbon {
       position: static !important;
@@ -284,9 +291,28 @@
     let isHostViewer = !!(agentStatus && agentStatus.is_host);
     let currentFilter = 'open'; // 'open' | 'all'
     let commentsCache = [];
+    let roomPeers = [];
     let pinnedAnchor = { quote: '', context: '', page: 0, cellRef: '' };
     let paneOpen = false;
     let syncStateText = '已同步';
+
+    // Persist pane width (280..680px) & collapsed card IDs cleanly
+    const savedWidth = parseInt(localStorage.getItem('lanoffice_comments_width') || '340', 10);
+    let paneWidth = Number.isFinite(savedWidth) ? Math.min(680, Math.max(280, savedWidth)) : 340;
+    document.documentElement.style.setProperty('--lo-pane-w', paneWidth + 'px');
+
+    const collapseStoreKey = 'lanoffice_collapsed_' + (fileId || 'default');
+    const collapsedIds = new Set();
+    try {
+      const savedCollapsed = JSON.parse(sessionStorage.getItem(collapseStoreKey) || '[]');
+      if (Array.isArray(savedCollapsed)) savedCollapsed.forEach((id) => collapsedIds.add(id));
+    } catch (_) {}
+    function persistCollapsed() {
+      try { sessionStorage.setItem(collapseStoreKey, JSON.stringify([...collapsedIds])); } catch (_) {}
+    }
+
+    // Active nested ("楼中楼") reply targets: commentId -> { replyToId, replyToAuthor, replyToExcerpt }
+    const replyTargets = new Map();
 
     const COMMENT_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5A1.5 1.5 0 0 1 4 2h8a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 12 11H6.5L3.5 13.5V11H4A1.5 1.5 0 0 1 2.5 9.5v-6Z"/></svg>`;
 
@@ -298,7 +324,7 @@
         top: var(--lo-pane-top, 114px);
         right: 0;
         bottom: var(--lo-pane-bottom, 24px);
-        width: 340px;
+        width: var(--lo-pane-w, 340px);
         z-index: 99985;
         background: #FFFFFF;
         color: #1F2329;
@@ -310,6 +336,30 @@
       }
       #__lanoffice_comments_pane__ * { box-sizing: border-box; }
       #__lanoffice_comments_pane__.open { display: flex; }
+
+      .lo-pane-resizer {
+        position: absolute;
+        top: 0;
+        left: -4px;
+        bottom: 0;
+        width: 8px;
+        cursor: col-resize;
+        z-index: 10;
+      }
+      .lo-pane-resizer::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 3px;
+        width: 2px;
+        background: transparent;
+        transition: background 0.12s ease;
+      }
+      .lo-pane-resizer:hover::after,
+      body.lo-resizing .lo-pane-resizer::after {
+        background: #2563EB;
+      }
 
       .lo-pane-hdr {
         height: 42px;
@@ -481,6 +531,140 @@
       }
       .lo-card:hover { border-color: #CBD5E1; }
       .lo-card.resolved { opacity: 0.72; background: #FAFBFD; }
+      .lo-card.collapsed .lo-card-body.lo-root-body {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .lo-card.collapsed .lo-replies,
+      .lo-card.collapsed .lo-reply-compose,
+      .lo-card.collapsed .lo-reply-target-bar,
+      .lo-card.collapsed .lo-ai-progress,
+      .lo-card.collapsed .lo-ai-error {
+        display: none !important;
+      }
+      .lo-collapsed-summary {
+        display: none;
+        margin-top: 7px;
+        padding-top: 6px;
+        border-top: 1px dashed #ECEFF4;
+        font-size: 11.5px;
+        color: #646A73;
+        align-items: center;
+        justify-content: space-between;
+        cursor: pointer;
+      }
+      .lo-collapsed-summary:hover { color: #2563EB; }
+      .lo-card.collapsed .lo-collapsed-summary { display: flex; }
+
+      .lo-reply-quote-chip {
+        margin-bottom: 4px;
+        padding: 2px 6px;
+        border-left: 2px solid #94A3B8;
+        background: rgba(148, 163, 184, 0.10);
+        border-radius: 0 4px 4px 0;
+        font-size: 11px;
+        color: #646A73;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        cursor: pointer;
+      }
+      .lo-reply-quote-chip:hover { color: #1F2329; background: rgba(148, 163, 184, 0.18); }
+      .lo-reply.flash {
+        box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35);
+      }
+      .lo-reply-act-btn {
+        border: 0;
+        background: transparent;
+        color: #646A73;
+        font-size: 11px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .lo-reply-act-btn:hover { background: #E2E8F0; color: #1D4ED8; }
+      .lo-reply-target-bar {
+        margin-top: 7px;
+        padding: 4px 8px;
+        border-radius: 5px;
+        background: #F1F5F9;
+        border-left: 2.5px solid #2563EB;
+        font-size: 11.5px;
+        color: #475467;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .lo-reply-target-bar span {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .lo-reply-target-bar button {
+        border: 0;
+        background: transparent;
+        color: #646A73;
+        cursor: pointer;
+        font-size: 12px;
+        padding: 0 3px;
+      }
+
+      /* @ Mention autocomplete dropdown */
+      #__lo_mention_popup__ {
+        position: fixed;
+        z-index: 100005;
+        display: none;
+        min-width: 210px;
+        max-width: 290px;
+        max-height: 220px;
+        overflow-y: auto;
+        background: #FFFFFF;
+        border: 1px solid #D0D5DD;
+        border-radius: 8px;
+        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+        padding: 4px;
+        font: 400 12.5px/1.4 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+      }
+      .lo-m-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 6px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        color: #1F2329;
+      }
+      .lo-m-item:hover, .lo-m-item.active {
+        background: #EFF6FF;
+        color: #1D4ED8;
+      }
+      .lo-m-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+      .lo-m-name {
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .lo-m-sub {
+        font-size: 10.5px;
+        color: #646A73;
+        flex-shrink: 0;
+      }
+      .lo-m-item.active .lo-m-sub { color: #2563EB; }
+      .lo-mention-tag.human {
+        color: #0F766E;
+        background: #F0FDFA;
+      }
       .lo-card-hdr {
         display: flex;
         align-items: center;
@@ -851,10 +1035,11 @@
       }
     };
 
-    // 3. Office-native right-hand docked 「评论」 pane
+    // 3. Office-native right-hand docked 「评论」 pane (with left drag-resize handle + fold-all control)
     const pane = document.createElement('aside');
     pane.id = '__lanoffice_comments_pane__';
     pane.innerHTML = `
+      <div class="lo-pane-resizer" id="__lo_pane_resizer__" title="左右拖动调节评论栏宽度"></div>
       <div class="lo-pane-hdr">
         <div class="lo-pane-title">
           ${COMMENT_SVG}
@@ -866,6 +1051,7 @@
             <button id="__lo_flt_open__" class="active">未解决</button>
             <button id="__lo_flt_all__">全部</button>
           </div>
+          <button class="lo-icon-btn" id="__lo_toggle_collapse_all__" title="全部折叠 / 全部展开">⊟</button>
           <button class="lo-icon-btn" id="__lo_reset_ctx__" title="开启新的 AI 文档上下文">↺</button>
           <button class="lo-icon-btn" id="__lo_pane_close__" title="关闭评论栏">✕</button>
         </div>
@@ -876,7 +1062,7 @@
           <span class="lo-quote-text" id="__lo_quote_text__"></span>
           <button class="lo-icon-btn" id="__lo_quote_clear__" style="width:20px;height:20px;font-size:12px;" title="取消引用">✕</button>
         </div>
-        <textarea id="__lo_cmt_textarea__" placeholder="输入评论，输入 @${escHtml(agentName)} 可提问或要求修订正文与批注…"></textarea>
+        <textarea id="__lo_cmt_textarea__" placeholder="输入评论，键入 @ 可选 ${escHtml(agentName)} 或局域网成员…"></textarea>
         <div class="lo-composer-foot">
           <button class="lo-mention-pill" id="__lo_insert_at__">@${escHtml(agentName)}</button>
           <button class="lo-post-btn" id="__lo_cmt_post__">发布</button>
@@ -886,6 +1072,181 @@
       <div class="lo-thread-list" id="__lo_thread_list__"></div>
     `;
     document.body.appendChild(pane);
+
+    // Floating @ mention autocomplete dropdown
+    const mentionPopup = document.createElement('div');
+    mentionPopup.id = '__lo_mention_popup__';
+    document.body.appendChild(mentionPopup);
+
+    // Left-edge drag-resize logic (280px..680px, persisted in localStorage)
+    const resizerEl = document.getElementById('__lo_pane_resizer__');
+    if (resizerEl) {
+      resizerEl.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        const startX = e.clientX;
+        const startW = paneWidth;
+        document.body.classList.add('lo-resizing');
+        const onMove = (ev) => {
+          const nextW = Math.min(680, Math.max(280, Math.round(startW + (startX - ev.clientX))));
+          paneWidth = nextW;
+          document.documentElement.style.setProperty('--lo-pane-w', nextW + 'px');
+        };
+        const onUp = () => {
+          document.body.classList.remove('lo-resizing');
+          try { localStorage.setItem('lanoffice_comments_width', String(paneWidth)); } catch (_) {}
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
+    }
+
+    // @ Mention autocomplete state & helpers (shared by top composer + every card's reply input)
+    let mentionState = { open: false, inputEl: null, startIdx: -1, items: [], activeIdx: 0 };
+
+    function getMentionCandidates(query) {
+      const q = String(query || '').trim().toLowerCase();
+      const me = getUserName();
+      const list = [];
+      const agentAliases = [agentName.toLowerCase(), 'lawrence', 'ai', 'agent', '助手'];
+      if (!q || agentAliases.some((a) => a.includes(q))) {
+        list.push({ name: agentName, kind: 'agent', sub: 'AI 助手' });
+      }
+      const seen = new Set([agentName.toLowerCase(), me.toLowerCase()]);
+      const addHuman = (name, sub) => {
+        const clean = String(name || '').trim();
+        if (!clean || seen.has(clean.toLowerCase())) return;
+        seen.add(clean.toLowerCase());
+        if (!q || clean.toLowerCase().includes(q)) {
+          list.push({ name: clean, kind: 'human', sub: sub || '局域网成员' });
+        }
+      };
+      (roomPeers || []).forEach((p) => addHuman(p, '在线'));
+      (commentsCache || []).forEach((c) => {
+        if (c.author_kind !== 'agent') addHuman(c.author, '协作成员');
+        (c.replies || []).forEach((r) => {
+          if (r.author_kind !== 'agent') addHuman(r.author, '协作成员');
+        });
+      });
+      return list.slice(0, 8);
+    }
+
+    function closeMentionPopup() {
+      mentionState.open = false;
+      mentionState.inputEl = null;
+      mentionPopup.style.display = 'none';
+    }
+
+    function applyMentionSelection(idx) {
+      if (!mentionState.open || !mentionState.inputEl) return;
+      const item = mentionState.items[idx];
+      if (!item) return;
+      const el = mentionState.inputEl;
+      const pos = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+      const before = el.value.slice(0, mentionState.startIdx);
+      const after = el.value.slice(pos);
+      const inserted = `@${item.name} `;
+      el.value = before + inserted + after;
+      const nextCaret = before.length + inserted.length;
+      el.focus();
+      try { el.setSelectionRange(nextCaret, nextCaret); } catch (_) {}
+      closeMentionPopup();
+    }
+
+    function renderMentionPopup() {
+      if (!mentionState.open || !mentionState.items.length || !mentionState.inputEl) {
+        closeMentionPopup();
+        return;
+      }
+      mentionPopup.innerHTML = mentionState.items.map((it, i) => `
+        <div class="lo-m-item ${i === mentionState.activeIdx ? 'active' : ''}" data-m-idx="${i}">
+          <span class="lo-m-left">
+            <span class="lo-avatar" style="width:19px;height:19px;font-size:10px;background:${avatarColor(it.name, it.kind === 'agent')};">${escHtml(avatarInitials(it.name, it.kind === 'agent'))}</span>
+            <span class="lo-m-name">${it.kind === 'agent' ? '✦ ' : ''}${escHtml(it.name)}</span>
+          </span>
+          <span class="lo-m-sub">${escHtml(it.sub)}</span>
+        </div>
+      `).join('');
+      const rect = mentionState.inputEl.getBoundingClientRect();
+      mentionPopup.style.display = 'block';
+      const popH = mentionPopup.offsetHeight || 120;
+      const spaceAbove = rect.top;
+      const topPx = spaceAbove > popH + 14 ? (rect.top - popH - 6) : Math.min(window.innerHeight - popH - 8, rect.bottom + 6);
+      const leftPx = Math.min(window.innerWidth - 230, Math.max(8, rect.left));
+      mentionPopup.style.top = Math.max(8, topPx) + 'px';
+      mentionPopup.style.left = leftPx + 'px';
+    }
+
+    function updateMentionForInput(el) {
+      if (!el || typeof el.value !== 'string') {
+        closeMentionPopup();
+        return;
+      }
+      const pos = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+      const head = el.value.slice(0, pos);
+      const m = head.match(/(^|[\s，,。：:(（])@([^\s@]{0,24})$/);
+      if (!m) {
+        closeMentionPopup();
+        return;
+      }
+      const atPos = head.length - m[2].length - 1;
+      const items = getMentionCandidates(m[2]);
+      if (!items.length) {
+        closeMentionPopup();
+        return;
+      }
+      mentionState = { open: true, inputEl: el, startIdx: atPos, items, activeIdx: 0 };
+      renderMentionPopup();
+    }
+
+    mentionPopup.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const row = e.target.closest('[data-m-idx]');
+      if (row) applyMentionSelection(parseInt(row.dataset.mIdx, 10));
+    });
+    mentionPopup.addEventListener('mousemove', (e) => {
+      const row = e.target.closest('[data-m-idx]');
+      if (!row) return;
+      const idx = parseInt(row.dataset.mIdx, 10);
+      if (idx !== mentionState.activeIdx) {
+        mentionState.activeIdx = idx;
+        renderMentionPopup();
+      }
+    });
+    document.addEventListener('mousedown', (e) => {
+      if (mentionState.open && !e.target.closest('#__lo_mention_popup__') && e.target !== mentionState.inputEl) {
+        closeMentionPopup();
+      }
+    });
+
+    function handleMentionKeydown(e) {
+      if (!mentionState.open || e.target !== mentionState.inputEl) return false;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        mentionState.activeIdx = (mentionState.activeIdx + 1) % mentionState.items.length;
+        renderMentionPopup();
+        return true;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        mentionState.activeIdx = (mentionState.activeIdx - 1 + mentionState.items.length) % mentionState.items.length;
+        renderMentionPopup();
+        return true;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        applyMentionSelection(mentionState.activeIdx);
+        return true;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeMentionPopup();
+        return true;
+      }
+      return false;
+    }
 
     // Measure exact top/bottom dock offset in Docs so pane aligns flush beneath the Ribbon
     function syncDockGeometry() {
@@ -1122,6 +1483,18 @@
       document.getElementById('__lo_flt_open__').classList.remove('active');
       renderComments(commentsCache);
     };
+    document.getElementById('__lo_toggle_collapse_all__').onclick = () => {
+      const visible = currentFilter === 'open' ? commentsCache.filter(c => !c.resolved) : commentsCache;
+      if (!visible.length) return;
+      const allCollapsed = visible.every(c => collapsedIds.has(c.id));
+      if (allCollapsed) {
+        visible.forEach(c => collapsedIds.delete(c.id));
+      } else {
+        visible.forEach(c => collapsedIds.add(c.id));
+      }
+      persistCollapsed();
+      renderComments(commentsCache);
+    };
     document.getElementById('__lo_reset_ctx__').onclick = async () => {
       if (!fileId) return;
       await fetch('/api/v1/agent/reset', {
@@ -1145,8 +1518,13 @@
     function formatBodyHtml(text) {
       const escaped = escHtml(text);
       const safeName = agentName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`(@(?:${safeName}|lawrence|ai|agent|助手))`, 'gi');
-      return escaped.replace(re, '<span class="lo-mention-tag">$1</span>');
+      const agentRe = new RegExp(`(@(?:${safeName}|lawrence|ai|agent|助手))`, 'gi');
+      let out = escaped.replace(agentRe, '<span class="lo-mention-tag">$1</span>');
+      out = out.replace(/(^|[\s，,。：:])(@[^\s@<>&]{1,20})/g, (m, pre, tag) => {
+        if (tag.toLowerCase() === '@' + agentName.toLowerCase()) return m;
+        return `${pre}<span class="lo-mention-tag human">${tag}</span>`;
+      });
+      return out;
     }
 
     function renderComments(items) {
@@ -1158,10 +1536,17 @@
       if (!listEl) return;
 
       const filtered = currentFilter === 'open' ? commentsCache.filter(c => !c.resolved) : commentsCache;
+      const toggleAllBtn = document.getElementById('__lo_toggle_collapse_all__');
+      if (toggleAllBtn) {
+        const allFolded = filtered.length > 0 && filtered.every(c => collapsedIds.has(c.id));
+        toggleAllBtn.textContent = allFolded ? '⊞' : '⊟';
+        toggleAllBtn.title = allFolded ? '全部展开' : '全部折叠收起';
+      }
+
       if (!filtered.length) {
         listEl.innerHTML = `<div class="lo-empty">
           ${currentFilter === 'open' ? '暂无未解决评论' : '暂无评论'}<br/>
-          划选正文点击「评论」，或直接输入 <b>@${escHtml(agentName)}</b> 发起审阅讨论。<br/>
+          划选正文点击「评论」，或键入 <b>@${escHtml(agentName)}</b> 发起审阅讨论。<br/>
           评论仅保存在局域网工作区，不会污染对外发送的原件。
         </div>`;
         return;
@@ -1171,10 +1556,12 @@
       const activeEl = document.activeElement;
       const activeReplyCid = activeEl && activeEl.dataset ? activeEl.dataset.replyFor : '';
       const activeReplyVal = activeReplyCid ? activeEl.value : '';
+      const activeSelStart = activeReplyCid && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : -1;
 
       const ordered = [...filtered].reverse();
       listEl.innerHTML = ordered.map((c) => {
         const isAgent = c.author_kind === 'agent';
+        const isCollapsed = collapsedIds.has(c.id);
         const quote = (c.locator && c.locator.quote) || c.anchor || '';
         const pagePrefix = c.locator && c.locator.page ? `P${c.locator.page} · ` : (c.locator && c.locator.cell_ref ? `${c.locator.cell_ref} · ` : '');
         const quoteHtml = quote
@@ -1198,23 +1585,48 @@
           aiHtml = `<div class="lo-ai-error">执行异常：${escHtml(c.ai_error)}</div>`;
         }
 
-        const repliesHtml = (c.replies && c.replies.length)
-          ? `<div class="lo-replies">${c.replies.map((r) => {
+        const replies = c.replies || [];
+        const repliesHtml = replies.length
+          ? `<div class="lo-replies">${replies.map((r) => {
               const rAgent = r.author_kind === 'agent';
               const syncTag = r.doc_updated
                 ? `<span class="lo-doc-sync-tag">✓ 已同步正文/批注${r.doc_version ? ` · v${r.doc_version}` : ''}</span>`
                 : '';
-              return `<div class="lo-reply ${rAgent ? 'agent' : ''}">
+              const nestedRefHtml = r.reply_to_author
+                ? `<div class="lo-reply-quote-chip" data-jump-reply="${escHtml(r.reply_to_id || '')}" title="点击定位所回复的发言">↪ 回复 ${escHtml(r.reply_to_author)}${r.reply_to_excerpt ? '：' + escHtml(r.reply_to_excerpt) : ''}</div>`
+                : '';
+              return `<div class="lo-reply ${rAgent ? 'agent' : ''}" data-rid="${escHtml(r.id)}">
                 <div class="lo-reply-hdr">
                   <span style="font-weight:600;color:${rAgent ? '#1D4ED8' : '#1F2329'};">${rAgent ? '✦ ' : ''}${escHtml(r.author)}</span>
-                  <span style="display:inline-flex;align-items:center;gap:6px;">${syncTag}<span class="lo-time">${formatRelTime(r.created_at_ms)}</span></span>
+                  <span style="display:inline-flex;align-items:center;gap:5px;">
+                    ${syncTag}
+                    <span class="lo-time">${formatRelTime(r.created_at_ms)}</span>
+                    <button type="button" class="lo-reply-act-btn" data-reply-to-cid="${escHtml(c.id)}" data-reply-to-rid="${escHtml(r.id)}" data-reply-to-author="${escHtml(r.author)}" data-reply-to-agent="${rAgent ? '1' : '0'}" data-reply-to-excerpt="${escHtml(String(r.body || '').slice(0, 80))}">回复</button>
+                  </span>
                 </div>
+                ${nestedRefHtml}
                 <div class="lo-card-body">${formatBodyHtml(r.body)}</div>
               </div>`;
             }).join('')}</div>`
           : '';
 
-        return `<div class="lo-card ${c.resolved ? 'resolved' : ''}" data-cid="${escHtml(c.id)}">
+        const target = replyTargets.get(c.id);
+        const replyTargetHtml = target
+          ? `<div class="lo-reply-target-bar">
+              <span>↪ 回复 ${escHtml(target.replyToAuthor)}${target.replyToExcerpt ? '：“' + escHtml(target.replyToExcerpt) + '”' : ''}</span>
+              <button type="button" data-clear-reply-target="${escHtml(c.id)}" title="取消引用回复">✕</button>
+            </div>`
+          : '';
+
+        const hasAgentReply = replies.some(r => r.author_kind === 'agent');
+        const summaryLeft = c.ai_status === 'running'
+          ? `✦ ${escHtml(agentName)} 处理中…`
+          : (replies.length > 0
+              ? `▸ ${replies.length} 条回复${hasAgentReply ? `（含 ✦ ${escHtml(agentName)}）` : ''}`
+              : '▸ 点击展开回复');
+        const collapsedSummaryHtml = `<div class="lo-collapsed-summary" data-toggle-collapse="${escHtml(c.id)}"><span>${summaryLeft}</span><span>展开</span></div>`;
+
+        return `<div class="lo-card ${c.resolved ? 'resolved' : ''} ${isCollapsed ? 'collapsed' : ''}" data-cid="${escHtml(c.id)}">
           <div class="lo-card-hdr">
             <div class="lo-author-row">
               <span class="lo-avatar" style="background:${avatarColor(c.author, isAgent)};">${escHtml(avatarInitials(c.author, isAgent))}</span>
@@ -1222,16 +1634,19 @@
               <span class="lo-time">${formatRelTime(c.created_at_ms)}</span>
             </div>
             <div class="lo-card-tools">
+              <button data-toggle-collapse="${escHtml(c.id)}" title="${isCollapsed ? '展开评论' : '折叠收起'}">${isCollapsed ? '▾' : '▴'}</button>
               <button data-toggle-resolve="${escHtml(c.id)}" data-resolved="${c.resolved ? '1' : '0'}" title="${c.resolved ? '重新打开' : '标记已解决'}">${c.resolved ? '↺' : '✓'}</button>
               <button data-del-cid="${escHtml(c.id)}" title="删除评论">✕</button>
             </div>
           </div>
           ${quoteHtml}
-          <div class="lo-card-body">${formatBodyHtml(c.body)}</div>
+          <div class="lo-card-body lo-root-body">${formatBodyHtml(c.body)}</div>
+          ${collapsedSummaryHtml}
           ${aiHtml}
           ${repliesHtml}
+          ${replyTargetHtml}
           <div class="lo-reply-compose">
-            <input type="text" data-reply-for="${escHtml(c.id)}" placeholder="回复…（可 @${escHtml(agentName)}）" />
+            <input type="text" data-reply-for="${escHtml(c.id)}" placeholder="${target ? `回复 ${escHtml(target.replyToAuthor)}（键入 @ 可选成员或 ${escHtml(agentName)}）…` : `回复…（键入 @ 可选 ${escHtml(agentName)} 或成员）`}" />
             <button type="button" data-send-reply="${escHtml(c.id)}">回复</button>
           </div>
         </div>`;
@@ -1242,6 +1657,9 @@
         if (nextInp) {
           nextInp.value = activeReplyVal;
           nextInp.focus();
+          if (activeSelStart >= 0) {
+            try { nextInp.setSelectionRange(activeSelStart, activeSelStart); } catch (_) {}
+          }
         }
       }
     }
@@ -1251,6 +1669,7 @@
       const res = await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments?t=${Date.now()}`).then(r => r.ok ? r.json() : null).catch(() => null);
       if (!res) return;
       if (typeof res.is_host === 'boolean') isHostViewer = res.is_host;
+      if (Array.isArray(res.peers)) roomPeers = res.peers;
       renderComments(res.comments || []);
       // Belt-and-suspenders hot-reload check: if backend file_version advanced beyond local loaded version
       const localVer = typeof window.__LANOFFICE_LAST_SAVED_VER__ === 'function' ? window.__LANOFFICE_LAST_SAVED_VER__() : 0;
@@ -1307,7 +1726,11 @@
     }
 
     document.getElementById('__lo_cmt_post__').onclick = submitNewComment;
-    document.getElementById('__lo_cmt_textarea__').addEventListener('keydown', (e) => {
+    const topTextarea = document.getElementById('__lo_cmt_textarea__');
+    topTextarea.addEventListener('input', () => updateMentionForInput(topTextarea));
+    topTextarea.addEventListener('click', () => updateMentionForInput(topTextarea));
+    topTextarea.addEventListener('keydown', (e) => {
+      if (handleMentionKeydown(e)) return;
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault();
         submitNewComment();
@@ -1317,18 +1740,29 @@
     async function sendThreadReply(cid, inpEl) {
       const body = (inpEl && inpEl.value ? inpEl.value : '').trim();
       if (!body || !fileId || !cid) return;
+      closeMentionPopup();
       inpEl.disabled = true;
+      const target = replyTargets.get(cid) || null;
       try {
         if (/@/.test(body) && window.__LANOFFICE_FLUSH_SAVE__) {
           await window.__LANOFFICE_FLUSH_SAVE__();
         }
+        const payload = { author: getUserName(), author_kind: 'human', body };
+        if (target) {
+          payload.reply_to_id = target.replyToId;
+          payload.reply_to_author = target.replyToAuthor;
+          payload.reply_to_excerpt = target.replyToExcerpt;
+        }
         const res = await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments/${encodeURIComponent(cid)}/replies`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ author: getUserName(), author_kind: 'human', body }),
+          body: JSON.stringify(payload),
         });
         if (res.ok) {
           inpEl.value = '';
+          replyTargets.delete(cid);
+          collapsedIds.delete(cid);
+          persistCollapsed();
           await loadComments();
         }
       } finally {
@@ -1336,9 +1770,60 @@
       }
     }
 
-    // Delegated clicks & Enter inside thread list
+    // Delegated clicks, input (@ autocomplete) & Enter inside thread list
     const listContainer = document.getElementById('__lo_thread_list__');
+    listContainer.addEventListener('input', (e) => {
+      if (e.target.matches('input[data-reply-for]')) {
+        updateMentionForInput(e.target);
+      }
+    });
     listContainer.addEventListener('click', async (e) => {
+      const toggleCollapseEl = e.target.closest('[data-toggle-collapse]');
+      if (toggleCollapseEl) {
+        const cid = toggleCollapseEl.dataset.toggleCollapse;
+        if (collapsedIds.has(cid)) collapsedIds.delete(cid);
+        else collapsedIds.add(cid);
+        persistCollapsed();
+        renderComments(commentsCache);
+        return;
+      }
+      const replyToBtn = e.target.closest('[data-reply-to-rid]');
+      if (replyToBtn) {
+        const cid = replyToBtn.dataset.replyToCid;
+        const rid = replyToBtn.dataset.replyToRid;
+        const rAuthor = replyToBtn.dataset.replyToAuthor || '';
+        const rExcerpt = replyToBtn.dataset.replyToExcerpt || '';
+        const rIsAgent = replyToBtn.dataset.replyToAgent === '1';
+        replyTargets.set(cid, { replyToId: rid, replyToAuthor: rAuthor, replyToExcerpt: rExcerpt });
+        collapsedIds.delete(cid);
+        persistCollapsed();
+        renderComments(commentsCache);
+        const inp = listContainer.querySelector(`input[data-reply-for="${CSS.escape(cid)}"]`);
+        if (inp) {
+          if (rIsAgent && !inp.value.includes('@' + agentName)) {
+            inp.value = `@${agentName} ` + inp.value;
+          }
+          inp.focus();
+          try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (_) {}
+        }
+        return;
+      }
+      const clearTargetBtn = e.target.closest('[data-clear-reply-target]');
+      if (clearTargetBtn) {
+        replyTargets.delete(clearTargetBtn.dataset.clearReplyTarget);
+        renderComments(commentsCache);
+        return;
+      }
+      const jumpReplyEl = e.target.closest('[data-jump-reply]');
+      if (jumpReplyEl && jumpReplyEl.dataset.jumpReply) {
+        const targetNode = listContainer.querySelector(`.lo-reply[data-rid="${CSS.escape(jumpReplyEl.dataset.jumpReply)}"]`);
+        if (targetNode) {
+          targetNode.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          targetNode.classList.add('flash');
+          setTimeout(() => targetNode.classList.remove('flash'), 1200);
+        }
+        return;
+      }
       const quoteEl = e.target.closest('[data-jump-quote]');
       if (quoteEl) {
         jumpToQuoteInDocument(quoteEl.dataset.jumpQuote);
@@ -1359,6 +1844,9 @@
       const delBtn = e.target.closest('[data-del-cid]');
       if (delBtn) {
         const cid = delBtn.dataset.delCid;
+        replyTargets.delete(cid);
+        collapsedIds.delete(cid);
+        persistCollapsed();
         await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments/${encodeURIComponent(cid)}`, {
           method: 'DELETE',
         });
@@ -1387,6 +1875,7 @@
     });
 
     listContainer.addEventListener('keydown', (e) => {
+      if (handleMentionKeydown(e)) return;
       if (e.key === 'Enter' && !e.shiftKey && e.target.matches('input[data-reply-for]')) {
         e.preventDefault();
         sendThreadReply(e.target.dataset.replyFor, e.target);

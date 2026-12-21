@@ -32,6 +32,7 @@ type AgentTurn struct {
 	ID              string   `json:"id"`
 	FileID          string   `json:"file_id"`
 	CommentID       string   `json:"comment_id,omitempty"`
+	ReplyToID       string   `json:"reply_to_id,omitempty"`
 	TriggerKind     string   `json:"trigger_kind,omitempty"` // "comment" | "batch_comments" | "summarize_revisions" | "direct"
 	Author          string   `json:"author"`
 	Prompt          string   `json:"prompt"`
@@ -311,19 +312,45 @@ func (b *AgentBridge) handleAsk(w http.ResponseWriter, r *http.Request) {
 }
 
 // DispatchFromComment launches an asynchronous OpenCode/Lawrence run bound to a specific internal comment thread.
-// When the run finishes, Lawrence's reply is automatically appended into that same comment thread.
-func (b *AgentBridge) DispatchFromComment(rec FileRecord, thread Comment, latestMessage, author string, isHost bool) (*AgentTurn, error) {
+// Passes the full discussion chain (root comment + all LAN colleagues' nested replies + reply-to targets)
+// so Lawrence sees the complete context before replying back into that same thread.
+func (b *AgentBridge) DispatchFromComment(rec FileRecord, thread Comment, latestMessage, author string, isHost bool, triggerReplyIDs ...string) (*AgentTurn, error) {
 	if b == nil || !b.Enabled() {
 		return nil, errors.New("opencode CLI not found or agent adapter disabled")
 	}
+	triggerReplyID := ""
+	if len(triggerReplyIDs) > 0 {
+		triggerReplyID = strings.TrimSpace(triggerReplyIDs[0])
+	}
 	var ctxBuf strings.Builder
 	if len(thread.Replies) > 0 {
-		ctxBuf.WriteString("该条评论线程的历史讨论：\n")
-		ctxBuf.WriteString(fmt.Sprintf("- [%s] %s\n", thread.Author, thread.Body))
-		for _, r := range thread.Replies {
-			ctxBuf.WriteString(fmt.Sprintf("- [%s] %s\n", r.Author, r.Body))
+		ctxBuf.WriteString("该条划线评论下的完整多人讨论记录（按时间顺序，包含楼中楼回复关系）：\n")
+		ctxBuf.WriteString(fmt.Sprintf("1. [发起人 %s] %s\n", thread.Author, thread.Body))
+		stepNum := 2
+		var latestReplyObj *CommentReply
+		for i := range thread.Replies {
+			r := thread.Replies[i]
+			if triggerReplyID != "" && r.ID == triggerReplyID {
+				cp := r
+				latestReplyObj = &cp
+				continue
+			}
+			roleTag := r.Author
+			if r.AuthorKind == "agent" {
+				roleTag = "✦ " + r.Author + " (AI)"
+			}
+			if r.ReplyToAuthor != "" {
+				ctxBuf.WriteString(fmt.Sprintf("%d. [%s 回复 %s（引用：“%s”）] %s\n", stepNum, roleTag, r.ReplyToAuthor, truncateRunes(r.ReplyToExcerpt, 60), r.Body))
+			} else {
+				ctxBuf.WriteString(fmt.Sprintf("%d. [%s] %s\n", stepNum, roleTag, r.Body))
+			}
+			stepNum++
 		}
-		ctxBuf.WriteString("\n最新触发指令：\n")
+		ctxBuf.WriteString("\n最新追问 / 触发指令")
+		if latestReplyObj != nil && latestReplyObj.ReplyToAuthor != "" {
+			ctxBuf.WriteString(fmt.Sprintf("（%s 针对 %s 的发言“%s”追问）", author, latestReplyObj.ReplyToAuthor, truncateRunes(latestReplyObj.ReplyToExcerpt, 60)))
+		}
+		ctxBuf.WriteString("：\n")
 	}
 	cleanInstr := b.StripAgentMention(latestMessage)
 	ctxBuf.WriteString(cleanInstr)
@@ -346,6 +373,7 @@ func (b *AgentBridge) DispatchFromComment(rec FileRecord, thread Comment, latest
 	turn := b.enqueueTurn(rec, &AgentTurn{
 		FileID:      rec.ID,
 		CommentID:   thread.ID,
+		ReplyToID:   triggerReplyID,
 		TriggerKind: "comment",
 		Author:      author,
 		Prompt:      ctxBuf.String(),
@@ -886,9 +914,13 @@ func (b *AgentBridge) executeTurn(turn *AgentTurn, rec FileRecord, resetSession 
 	snap := *turn
 	b.mu.Unlock()
 
-	// Closed-loop writeback into the originating internal comment thread
+	// Closed-loop writeback into the originating internal comment thread (referencing the triggering reply if any)
 	if turn.CommentID != "" {
-		_, _, _ = b.store.AddCommentReply(rec.ID, turn.CommentID, b.cfg.AgentName, "agent", replyText, changed, docVer)
+		var tgt ReplyTarget
+		if turn.ReplyToID != "" {
+			tgt = ReplyTarget{ReplyToID: turn.ReplyToID}
+		}
+		_, _, _ = b.store.AddCommentReply(rec.ID, turn.CommentID, b.cfg.AgentName, "agent", replyText, changed, docVer, tgt)
 		b.store.UpdateCommentAIState(rec.ID, turn.CommentID, "done", turn.ID, turn.Steps, "")
 	}
 
