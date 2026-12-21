@@ -86,8 +86,13 @@ lanoffice serve --port 7890 --dir ./workspace --agent-adapter opencode --opencod
 # 查看运行状态、局域网 IP、在线房间与已就绪编辑器（JSON 输出，适合 Agent 解析）
 lanoffice status --server http://127.0.0.1:7890
 
-# 将本机任意 Word / PDF / PPT / Excel 导入局域网工作区并打印直达分享链接
-lanoffice open /path/to/contract.docx --author "法务评审"
+# 将本机任意 Word / PDF / PPT / Excel 导入或原地挂载到局域网工作区并打印直达分享链接
+lanoffice open --in-place /path/to/contract.docx --dir "$(pwd)" --author "法务评审"
+
+# 三层渐进式文档变更同步（适合外部 OpenCode / Agent 会话零浪费上下文读取浏览器端改动）
+lanoffice check /path/to/contract.docx --reader main
+lanoffice delta /path/to/contract.docx --reader main --scope all --mark-read
+lanoffice inspect /path/to/contract.docx --query "1.2"
 
 # 新建严肃 Office 文件或 Artifacts 轻协作项目
 lanoffice new docx "2026年度合作框架协议"

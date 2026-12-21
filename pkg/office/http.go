@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -21,6 +22,7 @@ var cspMetaRe = regexp.MustCompile(`(?is)<meta[^>]+http-equiv\s*=\s*["']Content-
 // browser bridges and LAN collaboration overlay injected dynamically.
 type Service struct {
 	Store       *Store
+	AgentBridge *AgentBridge
 	OfficeDist  string // directory containing built docs/, pdf/, slides/, sheets/ SPAs
 	RPCUpstream string // optional headless office-bridge URL for slides/sheets RPC (e.g. http://127.0.0.1:7891)
 	rpcProxy    *httputil.ReverseProxy
@@ -56,6 +58,7 @@ func (svc *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/office/files/upload", svc.handleUpload)
 	mux.HandleFunc("/api/office/files/create", svc.handleCreate)
 	mux.HandleFunc("/api/office/files/import", svc.handleImport)
+	mux.HandleFunc("/api/office/resolve", svc.handleResolve)
 	mux.HandleFunc("/api/office/files/", svc.handleFileSubroute)
 	mux.HandleFunc("/api/office/rpc/", svc.handleRPCProxy)
 	mux.HandleFunc("/office/bridge/", svc.handleBridgeJS)
@@ -66,6 +69,33 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func parseIntQuery(r *http.Request, key string, def int) int {
+	raw := strings.TrimSpace(r.URL.Query().Get(key))
+	if raw == "" {
+		return def
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return def
+	}
+	return v
+}
+
+func parseBoolQuery(r *http.Request, key string) bool {
+	raw := strings.ToLower(strings.TrimSpace(r.URL.Query().Get(key)))
+	return raw == "1" || raw == "true" || raw == "yes"
+}
+
+func (svc *Service) handleResolve(w http.ResponseWriter, r *http.Request) {
+	ref := r.URL.Query().Get("ref")
+	rec, ok := svc.Store.ResolveFileRef(ref)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "file not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
 }
 
 func (svc *Service) handleFilesRoot(w http.ResponseWriter, r *http.Request) {
@@ -184,6 +214,7 @@ func (svc *Service) handleFileSubroute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, rec)
+
 	case "raw":
 		switch r.Method {
 		case http.MethodGet:
@@ -218,33 +249,240 @@ func (svc *Service) handleFileSubroute(w http.ResponseWriter, r *http.Request) {
 		default:
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		}
+
 	case "comments":
+		svc.handleCommentsSubroute(w, r, id, parts[2:])
+
+	case "process-docx-comments":
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		if svc.AgentBridge == nil || !svc.AgentBridge.Enabled() {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "opencode CLI not found or agent adapter disabled"})
+			return
+		}
+		rec, ok := svc.Store.Get(id)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "file not found"})
+			return
+		}
+		var req struct {
+			Action string `json:"action"` // "process_comments" | "summarize_revisions"
+			Author string `json:"author"`
+		}
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req)
+		thread, turn, err := svc.AgentBridge.DispatchBatchDocxComments(rec, req.Action, req.Author, isLoopbackReq(r))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]any{"comment": thread, "turn": turn})
+
+	case "check":
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		sinceVer := parseIntQuery(r, "since", -1)
+		sinceCSeq := parseIntQuery(r, "comment_since", -1)
+		readerID := r.URL.Query().Get("reader")
+		res, err := CheckFileChanges(svc.Store, id, sinceVer, sinceCSeq, readerID)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+
+	case "delta":
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		sinceVer := parseIntQuery(r, "since", -1)
+		sinceCSeq := parseIntQuery(r, "comment_since", -1)
+		readerID := r.URL.Query().Get("reader")
+		scope := r.URL.Query().Get("scope")
+		markRead := parseBoolQuery(r, "mark_read")
+		res, err := BuildFileDelta(svc.Store, id, sinceVer, sinceCSeq, readerID, scope, markRead)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+
+	case "inspect":
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		query := r.URL.Query().Get("query")
+		paraStart, paraEnd := parseParaRange(r.URL.Query().Get("para"))
+		incDocx := parseBoolQuery(r, "docx_comments")
+		incCmt := parseBoolQuery(r, "comments")
+		res, err := InspectFile(svc.Store, id, query, paraStart, paraEnd, incDocx, incCmt)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown subroute"})
+	}
+}
+
+func parseParaRange(raw string) (int, int) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, 0
+	}
+	if strings.Contains(raw, "-") {
+		ps := strings.SplitN(raw, "-", 2)
+		a, _ := strconv.Atoi(strings.TrimSpace(ps[0]))
+		b, _ := strconv.Atoi(strings.TrimSpace(ps[1]))
+		if a > 0 && b < a {
+			b = a
+		}
+		return a, b
+	}
+	v, _ := strconv.Atoi(raw)
+	return v, v
+}
+
+func (svc *Service) handleCommentsSubroute(w http.ResponseWriter, r *http.Request, fileID string, tail []string) {
+	// /api/office/files/{id}/comments
+	if len(tail) == 0 {
 		switch r.Method {
 		case http.MethodGet:
-			writeJSON(w, http.StatusOK, map[string]any{"comments": svc.Store.ListComments(id)})
+			rec, _ := svc.Store.Get(fileID)
+			comments := svc.Store.ListComments(fileID)
+			openCnt := 0
+			for _, c := range comments {
+				if !c.Resolved {
+					openCnt++
+				}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"comments":     comments,
+				"comment_seq":  svc.Store.CommentSeq(fileID),
+				"file_version": rec.Version,
+				"open_count":   openCnt,
+				"is_host":      isLoopbackReq(r),
+			})
 		case http.MethodPost:
 			var req struct {
-				Author     string `json:"author"`
-				AuthorKind string `json:"author_kind"`
-				Anchor     string `json:"anchor"`
-				Body       string `json:"body"`
+				Author       string         `json:"author"`
+				AuthorKind   string         `json:"author_kind"`
+				Anchor       string         `json:"anchor"`
+				Locator      CommentLocator `json:"locator"`
+				Body         string         `json:"body"`
+				TriggerAgent bool           `json:"trigger_agent"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 				return
 			}
-			c, err := svc.Store.AddComment(id, req.Author, req.AuthorKind, req.Anchor, req.Body)
+			if req.Locator.Quote == "" && strings.TrimSpace(req.Anchor) != "" {
+				req.Locator.Quote = strings.TrimSpace(req.Anchor)
+			}
+			c, err := svc.Store.AddCommentThread(fileID, req.Author, req.AuthorKind, req.Locator, req.Body)
 			if err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 				return
+			}
+			// Server-side @Lawrence closed-loop dispatch (survives browser reloads)
+			if svc.AgentBridge != nil && req.AuthorKind != "agent" && (req.TriggerAgent || svc.AgentBridge.MentionsAgent(req.Body)) {
+				if rec, ok := svc.Store.Get(fileID); ok {
+					if _, err := svc.AgentBridge.DispatchFromComment(rec, c, req.Body, c.Author, isLoopbackReq(r)); err == nil {
+						if fresh, ok := svc.Store.GetComment(fileID, c.ID); ok {
+							c = fresh
+						}
+					} else {
+						if fresh, ok := svc.Store.UpdateCommentAIState(fileID, c.ID, "error", "", nil, err.Error()); ok {
+							c = fresh
+						}
+					}
+				}
 			}
 			writeJSON(w, http.StatusCreated, c)
 		default:
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		}
-	default:
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown subroute"})
+		return
 	}
+
+	commentID := tail[0]
+
+	// /api/office/files/{id}/comments/{cid}
+	if len(tail) == 1 {
+		switch r.Method {
+		case http.MethodPatch:
+			var req struct {
+				Resolved bool   `json:"resolved"`
+				Actor    string `json:"actor"`
+			}
+			if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			updated, err := svc.Store.SetCommentResolved(fileID, commentID, req.Resolved, req.Actor)
+			if err != nil {
+				writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, updated)
+		case http.MethodDelete:
+			if err := svc.Store.DeleteComment(fileID, commentID); err != nil {
+				writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		default:
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		}
+		return
+	}
+
+	// /api/office/files/{id}/comments/{cid}/replies
+	if len(tail) == 2 && tail[1] == "replies" {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		var req struct {
+			Author       string `json:"author"`
+			AuthorKind   string `json:"author_kind"`
+			Body         string `json:"body"`
+			TriggerAgent bool   `json:"trigger_agent"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		_, updatedThread, err := svc.Store.AddCommentReply(fileID, commentID, req.Author, req.AuthorKind, req.Body, false, 0)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		if svc.AgentBridge != nil && req.AuthorKind != "agent" && (req.TriggerAgent || svc.AgentBridge.MentionsAgent(req.Body)) {
+			if rec, ok := svc.Store.Get(fileID); ok {
+				if _, err := svc.AgentBridge.DispatchFromComment(rec, updatedThread, req.Body, req.Author, isLoopbackReq(r)); err == nil {
+					if fresh, ok := svc.Store.GetComment(fileID, commentID); ok {
+						updatedThread = fresh
+					}
+				} else {
+					if fresh, ok := svc.Store.UpdateCommentAIState(fileID, commentID, "error", "", nil, err.Error()); ok {
+						updatedThread = fresh
+					}
+				}
+			}
+		}
+		writeJSON(w, http.StatusCreated, updatedThread)
+		return
+	}
+
+	writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown comments subroute"})
 }
 
 func (svc *Service) handleRPCProxy(w http.ResponseWriter, r *http.Request) {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,36 +29,78 @@ const (
 
 // FileRecord describes a managed or in-place mounted strict-Office file in the LAN workspace.
 type FileRecord struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	Kind            Kind   `json:"kind"`
-	Path            string `json:"path"`
-	WorkDir         string `json:"work_dir"`
-	InPlace         bool   `json:"in_place,omitempty"`
-	Size            int64  `json:"size"`
-	SHA256          string `json:"sha256"`
-	Version         int    `json:"version"`
-	UpdatedAtMs     int64  `json:"updated_at_ms"`
-	UpdatedBy       string `json:"updated_by,omitempty"`
-	RoomID          string `json:"room_id"`
-	PeerCount       int    `json:"peer_count"`
-	DocSessionID    string `json:"doc_session_id,omitempty"`
-	ParentSessionID string `json:"parent_session_id,omitempty"`
-	SessionMode     string `json:"session_mode,omitempty"` // "doc" (default) | "fork"
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Kind             Kind   `json:"kind"`
+	Path             string `json:"path"`
+	WorkDir          string `json:"work_dir"`
+	InPlace          bool   `json:"in_place,omitempty"`
+	Size             int64  `json:"size"`
+	SHA256           string `json:"sha256"`
+	Version          int    `json:"version"`
+	CommentSeq       int    `json:"comment_seq"`
+	OpenCommentCount int    `json:"open_comment_count"`
+	UpdatedAtMs      int64  `json:"updated_at_ms"`
+	UpdatedBy        string `json:"updated_by,omitempty"`
+	RoomID           string `json:"room_id"`
+	PeerCount        int    `json:"peer_count"`
+	DocSessionID     string `json:"doc_session_id,omitempty"`
+	ParentSessionID  string `json:"parent_session_id,omitempty"`
+	SessionMode      string `json:"session_mode,omitempty"` // "fork" (default)
 }
 
-// Comment represents a LAN review comment attached to a strict-Office file.
-type Comment struct {
+// CommentLocator records format-specific anchor coordinates across Docs/PDF/Slides/Sheets.
+type CommentLocator struct {
+	Surface   string `json:"surface,omitempty"`    // "docs" | "pdf" | "slides" | "sheets"
+	Quote     string `json:"quote,omitempty"`      // selected excerpt or cell summary
+	Context   string `json:"context,omitempty"`    // surrounding snippet to locate/highlight
+	Page      int    `json:"page,omitempty"`       // 1-based page/slide number
+	CellRef   string `json:"cell_ref,omitempty"`   // e.g. "Sheet1!C12"
+	ParaIndex int    `json:"para_index,omitempty"` // 1-based docx paragraph index (optional)
+}
+
+// CommentReply represents one threaded reply inside a LAN collaborative comment.
+type CommentReply struct {
 	ID          string `json:"id"`
 	Author      string `json:"author"`
 	AuthorKind  string `json:"author_kind"` // "human" | "agent"
-	Anchor      string `json:"anchor,omitempty"`
 	Body        string `json:"body"`
-	Resolved    bool   `json:"resolved"`
+	DocUpdated  bool   `json:"doc_updated,omitempty"`
+	DocVersion  int    `json:"doc_version,omitempty"`
+	ChangeSeq   int    `json:"change_seq"`
 	CreatedAtMs int64  `json:"created_at_ms"`
 }
 
-// MountedLink tracks an external file mounted in-place (e.g. inside a Lawrence thread workspace).
+// Comment represents a Feishu-style universal internal LAN comment thread.
+// Stored strictly in LanOffice metadata; never written into .docx/.pdf/.pptx/.xlsx files.
+type Comment struct {
+	ID          string         `json:"id"`
+	Author      string         `json:"author"`
+	AuthorKind  string         `json:"author_kind"` // "human" | "agent"
+	Anchor      string         `json:"anchor,omitempty"`
+	Locator     CommentLocator `json:"locator,omitempty"`
+	Body        string         `json:"body"`
+	Resolved    bool           `json:"resolved"`
+	ResolvedBy  string         `json:"resolved_by,omitempty"`
+	AIStatus    string         `json:"ai_status,omitempty"` // "" | "pending_approval" | "running" | "done" | "error" | "rejected"
+	AIRunID     string         `json:"ai_run_id,omitempty"`
+	AISteps     []string       `json:"ai_steps,omitempty"`
+	AIError     string         `json:"ai_error,omitempty"`
+	Replies     []CommentReply `json:"replies,omitempty"`
+	ChangeSeq   int            `json:"change_seq"`
+	CreatedAtMs int64          `json:"created_at_ms"`
+	UpdatedAtMs int64          `json:"updated_at_ms"`
+}
+
+// ReaderWatermark tracks the last acknowledged file version and comment sequence per external reader session.
+type ReaderWatermark struct {
+	ReaderID    string `json:"reader_id"`
+	FileVersion int    `json:"file_version"`
+	CommentSeq  int    `json:"comment_seq"`
+	UpdatedAtMs int64  `json:"updated_at_ms"`
+}
+
+// MountedLink tracks an external file mounted in-place (e.g. inside a Lawrence / OpenCode workspace).
 type MountedLink struct {
 	Path            string `json:"path"`
 	WorkDir         string `json:"work_dir"`
@@ -68,15 +111,18 @@ type MountedLink struct {
 type SessionBinding struct {
 	DocSessionID    string `json:"doc_session_id,omitempty"`
 	ParentSessionID string `json:"parent_session_id,omitempty"`
-	Mode            string `json:"mode,omitempty"` // "doc" | "fork"
+	Mode            string `json:"mode,omitempty"` // "fork" (default)
 }
 
 type metaState struct {
-	Versions map[string]int            `json:"versions"`
-	Authors  map[string]string         `json:"authors"`
-	Comments map[string][]Comment      `json:"comments"`
-	Mounts   map[string]MountedLink    `json:"mounts"`
-	Sessions map[string]SessionBinding `json:"sessions"`
+	Versions    map[string]int                        `json:"versions"`
+	Hashes      map[string]string                     `json:"hashes"`
+	Authors     map[string]string                     `json:"authors"`
+	Comments    map[string][]Comment                  `json:"comments"`
+	CommentSeqs map[string]int                        `json:"comment_seqs"`
+	Watermarks  map[string]map[string]ReaderWatermark `json:"watermarks"`
+	Mounts      map[string]MountedLink                `json:"mounts"`
+	Sessions    map[string]SessionBinding             `json:"sessions"`
 }
 
 // Store manages strict-Office files (.docx/.pdf/.pptx/.xlsx) under a workspace directory
@@ -121,11 +167,14 @@ func NewStore(workspaceDir string, hub *lanhub.Hub, hostName string) (*Store, er
 		hostName:   hostName,
 		files:      map[string]*FileRecord{},
 		meta: metaState{
-			Versions: map[string]int{},
-			Authors:  map[string]string{},
-			Comments: map[string][]Comment{},
-			Mounts:   map[string]MountedLink{},
-			Sessions: map[string]SessionBinding{},
+			Versions:    map[string]int{},
+			Hashes:      map[string]string{},
+			Authors:     map[string]string{},
+			Comments:    map[string][]Comment{},
+			CommentSeqs: map[string]int{},
+			Watermarks:  map[string]map[string]ReaderWatermark{},
+			Mounts:      map[string]MountedLink{},
+			Sessions:    map[string]SessionBinding{},
 		},
 	}
 	s.loadMetaLocked()
@@ -181,17 +230,57 @@ func (s *Store) loadMetaLocked() {
 		if m.Versions == nil {
 			m.Versions = map[string]int{}
 		}
+		if m.Hashes == nil {
+			m.Hashes = map[string]string{}
+		}
 		if m.Authors == nil {
 			m.Authors = map[string]string{}
 		}
 		if m.Comments == nil {
 			m.Comments = map[string][]Comment{}
 		}
+		if m.CommentSeqs == nil {
+			m.CommentSeqs = map[string]int{}
+		}
+		if m.Watermarks == nil {
+			m.Watermarks = map[string]map[string]ReaderWatermark{}
+		}
 		if m.Mounts == nil {
 			m.Mounts = map[string]MountedLink{}
 		}
 		if m.Sessions == nil {
 			m.Sessions = map[string]SessionBinding{}
+		}
+		// Migrate legacy comments without ChangeSeq / UpdatedAtMs / Locator.Quote
+		for fid, list := range m.Comments {
+			seq := m.CommentSeqs[fid]
+			for i := range list {
+				if list[i].UpdatedAtMs == 0 {
+					list[i].UpdatedAtMs = list[i].CreatedAtMs
+				}
+				if list[i].Locator.Quote == "" && list[i].Anchor != "" {
+					list[i].Locator.Quote = list[i].Anchor
+				}
+				if list[i].Anchor == "" && list[i].Locator.Quote != "" {
+					list[i].Anchor = list[i].Locator.Quote
+				}
+				if list[i].ChangeSeq == 0 {
+					seq++
+					list[i].ChangeSeq = seq
+				} else if list[i].ChangeSeq > seq {
+					seq = list[i].ChangeSeq
+				}
+				for j := range list[i].Replies {
+					if list[i].Replies[j].ChangeSeq == 0 {
+						seq++
+						list[i].Replies[j].ChangeSeq = seq
+					} else if list[i].Replies[j].ChangeSeq > seq {
+						seq = list[i].Replies[j].ChangeSeq
+					}
+				}
+			}
+			m.Comments[fid] = list
+			m.CommentSeqs[fid] = seq
 		}
 		s.meta = m
 	}
@@ -202,7 +291,12 @@ func (s *Store) saveMetaLocked() {
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(s.metaPath(), b, 0o644)
+	tmp := s.metaPath() + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err == nil {
+		_ = os.Rename(tmp, s.metaPath())
+	} else {
+		_ = os.WriteFile(s.metaPath(), b, 0o644)
+	}
 }
 
 func (s *Store) ensureRoomLocked(rec *FileRecord) {
@@ -222,6 +316,94 @@ func (s *Store) ensureRoomLocked(rec *FileRecord) {
 		TickHz:      30,
 		DefaultRole: "editor",
 	}, false)
+}
+
+func (s *Store) ensureVersionSnapshotLocked(id string, version int, ext string, raw []byte) {
+	if id == "" || version <= 0 || len(raw) == 0 {
+		return
+	}
+	revDir := filepath.Join(s.historyDir, id)
+	_ = os.MkdirAll(revDir, 0o755)
+	prefix := fmt.Sprintf("v%04d", version)
+	if entries, err := os.ReadDir(revDir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasPrefix(e.Name(), prefix) {
+				return
+			}
+		}
+	}
+	if ext == "" {
+		ext = ".bin"
+	}
+	snapPath := filepath.Join(revDir, fmt.Sprintf("%s%s", prefix, ext))
+	_ = os.WriteFile(snapPath, raw, 0o644)
+}
+
+// ReadVersionSnapshot loads the archived bytes for a specific version (or the nearest
+// available snapshot <= version if an exact archive is missing).
+func (s *Store) ReadVersionSnapshot(id string, targetVersion int) ([]byte, int, error) {
+	s.mu.RLock()
+	rec, ok := s.files[id]
+	var curPath string
+	var curVer int
+	if ok && rec != nil {
+		curPath = rec.Path
+		curVer = rec.Version
+	}
+	s.mu.RUnlock()
+	if !ok {
+		return nil, 0, os.ErrNotExist
+	}
+	if targetVersion >= curVer {
+		b, err := os.ReadFile(curPath)
+		return b, curVer, err
+	}
+	if targetVersion <= 0 {
+		targetVersion = 1
+	}
+
+	revDir := filepath.Join(s.historyDir, id)
+	entries, err := os.ReadDir(revDir)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	type snap struct {
+		ver  int
+		path string
+	}
+	var list []snap
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), "v") || len(e.Name()) < 5 {
+			continue
+		}
+		v, err := strconv.Atoi(e.Name()[1:5])
+		if err != nil {
+			continue
+		}
+		list = append(list, snap{ver: v, path: filepath.Join(revDir, e.Name())})
+	}
+	if len(list) == 0 {
+		return nil, 0, os.ErrNotExist
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].ver < list[j].ver })
+
+	// Exact match first, otherwise highest version <= targetVersion, else earliest available
+	chosen := list[0]
+	for _, item := range list {
+		if item.ver == targetVersion {
+			chosen = item
+			break
+		}
+		if item.ver <= targetVersion {
+			chosen = item
+		}
+	}
+	raw, err := os.ReadFile(chosen.path)
+	if err != nil {
+		return nil, 0, err
+	}
+	return raw, chosen.ver, nil
 }
 
 // Rescan discovers all managed files in workspace/office plus persisted in-place mounts.
@@ -251,7 +433,7 @@ func (s *Store) Rescan() error {
 		}
 	}
 
-	// 2. Persisted in-place external mounts (e.g. Lawrence thread workspace files)
+	// 2. Persisted in-place external mounts (e.g. Lawrence / OpenCode thread workspace files)
 	for id, m := range s.meta.Mounts {
 		kind, ok := KindFromExt(m.Path)
 		if !ok {
@@ -276,6 +458,16 @@ func (s *Store) Rescan() error {
 	return nil
 }
 
+func (s *Store) countOpenCommentsLocked(id string) int {
+	n := 0
+	for _, c := range s.meta.Comments[id] {
+		if !c.Resolved {
+			n++
+		}
+	}
+	return n
+}
+
 func (s *Store) indexFileLocked(id, fullPath, name string, kind Kind, workDir string, inPlace bool) (*FileRecord, error) {
 	info, err := os.Stat(fullPath)
 	if err != nil {
@@ -292,10 +484,30 @@ func (s *Store) indexFileLocked(id, fullPath, name string, kind Kind, workDir st
 		ver = 1
 		s.meta.Versions[id] = ver
 	}
+	prevHash := s.meta.Hashes[id]
+	if prevHash == "" {
+		if existing, ok := s.files[id]; ok && existing != nil {
+			prevHash = existing.SHA256
+		}
+	}
+	if prevHash != "" && prevHash != hashHex {
+		ver++
+		s.meta.Versions[id] = ver
+		if strings.TrimSpace(s.meta.Authors[id]) == "" {
+			s.meta.Authors[id] = "外部编辑 / Agent"
+		}
+	}
+	if s.meta.Hashes[id] != hashHex {
+		s.meta.Hashes[id] = hashHex
+		s.saveMetaLocked()
+	}
+	// Guarantee a baseline snapshot exists for every version (including v0001)
+	s.ensureVersionSnapshotLocked(id, ver, filepath.Ext(name), raw)
+
 	sb := s.meta.Sessions[id]
 	mode := sb.Mode
 	if mode == "" {
-		mode = "doc"
+		mode = "fork"
 	}
 	parentSid := sb.ParentSessionID
 	if parentSid == "" {
@@ -304,21 +516,23 @@ func (s *Store) indexFileLocked(id, fullPath, name string, kind Kind, workDir st
 		}
 	}
 	rec := &FileRecord{
-		ID:              id,
-		Name:            name,
-		Kind:            kind,
-		Path:            fullPath,
-		WorkDir:         workDir,
-		InPlace:         inPlace,
-		Size:            info.Size(),
-		SHA256:          hashHex,
-		Version:         ver,
-		UpdatedAtMs:     info.ModTime().UnixMilli(),
-		UpdatedBy:       s.meta.Authors[id],
-		RoomID:          "office-" + id,
-		DocSessionID:    sb.DocSessionID,
-		ParentSessionID: parentSid,
-		SessionMode:     mode,
+		ID:               id,
+		Name:             name,
+		Kind:             kind,
+		Path:             fullPath,
+		WorkDir:          workDir,
+		InPlace:          inPlace,
+		Size:             info.Size(),
+		SHA256:           hashHex,
+		Version:          ver,
+		CommentSeq:       s.meta.CommentSeqs[id],
+		OpenCommentCount: s.countOpenCommentsLocked(id),
+		UpdatedAtMs:      info.ModTime().UnixMilli(),
+		UpdatedBy:        s.meta.Authors[id],
+		RoomID:           "office-" + id,
+		DocSessionID:     sb.DocSessionID,
+		ParentSessionID:  parentSid,
+		SessionMode:      mode,
 	}
 	s.files[id] = rec
 	s.ensureRoomLocked(rec)
@@ -355,7 +569,7 @@ func (s *Store) checkAllDiskChanges() {
 }
 
 // CheckDiskChange inspects whether a file's on-disk content changed outside browser SaveBytes,
-// bumps its version, and notifies all connected peers over lanhub.
+// bumps its version, archives a snapshot, and notifies all connected peers over lanhub.
 func (s *Store) CheckDiskChange(id string, actorName string) (FileRecord, bool) {
 	s.mu.Lock()
 	rec, ok := s.files[id]
@@ -388,7 +602,9 @@ func (s *Store) CheckDiskChange(id string, actorName string) (FileRecord, bool) 
 		actorName = "外部编辑 / Agent"
 	}
 	s.meta.Versions[id]++
+	s.meta.Hashes[id] = hashHex
 	s.meta.Authors[id] = actorName
+	s.ensureVersionSnapshotLocked(id, s.meta.Versions[id], filepath.Ext(rec.Name), raw)
 	s.saveMetaLocked()
 	updated, err := s.indexFileLocked(id, rec.Path, rec.Name, rec.Kind, rec.WorkDir, rec.InPlace)
 	s.mu.Unlock()
@@ -426,12 +642,32 @@ func (s *Store) broadcastUpdated(updated *FileRecord, actorName string) {
 	}
 }
 
+func (s *Store) broadcastCommentEvent(rec *FileRecord, eventKind, actorName, actorKind, commentID, text string, seq int) {
+	if s.hub == nil || rec == nil {
+		return
+	}
+	if rm := s.hub.GetRoom(rec.RoomID); rm != nil {
+		rm.EmitRoomEvent(lanhub.Participant{
+			ID:   commentID,
+			Name: actorName,
+			Kind: actorKind,
+		}, lanhub.RoomEvent{
+			Kind:      eventKind,
+			ActorName: actorName,
+			ActorKind: actorKind,
+			TargetID:  commentID,
+			Text:      text,
+			Count:     seq,
+		})
+	}
+}
+
 // SetSessionBinding persists the active OpenCode session binding for a document.
 func (s *Store) SetSessionBinding(id string, sb SessionBinding) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if sb.Mode == "" {
-		sb.Mode = "doc"
+		sb.Mode = "fork"
 	}
 	s.meta.Sessions[id] = sb
 	s.saveMetaLocked()
@@ -439,6 +675,22 @@ func (s *Store) SetSessionBinding(id string, sb SessionBinding) {
 		rec.DocSessionID = sb.DocSessionID
 		rec.ParentSessionID = sb.ParentSessionID
 		rec.SessionMode = sb.Mode
+	}
+}
+
+// ResetDocSession clears the cached forked doc session so the next turn re-forks fresh context.
+func (s *Store) ResetDocSession(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sb := s.meta.Sessions[id]
+	sb.DocSessionID = ""
+	if sb.Mode == "" {
+		sb.Mode = "fork"
+	}
+	s.meta.Sessions[id] = sb
+	s.saveMetaLocked()
+	if rec, ok := s.files[id]; ok && rec != nil {
+		rec.DocSessionID = ""
 	}
 }
 
@@ -450,6 +702,8 @@ func (s *Store) List() []FileRecord {
 	out := make([]FileRecord, 0, len(s.files))
 	for _, rec := range s.files {
 		cp := *rec
+		cp.CommentSeq = s.meta.CommentSeqs[cp.ID]
+		cp.OpenCommentCount = s.countOpenCommentsLocked(cp.ID)
 		if s.hub != nil {
 			if rm := s.hub.GetRoom(cp.RoomID); rm != nil {
 				cp.PeerCount = rm.Summary().PeerCount
@@ -479,13 +733,42 @@ func (s *Store) Get(id string) (FileRecord, bool) {
 	if !ok || rec == nil {
 		return FileRecord{}, false
 	}
+	s.mu.RLock()
 	cp := *rec
+	cp.CommentSeq = s.meta.CommentSeqs[cp.ID]
+	cp.OpenCommentCount = s.countOpenCommentsLocked(cp.ID)
+	s.mu.RUnlock()
 	if s.hub != nil {
 		if rm := s.hub.GetRoom(cp.RoomID); rm != nil {
 			cp.PeerCount = rm.Summary().PeerCount
 		}
 	}
 	return cp, true
+}
+
+// ResolveFileRef resolves a file by ID, absolute/relative disk path, or filename.
+func (s *Store) ResolveFileRef(ref string) (FileRecord, bool) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return FileRecord{}, false
+	}
+	if rec, ok := s.Get(ref); ok {
+		return rec, true
+	}
+	absRef, _ := filepath.Abs(ref)
+	baseRef := filepath.Base(ref)
+	files := s.List()
+	for _, f := range files {
+		if absRef != "" && f.Path == absRef {
+			return f, true
+		}
+	}
+	for _, f := range files {
+		if strings.EqualFold(f.Name, ref) || strings.EqualFold(f.Name, baseRef) {
+			return f, true
+		}
+	}
+	return FileRecord{}, false
 }
 
 func (s *Store) ReadBytes(id string) ([]byte, FileRecord, error) {
@@ -569,9 +852,12 @@ func (s *Store) PutFile(fileName string, data []byte, author string) (FileRecord
 	} else {
 		s.meta.Versions[id]++
 	}
+	putSum := sha256.Sum256(data)
+	s.meta.Hashes[id] = hex.EncodeToString(putSum[:])
 	if strings.TrimSpace(author) != "" {
 		s.meta.Authors[id] = strings.TrimSpace(author)
 	}
+	s.ensureVersionSnapshotLocked(id, s.meta.Versions[id], filepath.Ext(clean), data)
 	s.saveMetaLocked()
 	rec, err := s.indexFileLocked(id, fullPath, clean, kind, s.officeDir, false)
 	if err != nil {
@@ -581,7 +867,7 @@ func (s *Store) PutFile(fileName string, data []byte, author string) (FileRecord
 }
 
 // SaveBytes atomically updates an existing managed or in-place mounted file,
-// archives the previous revision, and broadcasts a real-time LAN sync event.
+// archives both previous and new revisions, and broadcasts a real-time LAN sync event.
 func (s *Store) SaveBytes(id string, data []byte, author string) (FileRecord, error) {
 	if len(data) == 0 {
 		return FileRecord{}, errors.New("empty save payload")
@@ -593,10 +879,16 @@ func (s *Store) SaveBytes(id string, data []byte, author string) (FileRecord, er
 		return FileRecord{}, os.ErrNotExist
 	}
 	if prevBytes, err := os.ReadFile(rec.Path); err == nil && len(prevBytes) > 0 {
-		revDir := filepath.Join(s.historyDir, id)
-		_ = os.MkdirAll(revDir, 0o755)
-		snapName := fmt.Sprintf("v%04d_%d%s", rec.Version, time.Now().Unix(), filepath.Ext(rec.Name))
-		_ = os.WriteFile(filepath.Join(revDir, snapName), prevBytes, 0o644)
+		s.ensureVersionSnapshotLocked(id, rec.Version, filepath.Ext(rec.Name), prevBytes)
+	}
+
+	// Skip no-op byte-identical auto-saves cleanly without bumping version
+	newSum := sha256.Sum256(data)
+	newHex := hex.EncodeToString(newSum[:])
+	if newHex == rec.SHA256 {
+		cp := *rec
+		s.mu.Unlock()
+		return cp, nil
 	}
 
 	tmpPath := rec.Path + ".tmp"
@@ -610,9 +902,11 @@ func (s *Store) SaveBytes(id string, data []byte, author string) (FileRecord, er
 		return FileRecord{}, err
 	}
 	s.meta.Versions[id]++
+	s.meta.Hashes[id] = newHex
 	if strings.TrimSpace(author) != "" {
 		s.meta.Authors[id] = strings.TrimSpace(author)
 	}
+	s.ensureVersionSnapshotLocked(id, s.meta.Versions[id], filepath.Ext(rec.Name), data)
 	s.saveMetaLocked()
 	updated, err := s.indexFileLocked(id, rec.Path, rec.Name, rec.Kind, rec.WorkDir, rec.InPlace)
 	s.mu.Unlock()
@@ -633,7 +927,7 @@ func (s *Store) ImportLocalPath(srcPath string, author string) (FileRecord, erro
 }
 
 // MountLocalPath mounts an existing local file in-place without moving or copying it out
-// of its original directory (ideal for Lawrence thread workspaces).
+// of its original directory (ideal for Lawrence / OpenCode workspaces).
 func (s *Store) MountLocalPath(srcPath, workDir, parentSessionID, author string) (FileRecord, error) {
 	absPath, err := filepath.Abs(strings.TrimSpace(srcPath))
 	if err != nil {
@@ -669,7 +963,7 @@ func (s *Store) MountLocalPath(srcPath, workDir, parentSessionID, author string)
 		sb := s.meta.Sessions[id]
 		sb.ParentSessionID = strings.TrimSpace(parentSessionID)
 		if sb.Mode == "" {
-			sb.Mode = "doc"
+			sb.Mode = "fork"
 		}
 		s.meta.Sessions[id] = sb
 	}
@@ -681,16 +975,56 @@ func (s *Store) MountLocalPath(srcPath, workDir, parentSessionID, author string)
 	return *rec, nil
 }
 
+// ListComments returns a deep copy of all internal collaborative comment threads for a file.
 func (s *Store) ListComments(id string) []Comment {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	src := s.meta.Comments[id]
 	out := make([]Comment, len(src))
-	copy(out, src)
+	for i, c := range src {
+		cp := c
+		if len(c.Replies) > 0 {
+			cp.Replies = append([]CommentReply(nil), c.Replies...)
+		}
+		if len(c.AISteps) > 0 {
+			cp.AISteps = append([]string(nil), c.AISteps...)
+		}
+		out[i] = cp
+	}
 	return out
 }
 
+func (s *Store) CommentSeq(id string) int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.meta.CommentSeqs[id]
+}
+
+func (s *Store) GetComment(id, commentID string) (Comment, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, c := range s.meta.Comments[id] {
+		if c.ID == commentID {
+			cp := c
+			if len(c.Replies) > 0 {
+				cp.Replies = append([]CommentReply(nil), c.Replies...)
+			}
+			if len(c.AISteps) > 0 {
+				cp.AISteps = append([]string(nil), c.AISteps...)
+			}
+			return cp, true
+		}
+	}
+	return Comment{}, false
+}
+
+// AddComment preserves backwards compatibility with simple callers/tests.
 func (s *Store) AddComment(id, author, authorKind, anchor, body string) (Comment, error) {
+	return s.AddCommentThread(id, author, authorKind, CommentLocator{Quote: strings.TrimSpace(anchor)}, body)
+}
+
+// AddCommentThread appends a new Feishu-style internal comment thread and bumps CommentSeq.
+func (s *Store) AddCommentThread(id, author, authorKind string, loc CommentLocator, body string) (Comment, error) {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return Comment{}, errors.New("comment body is empty")
@@ -701,34 +1035,233 @@ func (s *Store) AddComment(id, author, authorKind, anchor, body string) (Comment
 	if authorKind != "agent" {
 		authorKind = "human"
 	}
+	loc.Quote = strings.TrimSpace(loc.Quote)
+	loc.Context = strings.TrimSpace(loc.Context)
+	loc.CellRef = strings.TrimSpace(loc.CellRef)
+	now := time.Now().UnixMilli()
+
+	s.mu.Lock()
+	s.meta.CommentSeqs[id]++
+	seq := s.meta.CommentSeqs[id]
 	c := Comment{
 		ID:          fmt.Sprintf("c-%d", time.Now().UnixNano()),
 		Author:      strings.TrimSpace(author),
 		AuthorKind:  authorKind,
-		Anchor:      strings.TrimSpace(anchor),
+		Anchor:      loc.Quote,
+		Locator:     loc,
 		Body:        body,
-		CreatedAtMs: time.Now().UnixMilli(),
+		ChangeSeq:   seq,
+		CreatedAtMs: now,
+		UpdatedAtMs: now,
 	}
-	s.mu.Lock()
 	s.meta.Comments[id] = append(s.meta.Comments[id], c)
 	s.saveMetaLocked()
 	rec := s.files[id]
+	if rec != nil {
+		rec.CommentSeq = seq
+		rec.OpenCommentCount = s.countOpenCommentsLocked(id)
+	}
 	s.mu.Unlock()
 
-	if s.hub != nil && rec != nil {
-		if rm := s.hub.GetRoom(rec.RoomID); rm != nil {
-			rm.EmitRoomEvent(lanhub.Participant{
-				ID:   c.ID,
-				Name: c.Author,
-				Kind: c.AuthorKind,
-			}, lanhub.RoomEvent{
-				Kind:      "office_comment_added",
-				ActorName: c.Author,
-				ActorKind: c.AuthorKind,
-				TargetID:  id,
-				Text:      c.Body,
-			})
+	s.broadcastCommentEvent(rec, "office_comment_added", c.Author, c.AuthorKind, c.ID, c.Body, seq)
+	return c, nil
+}
+
+// AddCommentReply appends a threaded reply inside an existing internal comment and bumps CommentSeq.
+func (s *Store) AddCommentReply(id, commentID, author, authorKind, body string, docUpdated bool, docVersion int) (CommentReply, Comment, error) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return CommentReply{}, Comment{}, errors.New("reply body is empty")
+	}
+	if strings.TrimSpace(author) == "" {
+		author = "局域网成员"
+	}
+	if authorKind != "agent" {
+		authorKind = "human"
+	}
+	now := time.Now().UnixMilli()
+
+	s.mu.Lock()
+	list := s.meta.Comments[id]
+	idx := -1
+	for i := range list {
+		if list[i].ID == commentID {
+			idx = i
+			break
 		}
 	}
-	return c, nil
+	if idx < 0 {
+		s.mu.Unlock()
+		return CommentReply{}, Comment{}, os.ErrNotExist
+	}
+	s.meta.CommentSeqs[id]++
+	seq := s.meta.CommentSeqs[id]
+	rep := CommentReply{
+		ID:          fmt.Sprintf("r-%d", time.Now().UnixNano()),
+		Author:      strings.TrimSpace(author),
+		AuthorKind:  authorKind,
+		Body:        body,
+		DocUpdated:  docUpdated,
+		DocVersion:  docVersion,
+		ChangeSeq:   seq,
+		CreatedAtMs: now,
+	}
+	list[idx].Replies = append(list[idx].Replies, rep)
+	list[idx].UpdatedAtMs = now
+	s.meta.Comments[id] = list
+	s.saveMetaLocked()
+	updatedThread := list[idx]
+	rec := s.files[id]
+	if rec != nil {
+		rec.CommentSeq = seq
+	}
+	s.mu.Unlock()
+
+	s.broadcastCommentEvent(rec, "office_comment_updated", rep.Author, rep.AuthorKind, commentID, rep.Body, seq)
+	return rep, updatedThread, nil
+}
+
+// SetCommentResolved marks an internal comment thread resolved or reopened.
+func (s *Store) SetCommentResolved(id, commentID string, resolved bool, actor string) (Comment, error) {
+	now := time.Now().UnixMilli()
+	s.mu.Lock()
+	list := s.meta.Comments[id]
+	idx := -1
+	for i := range list {
+		if list[i].ID == commentID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		s.mu.Unlock()
+		return Comment{}, os.ErrNotExist
+	}
+	s.meta.CommentSeqs[id]++
+	seq := s.meta.CommentSeqs[id]
+	list[idx].Resolved = resolved
+	if resolved {
+		list[idx].ResolvedBy = strings.TrimSpace(actor)
+	} else {
+		list[idx].ResolvedBy = ""
+	}
+	list[idx].UpdatedAtMs = now
+	s.meta.Comments[id] = list
+	s.saveMetaLocked()
+	updated := list[idx]
+	rec := s.files[id]
+	if rec != nil {
+		rec.CommentSeq = seq
+		rec.OpenCommentCount = s.countOpenCommentsLocked(id)
+	}
+	s.mu.Unlock()
+
+	s.broadcastCommentEvent(rec, "office_comment_updated", actor, "human", commentID, "resolved", seq)
+	return updated, nil
+}
+
+// DeleteComment permanently removes an internal comment thread.
+func (s *Store) DeleteComment(id, commentID string) error {
+	s.mu.Lock()
+	list := s.meta.Comments[id]
+	idx := -1
+	for i := range list {
+		if list[i].ID == commentID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		s.mu.Unlock()
+		return os.ErrNotExist
+	}
+	s.meta.Comments[id] = append(list[:idx], list[idx+1:]...)
+	s.meta.CommentSeqs[id]++
+	seq := s.meta.CommentSeqs[id]
+	s.saveMetaLocked()
+	rec := s.files[id]
+	if rec != nil {
+		rec.CommentSeq = seq
+		rec.OpenCommentCount = s.countOpenCommentsLocked(id)
+	}
+	s.mu.Unlock()
+
+	s.broadcastCommentEvent(rec, "office_comment_updated", s.hostName, "human", commentID, "deleted", seq)
+	return nil
+}
+
+// UpdateCommentAIState updates live AI execution progress on a comment thread and broadcasts it.
+func (s *Store) UpdateCommentAIState(id, commentID, status, runID string, steps []string, errMsg string) (Comment, bool) {
+	s.mu.Lock()
+	list := s.meta.Comments[id]
+	idx := -1
+	for i := range list {
+		if list[i].ID == commentID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		s.mu.Unlock()
+		return Comment{}, false
+	}
+	list[idx].AIStatus = status
+	if runID != "" {
+		list[idx].AIRunID = runID
+	}
+	if steps != nil {
+		if len(steps) > 6 {
+			steps = steps[len(steps)-6:]
+		}
+		list[idx].AISteps = append([]string(nil), steps...)
+	}
+	list[idx].AIError = errMsg
+	list[idx].UpdatedAtMs = time.Now().UnixMilli()
+	s.meta.Comments[id] = list
+	s.saveMetaLocked()
+	updated := list[idx]
+	seq := s.meta.CommentSeqs[id]
+	rec := s.files[id]
+	s.mu.Unlock()
+
+	s.broadcastCommentEvent(rec, "office_comment_updated", "✦ AI", "agent", commentID, status, seq)
+	return updated, true
+}
+
+// GetWatermark returns the last acknowledged file version and comment sequence for a given reader session.
+func (s *Store) GetWatermark(id, readerID string) (ReaderWatermark, bool) {
+	readerID = strings.TrimSpace(readerID)
+	if readerID == "" {
+		return ReaderWatermark{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if m, ok := s.meta.Watermarks[id]; ok {
+		if wm, ok2 := m[readerID]; ok2 {
+			return wm, true
+		}
+	}
+	return ReaderWatermark{}, false
+}
+
+// SetWatermark persists the latest seen file version and comment sequence for a reader session.
+func (s *Store) SetWatermark(id, readerID string, fileVer, commentSeq int) ReaderWatermark {
+	readerID = strings.TrimSpace(readerID)
+	if readerID == "" {
+		readerID = "default"
+	}
+	wm := ReaderWatermark{
+		ReaderID:    readerID,
+		FileVersion: fileVer,
+		CommentSeq:  commentSeq,
+		UpdatedAtMs: time.Now().UnixMilli(),
+	}
+	s.mu.Lock()
+	if s.meta.Watermarks[id] == nil {
+		s.meta.Watermarks[id] = map[string]ReaderWatermark{}
+	}
+	s.meta.Watermarks[id][readerID] = wm
+	s.saveMetaLocked()
+	s.mu.Unlock()
+	return wm
 }

@@ -1,25 +1,84 @@
-// LanOffice LAN Real-Time Collaboration Overlay + Unified Agent & Comments Drawer
-// Cleanly hides native Genspark AI chrome and connects directly to the user's Agent (OpenCode / Lawrence).
+// LanOffice Office-Native Docked Comments Pane + Universal Selection Quick-Comment +
+// Real-Time Auto-Save (1.2s) + Scroll-Preserving Seamless Hot-Reload.
+// Strictly separates:
+//   - Native Office 「批注」(inside .docx/.pdf/.xlsx/.pptx, locked to contextual paper balloons in Word, NO @Lawrence)
+//   - Universal LAN 「评论」(right-hand Office docked pane across Docs/PDF/Slides/Sheets, supports @Lawrence closed loop)
 (function () {
   'use strict';
   if (window.__LANOFFICE_COLLAB_MOUNTED__) return;
   window.__LANOFFICE_COLLAB_MOUNTED__ = true;
 
-  // Immediately inject CSS to hide native Genspark sidebar & ribbon AI buttons before first paint
-  const earlyHide = document.createElement('style');
-  earlyHide.id = '__lanoffice_hide_genspark__';
-  earlyHide.textContent = `
-    .ai-dock, aside.ai-panel, .ai-panel-resizer,
-    .ribbon-group:has(.ai-entry), .rb-big.ai-entry,
-    .ribbon-group:has([data-tip*="Genspark"]), button[aria-label*="Genspark"] {
-      display: none !important;
-    }
-  `;
-  (document.head || document.documentElement).appendChild(earlyHide);
-
   const params = new URLSearchParams(location.search);
   const fileId = params.get('doc') || '';
   const appKind = window.__LANOFFICE_APP__ || 'docs';
+
+  // Inject early CSS before first paint:
+  // 1) Hide native Genspark AI panels & entry buttons
+  // 2) Lock Word native 「批注」 strictly to contextual paper balloons (hide 「列表」 dropdown caret & .comments-pane)
+  // 3) Restyle floating selection pill (.ai-ask-trigger) into crisp Office-native 「评论」 pill
+  const earlyStyle = document.createElement('style');
+  earlyStyle.id = '__lanoffice_office_theme__';
+  earlyStyle.textContent = `
+    .ai-dock, aside.ai-panel, .ai-panel-resizer,
+    .ribbon-group:has(.ai-entry), .rb-big.ai-entry,
+    .ribbon-group:has([data-tip*="Genspark"]), button[aria-label*="Genspark"],
+    .ai-ask-pop {
+      display: none !important;
+    }
+
+    /* Word native 「批注」 locked exclusively to contextual balloons ("上下文"); list slot belongs to 「评论」 */
+    .ribbon-mode-split > .mode-menu-wrap {
+      display: none !important;
+    }
+    .ribbon-mode-split > .ribbon-mode-btn:first-child {
+      border-radius: 6px !important;
+      border-right: 1px solid var(--border, #D0D5DD) !important;
+    }
+    .comments-pane {
+      display: none !important;
+    }
+
+    /* Transform floating selection trigger (.ai-ask-trigger) into clean Office-native 「评论」 button */
+    button.ai-ask-trigger {
+      background: #FFFFFF !important;
+      color: #1F2329 !important;
+      border: 1px solid #D0D5DD !important;
+      border-radius: 6px !important;
+      padding: 5px 10px !important;
+      font: 500 12.5px/1.2 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif !important;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 5px !important;
+      transition: background 0.12s ease, border-color 0.12s ease !important;
+    }
+    button.ai-ask-trigger:hover {
+      background: #F3F6FA !important;
+      border-color: #98A2B3 !important;
+    }
+    button.ai-ask-trigger svg {
+      color: #2563EB !important;
+    }
+
+    /* Push editor workspace left when docked Office 「评论」 pane is open so contextual balloons stay fully visible */
+    body.lo-comments-open .editor-area {
+      margin-right: 340px !important;
+      transition: margin-right 0.16s ease;
+    }
+    body.lo-comments-open #__lanoffice_status_chip__:not(.in-ribbon) {
+      right: 356px !important;
+    }
+    #__lanoffice_status_chip__.in-ribbon {
+      position: static !important;
+      height: 26px !important;
+      padding: 0 6px 0 8px !important;
+      margin-right: 8px !important;
+      box-shadow: none !important;
+      background: rgba(248, 250, 252, 0.9) !important;
+      border-color: #E2E8F0 !important;
+    }
+  `;
+  (document.head || document.documentElement).appendChild(earlyStyle);
 
   function getUserName() {
     let name = params.get('user') || localStorage.getItem('lanoffice_user_name') || '';
@@ -33,7 +92,38 @@
   window.__LANOFFICE_USER__ = getUserName;
 
   function escHtml(s) {
-    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatRelTime(ts) {
+    if (!ts) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diffSec < 15) return '刚刚';
+    if (diffSec < 60) return `${diffSec} 秒前`;
+    const min = Math.floor(diffSec / 60);
+    if (min < 60) return `${min} 分钟前`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return `${hr} 小时前`;
+    return new Date(ts).toLocaleDateString();
+  }
+
+  function avatarInitials(name, isAgent) {
+    if (isAgent) return '✦';
+    const clean = String(name || 'U').trim();
+    if (/[\u4e00-\u9fa5]/.test(clean)) return clean.slice(0, 1);
+    return clean.slice(0, 2).toUpperCase();
+  }
+
+  function avatarColor(name, isAgent) {
+    if (isAgent) return '#2563EB';
+    const palette = ['#0F766E', '#1D4ED8', '#B45309', '#7C3AED', '#BE123C', '#0369A1', '#4338CA'];
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0;
+    return palette[Math.abs(h) % palette.length];
   }
 
   function buildWSUrl(roomId) {
@@ -55,451 +145,687 @@
     return ok;
   }
 
-  let latestSelection = '';
-  document.addEventListener('selectionchange', () => {
+  // Capture live selection & surrounding paragraph context cleanly
+  let latestSelection = { quote: '', context: '', page: 0, cellRef: '' };
+
+  function readSelectionSnapshot() {
     try {
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed) return;
+      if (!sel || sel.isCollapsed) return null;
       const anchorNode = sel.anchorNode;
-      if (anchorNode && anchorNode.parentElement && anchorNode.parentElement.closest('#__lanoffice_drawer__, #__lanoffice_bar__')) {
-        return;
+      const el = anchorNode ? (anchorNode.nodeType === 1 ? anchorNode : anchorNode.parentElement) : null;
+      if (el && el.closest('#__lanoffice_comments_pane__, #__lanoffice_status_chip__, #__lo_sel_cmt_btn__')) {
+        return null;
       }
       const txt = sel.toString().trim();
-      if (txt.length >= 2) {
-        latestSelection = txt.slice(0, 1200);
-        if (window.__LANOFFICE_SYNC_SEL_HINT__) window.__LANOFFICE_SYNC_SEL_HINT__();
+      if (txt.length < 1) return null;
+      let context = '';
+      let page = 0;
+      if (el) {
+        const para = el.closest('p, li, td, th, .doc-paragraph, [data-para-index]');
+        if (para) context = (para.innerText || para.textContent || '').trim().slice(0, 320);
+        const pageEl = el.closest('[data-page-number], .pdf-page, .page');
+        if (pageEl) {
+          const pNum = parseInt(pageEl.getAttribute('data-page-number') || pageEl.getAttribute('data-page') || '0', 10);
+          if (pNum > 0) page = pNum;
+        }
       }
-    } catch (_) {}
+      return { quote: txt.slice(0, 1200), context, page, cellRef: '' };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  document.addEventListener('selectionchange', () => {
+    const snap = readSelectionSnapshot();
+    if (snap && snap.quote.length >= 2) {
+      latestSelection = snap;
+    }
   });
 
+  // Scroll & briefly highlight a quoted excerpt inside the active Word / PDF page
+  function jumpToQuoteInDocument(quote) {
+    const needle = String(quote || '').trim().slice(0, 64);
+    if (!needle || needle.startsWith('文档级任务')) return;
+    try {
+      const roots = [
+        document.querySelector('main.editor-scroll .ProseMirror'),
+        document.querySelector('main.editor-scroll'),
+        document.querySelector('.pdf-viewport, .pdf-scroll'),
+        document.body,
+      ].filter(Boolean);
+      const root = roots[0];
+      if (!root) return;
+      const candidates = root.querySelectorAll('p, li, td, th, h1, h2, h3, h4, span');
+      const needleLower = needle.toLowerCase();
+      for (const el of candidates) {
+        if (el.closest('#__lanoffice_comments_pane__, #__lanoffice_status_chip__')) continue;
+        const txt = (el.innerText || el.textContent || '');
+        if (txt.length >= needle.length && txt.toLowerCase().includes(needleLower)) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const prevBg = el.style.backgroundColor;
+          const prevTrans = el.style.transition;
+          el.style.transition = 'background-color 0.25s ease';
+          el.style.backgroundColor = 'rgba(250, 204, 21, 0.35)';
+          setTimeout(() => {
+            el.style.backgroundColor = prevBg || '';
+            setTimeout(() => { el.style.transition = prevTrans || ''; }, 300);
+          }, 1600);
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Real-time 1.2s debounced auto-save for GenOffice Docs (body + native contextual comments)
+  function startRealTimeAutoSave() {
+    if (appKind !== 'docs' || !fileId) return;
+    let isComposing = false;
+    let debounceTimer = null;
+    let autoSaveEnabledChecked = false;
+
+    document.addEventListener('compositionstart', () => { isComposing = true; }, true);
+    document.addEventListener('compositionend', () => {
+      isComposing = false;
+      scheduleAutoSave();
+    }, true);
+
+    function ensureNativeAutoSaveToggleOn() {
+      if (autoSaveEnabledChecked) return;
+      const cb = document.querySelector('label.autosave-toggle input[type="checkbox"]');
+      if (cb) {
+        autoSaveEnabledChecked = true;
+        if (!cb.checked) {
+          cb.click();
+        }
+      }
+    }
+
+    function scheduleAutoSave() {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (isComposing) {
+          scheduleAutoSave();
+          return;
+        }
+        const saveBtn = document.querySelector('button.qa-btn[aria-label*="保存"], button.qa-btn[data-tip*="保存"]');
+        if (saveBtn && !saveBtn.disabled) {
+          window.__LANOFFICE_SILENT_SAVE_NEXT__ = true;
+          saveBtn.click();
+        }
+      }, 1200);
+    }
+
+    let observedBtn = null;
+    let btnObserver = null;
+    function attachSaveBtnObserver() {
+      ensureNativeAutoSaveToggleOn();
+      const saveBtn = document.querySelector('button.qa-btn[aria-label*="保存"], button.qa-btn[data-tip*="保存"]');
+      if (!saveBtn || saveBtn === observedBtn) return;
+      observedBtn = saveBtn;
+      if (btnObserver) btnObserver.disconnect();
+      btnObserver = new MutationObserver(() => {
+        if (!saveBtn.disabled) {
+          scheduleAutoSave();
+        }
+      });
+      btnObserver.observe(saveBtn, { attributes: true, attributeFilter: ['disabled'] });
+    }
+
+    const rootObs = new MutationObserver(attachSaveBtnObserver);
+    rootObs.observe(document.documentElement, { childList: true, subtree: true });
+    setTimeout(attachSaveBtnObserver, 800);
+    setTimeout(attachSaveBtnObserver, 2500);
+  }
+
   function injectUI(fileMeta, agentStatus) {
-    if (document.getElementById('__lanoffice_bar__')) return;
+    if (document.getElementById('__lanoffice_comments_pane__')) return;
     const agentName = (agentStatus && agentStatus.agent_name) || 'Lawrence';
+    let isHostViewer = !!(agentStatus && agentStatus.is_host);
+    let currentFilter = 'open'; // 'open' | 'all'
+    let commentsCache = [];
+    let pinnedAnchor = { quote: '', context: '', page: 0, cellRef: '' };
+    let paneOpen = false;
+    let syncStateText = '已同步';
+
+    const COMMENT_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5A1.5 1.5 0 0 1 4 2h8a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 12 11H6.5L3.5 13.5V11H4A1.5 1.5 0 0 1 2.5 9.5v-6Z"/></svg>`;
 
     const style = document.createElement('style');
     style.textContent = `
-      #__lanoffice_bar__ {
-        position: fixed; right: 16px; bottom: 34px; z-index: 99990;
-        display: flex; align-items: center; gap: 7px;
-        background: rgba(255, 255, 255, 0.95); color: #1A1C21;
-        border: 1px solid rgba(26, 28, 33, 0.12); border-radius: 999px;
-        padding: 6px 10px 6px 12px; font: 500 12.5px/1.2 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-        box-shadow: 0 8px 28px rgba(15, 23, 42, 0.14); backdrop-filter: blur(12px);
-      }
-      #__lanoffice_bar__ button, #__lanoffice_bar__ a {
-        border: 0; background: #F1F4F9; color: #1A1C21; border-radius: 999px;
-        padding: 5px 11px; font-size: 12px; font-weight: 500; cursor: pointer;
-        text-decoration: none; display: inline-flex; align-items: center; gap: 4px;
-      }
-      #__lanoffice_bar__ button:hover, #__lanoffice_bar__ a:hover { background: #E3E9F4; }
-      #__lanoffice_bar__ .lo-agent { background: #6D5A9E; color: #fff; }
-      #__lanoffice_bar__ .lo-agent:hover { background: #5B4989; }
-      #__lanoffice_bar__ .lo-primary { background: #3E63DD; color: #fff; }
-      #__lanoffice_bar__ .lo-primary:hover { background: #3354C4; }
-      #__lanoffice_bar__ .lo-dot { width: 8px; height: 8px; border-radius: 50%; background: #299764; display: inline-block; }
-
-      #__lanoffice_toast__ {
-        position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 100000;
-        background: #1E2430; color: #fff; padding: 10px 16px; border-radius: 12px;
-        font: 500 13px/1.4 -apple-system, "PingFang SC", sans-serif;
-        box-shadow: 0 12px 32px rgba(0,0,0,0.25); display: none; align-items: center; gap: 12px;
-      }
-      #__lanoffice_toast__ button {
-        border: 0; background: #3E63DD; color: #fff; border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 12px;
-      }
-
-      #__lanoffice_drawer__ {
-        position: fixed; top: 44px; right: 14px; bottom: 82px; width: 390px; z-index: 99995;
-        background: #FFFFFF; color: #181B22;
-        border: 1px solid rgba(24, 27, 34, 0.13); border-radius: 18px;
-        box-shadow: 0 18px 48px rgba(15, 23, 42, 0.18);
-        display: none; flex-direction: column; overflow: hidden;
-        font: 400 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-      }
-      #__lanoffice_drawer__ .d-hdr {
-        padding: 12px 14px; border-bottom: 1px solid #EEF1F6;
-        display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #FAFBFD;
-      }
-      #__lanoffice_drawer__ .tabs { display: flex; gap: 6px; }
-      #__lanoffice_drawer__ .tab-btn {
-        border: 0; background: transparent; color: #5F6675; padding: 5px 11px; border-radius: 999px;
-        font-size: 12.5px; font-weight: 600; cursor: pointer;
-      }
-      #__lanoffice_drawer__ .tab-btn.active { background: #F1EDFA; color: #5B4591; }
-      #__lanoffice_drawer__ .tab-btn.active.cmt { background: #EBF1FF; color: #2B50C7; }
-      #__lanoffice_drawer__ .close-x { border: 0; background: transparent; font-size: 16px; color: #64748B; cursor: pointer; padding: 2px 6px; }
-
-      #__lanoffice_drawer__ .mode-bar {
-        padding: 10px 14px; border-bottom: 1px solid #F0F2F7; background: #FCFDFE;
-        display: flex; flex-direction: column; gap: 8px; font-size: 12px;
-      }
-      #__lanoffice_drawer__ .seg { display: flex; gap: 6px; }
-      #__lanoffice_drawer__ .seg button {
-        flex: 1; border: 1px solid #E2E7F0; background: #fff; color: #475569;
-        border-radius: 10px; padding: 6px 8px; font-size: 12px; font-weight: 500; cursor: pointer;
-      }
-      #__lanoffice_drawer__ .seg button.active {
-        border-color: #6D5A9E; background: #F4F0FC; color: #4E3B7B; font-weight: 600;
-      }
-      #__lanoffice_drawer__ .fork-row { display: none; gap: 6px; align-items: center; }
-      #__lanoffice_drawer__ .fork-row select {
-        flex: 1; border: 1px solid #D5DCE6; border-radius: 8px; padding: 5px 8px; font-size: 12px; background: #fff;
-      }
-      #__lanoffice_drawer__ .mini-btn {
-        border: 1px solid #D5DCE6; background: #fff; color: #334155; border-radius: 8px; padding: 4px 8px; font-size: 11.5px; cursor: pointer;
-      }
-
-      #__lanoffice_drawer__ .feed {
-        flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;
-      }
-      #__lanoffice_drawer__ .turn {
-        border: 1px solid #E9EDF5; border-radius: 12px; padding: 10px 12px; background: #FAFBFD;
-        display: flex; flex-direction: column; gap: 7px;
-      }
-      #__lanoffice_drawer__ .turn-meta { font-size: 11px; color: #64748B; display: flex; justify-content: space-between; }
-      #__lanoffice_drawer__ .turn-q { font-weight: 600; color: #181B22; white-space: pre-wrap; }
-      #__lanoffice_drawer__ .turn-sel {
-        font-size: 11.5px; color: #475569; background: #EEF2F8; border-left: 3px solid #6D5A9E;
-        padding: 5px 8px; border-radius: 6px; max-height: 68px; overflow: hidden;
-      }
-      #__lanoffice_drawer__ .turn-steps { font-size: 11.5px; color: #6D5A9E; display: flex; flex-direction: column; gap: 2px; }
-      #__lanoffice_drawer__ .turn-a {
-        background: #fff; border: 1px solid #EAEFF7; border-radius: 10px; padding: 9px 10px;
-        color: #1E2430; white-space: pre-wrap; word-break: break-word; font-size: 12.5px;
-      }
-      #__lanoffice_drawer__ .turn-err { color: #B91C1C; background: #FEF2F2; border-radius: 8px; padding: 7px 9px; font-size: 12px; }
-      #__lanoffice_drawer__ .turn-reload {
-        border: 0; background: #299764; color: #fff; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer; align-self: flex-start;
-      }
-      #__lanoffice_drawer__ .approval-row { display: flex; gap: 8px; }
-      #__lanoffice_drawer__ .approval-row button { border: 0; border-radius: 8px; padding: 5px 11px; font-size: 12px; cursor: pointer; font-weight: 600; }
-
-      #__lanoffice_drawer__ .sel-chip {
-        display: none; margin: 0 12px 6px; padding: 6px 10px; border-radius: 10px;
-        background: #F4F0FC; border: 1px solid rgba(109, 90, 158, 0.25); color: #4E3B7B;
-        font-size: 11.5px; align-items: center; justify-content: space-between; gap: 8px;
-      }
-      #__lanoffice_drawer__ .composer {
-        padding: 10px 12px 12px; border-top: 1px solid #EEF1F6; display: flex; flex-direction: column; gap: 8px; background: #fff;
-      }
-      #__lanoffice_drawer__ textarea {
-        width: 100%; min-height: 66px; max-height: 150px; resize: vertical;
-        border: 1px solid #D5DCE6; border-radius: 11px; padding: 8px 10px; font: inherit; font-size: 12.5px;
+      /* Office-native docked right-hand 「评论」 pane */
+      #__lanoffice_comments_pane__ {
+        position: fixed;
+        top: var(--lo-pane-top, 114px);
+        right: 0;
+        bottom: var(--lo-pane-bottom, 24px);
+        width: 340px;
+        z-index: 99985;
+        background: #FFFFFF;
+        color: #1F2329;
+        border-left: 1px solid #E5E7EB;
+        display: none;
+        flex-direction: column;
+        font: 400 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
         box-sizing: border-box;
       }
-      #__lanoffice_drawer__ .c-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      #__lanoffice_drawer__ .send-btn {
-        border: 0; background: #6D5A9E; color: #fff; border-radius: 10px; padding: 7px 14px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+      #__lanoffice_comments_pane__ * { box-sizing: border-box; }
+      #__lanoffice_comments_pane__.open { display: flex; }
+
+      .lo-pane-hdr {
+        height: 42px;
+        padding: 0 12px 0 14px;
+        border-bottom: 1px solid #E5E7EB;
+        background: #FAFAFB;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-shrink: 0;
       }
-      #__lanoffice_drawer__ .send-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-      #__lanoffice_drawer__ .cmt-item { background: #F6F8FC; border-radius: 10px; padding: 8px 10px; }
+      .lo-pane-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #1F2329;
+      }
+      .lo-pane-badge {
+        font-size: 11px;
+        font-weight: 600;
+        color: #475467;
+        background: #ECEFF4;
+        border-radius: 999px;
+        padding: 1px 7px;
+      }
+      .lo-pane-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .lo-filter-seg {
+        display: inline-flex;
+        background: #F1F3F7;
+        border-radius: 6px;
+        padding: 2px;
+        margin-right: 4px;
+      }
+      .lo-filter-seg button {
+        border: 0;
+        background: transparent;
+        color: #646A73;
+        font-size: 11.5px;
+        font-weight: 500;
+        padding: 2px 7px;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .lo-filter-seg button.active {
+        background: #FFFFFF;
+        color: #1F2329;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+      }
+      .lo-icon-btn {
+        width: 26px;
+        height: 26px;
+        border: 0;
+        background: transparent;
+        color: #646A73;
+        border-radius: 5px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+      }
+      .lo-icon-btn:hover { background: #ECEFF4; color: #1F2329; }
+
+      /* Composer at top of docked pane (Microsoft Word / Office 365 style) */
+      .lo-composer {
+        padding: 10px 12px;
+        border-bottom: 1px solid #E5E7EB;
+        background: #FFFFFF;
+        flex-shrink: 0;
+      }
+      .lo-quote-box {
+        display: none;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+        padding: 5px 8px;
+        border-left: 3px solid #2563EB;
+        background: #F8FAFC;
+        border-radius: 0 4px 4px 0;
+        font-size: 12px;
+        color: #475467;
+      }
+      .lo-quote-box.show { display: flex; }
+      .lo-quote-text {
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        word-break: break-word;
+      }
+      .lo-composer textarea {
+        width: 100%;
+        min-height: 60px;
+        max-height: 140px;
+        resize: vertical;
+        border: 1px solid #D0D5DD;
+        border-radius: 6px;
+        padding: 7px 9px;
+        font: inherit;
+        font-size: 12.5px;
+        color: #1F2329;
+        outline: none;
+      }
+      .lo-composer textarea:focus {
+        border-color: #2563EB;
+        box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+      }
+      .lo-composer-foot {
+        margin-top: 7px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .lo-mention-pill {
+        border: 1px solid #D0D5DD;
+        background: #FFFFFF;
+        color: #2563EB;
+        border-radius: 5px;
+        padding: 3px 8px;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .lo-mention-pill:hover { background: #EFF6FF; border-color: #93C5FD; }
+      .lo-post-btn {
+        border: 0;
+        background: #2563EB;
+        color: #FFFFFF;
+        border-radius: 5px;
+        padding: 4px 12px;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .lo-post-btn:hover { background: #1D4ED8; }
+      .lo-post-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+      /* Comment thread list */
+      .lo-thread-list {
+        flex: 1;
+        overflow-y: auto;
+        padding: 10px 12px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        background: #F7F8FA;
+      }
+      .lo-empty {
+        text-align: center;
+        color: #8F959E;
+        font-size: 12px;
+        padding: 34px 16px;
+        line-height: 1.7;
+      }
+      .lo-card {
+        background: #FFFFFF;
+        border: 1px solid #E5E7EB;
+        border-radius: 8px;
+        padding: 10px 11px;
+        transition: border-color 0.12s ease;
+      }
+      .lo-card:hover { border-color: #CBD5E1; }
+      .lo-card.resolved { opacity: 0.72; background: #FAFBFD; }
+      .lo-card-hdr {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 6px;
+      }
+      .lo-author-row {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+      .lo-avatar {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        color: #FFFFFF;
+        font-size: 10.5px;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .lo-author-name {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #1F2329;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .lo-time { font-size: 11px; color: #8F959E; }
+      .lo-card-tools { display: inline-flex; gap: 2px; }
+      .lo-card-tools button {
+        border: 0;
+        background: transparent;
+        color: #646A73;
+        border-radius: 4px;
+        padding: 2px 5px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .lo-card-tools button:hover { background: #F1F3F7; color: #1F2329; }
+      .lo-card-quote {
+        margin-bottom: 7px;
+        padding: 4px 8px;
+        border-left: 2.5px solid #D97706;
+        background: #FFFBEB;
+        color: #646A73;
+        font-size: 11.5px;
+        border-radius: 0 4px 4px 0;
+        cursor: pointer;
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        word-break: break-word;
+      }
+      .lo-card-quote:hover { background: #FEF3C7; color: #1F2329; }
+      .lo-card-body {
+        font-size: 12.5px;
+        color: #1F2329;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .lo-mention-tag {
+        color: #1D4ED8;
+        background: #EFF6FF;
+        border-radius: 4px;
+        padding: 0 4px;
+        font-weight: 600;
+      }
+
+      /* Live AI progress inside card */
+      .lo-ai-progress {
+        margin-top: 8px;
+        padding: 7px 9px;
+        border-radius: 6px;
+        background: #F0F6FF;
+        border: 1px solid #DBEAFE;
+        font-size: 11.5px;
+        color: #1E40AF;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .lo-ai-error {
+        margin-top: 8px;
+        padding: 6px 8px;
+        border-radius: 6px;
+        background: #FEF2F2;
+        border: 1px solid #FECACA;
+        font-size: 11.5px;
+        color: #B91C1C;
+      }
+      .lo-approve-row {
+        margin-top: 7px;
+        display: flex;
+        gap: 6px;
+      }
+      .lo-approve-row button {
+        border: 0;
+        border-radius: 5px;
+        padding: 4px 10px;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      /* Replies */
+      .lo-replies {
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid #F0F2F5;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+      .lo-reply {
+        padding: 6px 8px;
+        border-radius: 6px;
+        background: #F8FAFC;
+        border: 1px solid #EEF2F6;
+      }
+      .lo-reply.agent {
+        background: #F4F8FF;
+        border-color: #DBEAFE;
+        border-left: 2.5px solid #2563EB;
+      }
+      .lo-reply-hdr {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 3px;
+        font-size: 11.5px;
+      }
+      .lo-doc-sync-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        font-size: 10.5px;
+        font-weight: 600;
+        color: #047857;
+        background: #ECFDF5;
+        border: 1px solid #A7F3D0;
+        border-radius: 999px;
+        padding: 0 6px;
+      }
+      .lo-reply-compose {
+        margin-top: 8px;
+        display: flex;
+        gap: 5px;
+      }
+      .lo-reply-compose input {
+        flex: 1;
+        border: 1px solid #D0D5DD;
+        border-radius: 5px;
+        padding: 5px 8px;
+        font: inherit;
+        font-size: 12px;
+        outline: none;
+      }
+      .lo-reply-compose input:focus { border-color: #2563EB; }
+      .lo-reply-compose button {
+        border: 1px solid #D0D5DD;
+        background: #FFFFFF;
+        color: #1F2329;
+        border-radius: 5px;
+        padding: 4px 9px;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .lo-reply-compose button:hover { background: #F3F6FA; }
+
+      /* Slim Office-native LAN presence strip (bottom-right) */
+      #__lanoffice_status_chip__ {
+        position: fixed;
+        right: 16px;
+        bottom: 30px;
+        z-index: 99980;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 8px 0 10px;
+        background: rgba(255, 255, 255, 0.96);
+        border: 1px solid #D0D5DD;
+        border-radius: 7px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+        font: 500 12px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+        color: #344054;
+        transition: right 0.16s ease;
+      }
+      #__lanoffice_status_chip__ .lo-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #16A34A;
+        display: inline-block;
+      }
+      #__lanoffice_status_chip__ .lo-sync-state {
+        font-size: 11px;
+        color: #646A73;
+        padding-right: 4px;
+        border-right: 1px solid #E5E7EB;
+      }
+      #__lanoffice_status_chip__ button,
+      #__lanoffice_status_chip__ a {
+        border: 0;
+        background: transparent;
+        color: #344054;
+        border-radius: 5px;
+        padding: 4px 7px;
+        font-size: 11.5px;
+        font-weight: 500;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      #__lanoffice_status_chip__ button:hover,
+      #__lanoffice_status_chip__ a:hover { background: #F1F4F9; color: #1F2329; }
+      #__lanoffice_status_chip__ .lo-share-link { color: #2563EB; }
+
+      /* Non-docs floating top-right 「评论」 button (PDF / Slides / Sheets) */
+      #__lo_universal_cmt_btn__ {
+        position: fixed;
+        top: 10px;
+        right: 16px;
+        z-index: 99988;
+        height: 30px;
+        padding: 0 11px;
+        border: 1px solid #D0D5DD;
+        border-radius: 6px;
+        background: #FFFFFF;
+        color: #1F2329;
+        font: 500 12px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+      }
+      #__lo_universal_cmt_btn__.on,
+      #__lo_universal_cmt_btn__:hover {
+        background: #EFF6FF;
+        border-color: #93C5FD;
+        color: #1D4ED8;
+      }
+
+      /* Universal floating selection 「评论」 pill for PDF / Slides / Sheets */
+      #__lo_sel_cmt_btn__ {
+        position: fixed;
+        z-index: 99992;
+        display: none;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 10px;
+        background: #FFFFFF;
+        color: #1F2329;
+        border: 1px solid #D0D5DD;
+        border-radius: 6px;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+        font: 500 12.5px/1.2 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+        cursor: pointer;
+      }
+      #__lo_sel_cmt_btn__:hover { background: #F3F6FA; }
+
+      /* Subtle Office notification toast */
+      #__lanoffice_toast__ {
+        position: fixed;
+        top: 52px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 100000;
+        background: #1F2329;
+        color: #FFFFFF;
+        padding: 8px 14px;
+        border-radius: 8px;
+        font: 500 12.5px/1.4 -apple-system, "PingFang SC", sans-serif;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+        display: none;
+        align-items: center;
+        gap: 10px;
+      }
+      #__lanoffice_toast__ button {
+        border: 0;
+        background: #2563EB;
+        color: #FFFFFF;
+        border-radius: 5px;
+        padding: 3px 9px;
+        cursor: pointer;
+        font-size: 11.5px;
+      }
     `;
     document.head.appendChild(style);
 
-    const bar = document.createElement('div');
-    bar.id = '__lanoffice_bar__';
-    bar.innerHTML = `
-      <span class="lo-dot" title="局域网协作已连接"></span>
-      <span id="__lo_title__" style="max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml((fileMeta && fileMeta.name) || 'LanOffice')}</span>
-      <button id="__lo_name_btn__" title="修改我在局域网中的昵称">${escHtml(getUserName())}</button>
-      <button id="__lo_agent_btn__" class="lo-agent">✦ 呼叫 ${escHtml(agentName)}</button>
-      <button id="__lo_cmt_btn__">局域网批注</button>
-      <button id="__lo_share_btn__" class="lo-primary">复制局域网链接</button>
-      <a href="/" title="返回 LanOffice 工作台">工作台</a>
-    `;
-    document.body.appendChild(bar);
-
+    // 1. Toast
     const toast = document.createElement('div');
     toast.id = '__lanoffice_toast__';
     document.body.appendChild(toast);
 
-    const drawer = document.createElement('div');
-    drawer.id = '__lanoffice_drawer__';
-    drawer.innerHTML = `
-      <div class="d-hdr">
-        <div class="tabs">
-          <button class="tab-btn active" id="__lo_tab_agent__">✦ ${escHtml(agentName)}</button>
-          <button class="tab-btn cmt" id="__lo_tab_cmt__">💬 局域网批注</button>
-        </div>
-        <button class="close-x" id="__lo_drawer_close__">✕</button>
-      </div>
-
-      <div id="__lo_pane_agent__" style="display:flex;flex-direction:column;flex:1;min-height:0;">
-        <div class="mode-bar">
-          <div style="display:flex;justify-content:space-between;align-items:center;color:#5F6675;">
-            <span id="__lo_agent_conn__">${agentStatus && agentStatus.enabled ? (agentStatus.reachable ? '● OpenCode 已直连' : '● OpenCode CLI 就绪') : '○ 未检测到 opencode CLI'}</span>
-            <span id="__lo_sid_badge__" style="font-family:ui-monospace,monospace;font-size:11px;"></span>
-          </div>
-          <div class="seg">
-            <button id="__lo_mode_doc__" class="active" title="在当前文档目录新建/续接轻量文档会话（快、省 Token）">仅当前文档（快）</button>
-            <button id="__lo_mode_fork__" title="从当前案件目录的 OpenCode 会话分叉继承上下文（不触发外部渠道发送）">继承本案会话（Fork）</button>
-          </div>
-          <div class="fork-row" id="__lo_fork_row__">
-            <select id="__lo_fork_sel__"><option value="">自动分叉当前目录最近案件会话</option></select>
-            <button class="mini-btn" id="__lo_refork_btn__" title="从原案件会话重新分叉最新上下文">重同步</button>
-          </div>
-        </div>
-        <div class="feed" id="__lo_agent_feed__"></div>
-        <div class="sel-chip" id="__lo_sel_chip__">
-          <span id="__lo_sel_text__" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-          <button id="__lo_sel_clear__" style="border:0;background:transparent;color:#5B4591;cursor:pointer;font-weight:700;">✕</button>
-        </div>
-        <div class="composer">
-          <textarea id="__lo_agent_input__" placeholder="输入修改或审阅指令（例如：按买方立场修改第 1.2 条并保留红线修订）…"></textarea>
-          <div class="c-foot">
-            <button class="mini-btn" id="__lo_grab_sel__">引用当前划选原文</button>
-            <button class="send-btn" id="__lo_agent_send__">发给 ${escHtml(agentName)} (⌘↵)</button>
-          </div>
-        </div>
-      </div>
-
-      <div id="__lo_pane_cmt__" style="display:none;flex-direction:column;flex:1;min-height:0;">
-        <div class="feed" id="__lo_cmt_list__"></div>
-        <div class="composer">
-          <div style="display:flex;gap:6px;">
-            <input id="__lo_cmt_input__" placeholder="输入批注，所有局域网成员实时可见…" style="flex:1;border:1px solid #D5DCE6;border-radius:9px;padding:7px 10px;font-size:12.5px;" />
-            <button id="__lo_cmt_send__" style="border:0;background:#3E63DD;color:#fff;border-radius:9px;padding:7px 13px;cursor:pointer;font-size:12.5px;font-weight:600;">发送</button>
-          </div>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(drawer);
-
-    let activeTab = 'agent';
-    let sessionMode = 'doc'; // Default: "仅当前文档（快）"
-    let pinnedSelection = '';
-    let forceResetNext = false;
-    let isHostViewer = !!(agentStatus && agentStatus.is_host);
-
     window.__LANOFFICE_TOAST__ = function (msg, showReload) {
-      toast.innerHTML = `<span>${escHtml(msg)}</span>` + (showReload ? `<button id="__lo_reload_btn__">刷新最新版</button>` : '');
+      toast.innerHTML = `<span>${escHtml(msg)}</span>` + (showReload ? `<button id="__lo_reload_btn__">立即同步</button>` : '');
       toast.style.display = 'flex';
       if (showReload) {
         const rb = document.getElementById('__lo_reload_btn__');
-        if (rb) rb.onclick = () => location.reload();
+        if (rb) {
+          rb.onclick = () => {
+            toast.style.display = 'none';
+            if (window.__LANOFFICE_RELOAD_INPLACE__) window.__LANOFFICE_RELOAD_INPLACE__();
+            else location.reload();
+          };
+        }
       } else {
         clearTimeout(toast._t);
-        toast._t = setTimeout(() => { toast.style.display = 'none'; }, 3400);
+        toast._t = setTimeout(() => { toast.style.display = 'none'; }, 3200);
       }
     };
 
-    function syncSelChip() {
-      const chip = document.getElementById('__lo_sel_chip__');
-      const txt = pinnedSelection || latestSelection;
-      if (txt) {
-        document.getElementById('__lo_sel_text__').textContent = '已引用选区：' + txt.slice(0, 60) + (txt.length > 60 ? '…' : '');
-        chip.style.display = 'flex';
-      } else {
-        chip.style.display = 'none';
-      }
-    }
-    window.__LANOFFICE_SYNC_SEL_HINT__ = syncSelChip;
+    // 2. Slim LAN presence & auto-save status chip
+    const chip = document.createElement('div');
+    chip.id = '__lanoffice_status_chip__';
+    chip.innerHTML = `
+      <span class="lo-dot" title="局域网协作已连接"></span>
+      <span class="lo-sync-state" id="__lo_sync_state__">${escHtml(syncStateText)}</span>
+      <button id="__lo_name_btn__" title="修改我在局域网中的显示名称">${escHtml(getUserName())}</button>
+      <button id="__lo_share_btn__" class="lo-share-link" title="复制局域网直达链接">分享链接</button>
+      <a href="/" title="返回 LanOffice 工作台">工作台</a>
+    `;
+    document.body.appendChild(chip);
 
-    document.getElementById('__lo_grab_sel__').onclick = () => {
-      const live = (window.getSelection && window.getSelection().toString().trim()) || latestSelection;
-      if (!live) {
-        window.__LANOFFICE_TOAST__('请先在右侧文档正文里划选一段文字', false);
-        return;
-      }
-      pinnedSelection = live.slice(0, 1200);
-      syncSelChip();
+    window.__LANOFFICE_SYNC_STATE__ = function (state, ver) {
+      const el = document.getElementById('__lo_sync_state__');
+      if (!el) return;
+      if (state === 'saving') el.textContent = '保存中…';
+      else if (state === 'saved') el.textContent = ver ? `已保存 v${ver}` : '已保存';
+      else if (state === 'error') el.textContent = '保存失败';
+      else el.textContent = '已同步';
     };
-    document.getElementById('__lo_sel_clear__').onclick = () => {
-      pinnedSelection = '';
-      latestSelection = '';
-      syncSelChip();
-    };
-
-    function switchTab(tab) {
-      activeTab = tab;
-      document.getElementById('__lo_tab_agent__').classList.toggle('active', tab === 'agent');
-      document.getElementById('__lo_tab_cmt__').classList.toggle('active', tab === 'cmt');
-      document.getElementById('__lo_pane_agent__').style.display = tab === 'agent' ? 'flex' : 'none';
-      document.getElementById('__lo_pane_cmt__').style.display = tab === 'cmt' ? 'flex' : 'none';
-      if (tab === 'agent') loadAgentHistory();
-      else loadComments();
-    }
-
-    function openDrawer(tab) {
-      drawer.style.display = 'flex';
-      switchTab(tab);
-      syncSelChip();
-    }
-
-    document.getElementById('__lo_agent_btn__').onclick = () => {
-      if (drawer.style.display === 'flex' && activeTab === 'agent') drawer.style.display = 'none';
-      else openDrawer('agent');
-    };
-    document.getElementById('__lo_cmt_btn__').onclick = () => {
-      if (drawer.style.display === 'flex' && activeTab === 'cmt') drawer.style.display = 'none';
-      else openDrawer('cmt');
-    };
-    document.getElementById('__lo_tab_agent__').onclick = () => switchTab('agent');
-    document.getElementById('__lo_tab_cmt__').onclick = () => switchTab('cmt');
-    document.getElementById('__lo_drawer_close__').onclick = () => { drawer.style.display = 'none'; };
-
-    async function loadSessionsList() {
-      if (!fileId) return;
-      const sel = document.getElementById('__lo_fork_sel__');
-      const res = await fetch(`/api/v1/agent/sessions?file_id=${encodeURIComponent(fileId)}`).then(r => r.json()).catch(() => ({ sessions: [] }));
-      const items = res.sessions || [];
-      sel.innerHTML = `<option value="">自动分叉当前目录最近案件会话（${items.length} 条可用）</option>` +
-        items.map(s => `<option value="${escHtml(s.id)}">${escHtml((s.title || s.id).slice(0, 36))} (${escHtml(s.id.slice(0, 10))})</option>`).join('');
-    }
-
-    document.getElementById('__lo_mode_doc__').onclick = () => {
-      sessionMode = 'doc';
-      document.getElementById('__lo_mode_doc__').classList.add('active');
-      document.getElementById('__lo_mode_fork__').classList.remove('active');
-      document.getElementById('__lo_fork_row__').style.display = 'none';
-    };
-    document.getElementById('__lo_mode_fork__').onclick = () => {
-      sessionMode = 'fork';
-      document.getElementById('__lo_mode_fork__').classList.add('active');
-      document.getElementById('__lo_mode_doc__').classList.remove('active');
-      document.getElementById('__lo_fork_row__').style.display = 'flex';
-      loadSessionsList();
-    };
-    document.getElementById('__lo_refork_btn__').onclick = () => {
-      forceResetNext = true;
-      window.__LANOFFICE_TOAST__('下次发送将从所选案件会话重新分叉最新上下文', false);
-    };
-
-    function renderTurns(turns) {
-      const feed = document.getElementById('__lo_agent_feed__');
-      if (!turns || !turns.length) {
-        feed.innerHTML = `<div style="color:#64748B;text-align:center;padding:28px 12px;font-size:12.5px;">
-          在文档里划选任意条款，或直接输入要求呼叫 <b>${escHtml(agentName)}</b>。<br/>
-          <span style="font-size:11.5px;color:#94A3B8;">回复仅在此侧栏显示，绝不误发给外部群聊或客户。</span>
-        </div>`;
-        return;
-      }
-      const lastSid = [...turns].reverse().find(t => t.session_id)?.session_id || '';
-      document.getElementById('__lo_sid_badge__').textContent = lastSid ? ('会话 ' + lastSid.slice(0, 12)) : '';
-
-      feed.innerHTML = turns.map(t => {
-        const modeTag = t.mode === 'fork' ? 'Fork 本案' : '独立文档';
-        const statusTag = {
-          running: '⏳ 执行中…',
-          pending_approval: '⏸ 等待主办人放行',
-          done: '✓ 已完成',
-          error: '✕ 失败',
-          rejected: '已拒绝',
-        }[t.status] || t.status;
-        const stepsHtml = (t.steps && t.steps.length)
-          ? `<div class="turn-steps">${t.steps.map(st => `<div>• ${escHtml(st)}</div>`).join('')}</div>`
-          : '';
-        const approveHtml = (t.status === 'pending_approval' && isHostViewer)
-          ? `<div class="approval-row">
-              <button style="background:#299764;color:#fff;" onclick="window.__LO_APPROVE__('${escHtml(t.id)}', true)">批准执行</button>
-              <button style="background:#EEF1F6;color:#334155;" onclick="window.__LO_APPROVE__('${escHtml(t.id)}', false)">拒绝</button>
-            </div>`
-          : '';
-        return `
-          <div class="turn" id="turn_${escHtml(t.id)}">
-            <div class="turn-meta"><span>${escHtml(t.author)} · ${modeTag}</span><span>${statusTag}</span></div>
-            ${t.selection ? `<div class="turn-sel">${escHtml(t.selection.slice(0, 220))}${t.selection.length > 220 ? '…' : ''}</div>` : ''}
-            <div class="turn-q">${escHtml(t.prompt)}</div>
-            ${stepsHtml}
-            ${t.reply ? `<div class="turn-a">${escHtml(t.reply)}</div>` : ''}
-            ${t.error ? `<div class="turn-err">${escHtml(t.error)}</div>` : ''}
-            ${t.doc_updated ? `<button class="turn-reload" onclick="location.reload()">📄 原件已更新 · 点击加载最新版</button>` : ''}
-            ${approveHtml}
-          </div>
-        `;
-      }).join('');
-      feed.scrollTop = feed.scrollHeight;
-    }
-
-    async function loadAgentHistory() {
-      if (!fileId) return;
-      const res = await fetch(`/api/v1/agent/history?file_id=${encodeURIComponent(fileId)}`).then(r => r.json()).catch(() => ({ turns: [] }));
-      if (typeof res.is_host === 'boolean') isHostViewer = res.is_host;
-      renderTurns(res.turns || []);
-    }
-    window.__LANOFFICE_REFRESH_AGENT__ = loadAgentHistory;
-
-    function watchRunSSE(runId) {
-      try {
-        const es = new EventSource(`/api/v1/agent/runs/${encodeURIComponent(runId)}/stream`);
-        es.onmessage = (ev) => {
-          try {
-            const msg = JSON.parse(ev.data);
-            loadAgentHistory();
-            if (msg.type === 'done' || msg.type === 'error') {
-              es.close();
-              if (msg.turn && msg.turn.doc_updated) {
-                window.__LANOFFICE_TOAST__(`✦ ${agentName} 已修改原件，点击刷新查看最新版`, true);
-              }
-            }
-          } catch (_) {}
-        };
-        es.onerror = () => { es.close(); setTimeout(loadAgentHistory, 1200); };
-      } catch (_) {
-        setTimeout(loadAgentHistory, 2000);
-      }
-    }
-
-    window.__LO_APPROVE__ = async (runId, approve) => {
-      const res = await fetch('/api/v1/agent/approve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ run_id: runId, approve }),
-      }).then(r => r.json()).catch(() => null);
-      await loadAgentHistory();
-      if (approve && res && res.id) watchRunSSE(res.id);
-    };
-
-    async function sendAgentPrompt() {
-      const inp = document.getElementById('__lo_agent_input__');
-      const btn = document.getElementById('__lo_agent_send__');
-      const prompt = inp.value.trim();
-      if (!prompt || !fileId) return;
-      const selText = pinnedSelection || latestSelection || '';
-      const parentSid = sessionMode === 'fork' ? (document.getElementById('__lo_fork_sel__').value || '') : '';
-      const resetFlag = forceResetNext;
-      forceResetNext = false;
-      inp.value = '';
-      pinnedSelection = '';
-      latestSelection = '';
-      syncSelChip();
-      btn.disabled = true;
-      try {
-        const res = await fetch('/api/v1/agent/ask', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            file_id: fileId,
-            prompt,
-            selection: selText,
-            author: getUserName(),
-            mode: sessionMode,
-            parent_session_id: parentSid,
-            reset_session: resetFlag,
-          }),
-        });
-        const turn = await res.json();
-        if (!res.ok) {
-          window.__LANOFFICE_TOAST__('发送失败：' + (turn.error || res.status), false);
-          return;
-        }
-        await loadAgentHistory();
-        if (turn.status === 'running') watchRunSSE(turn.id);
-        else if (turn.status === 'pending_approval') {
-          window.__LANOFFICE_TOAST__('已提交至待办，等待主办人放行执行', false);
-        }
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
-    document.getElementById('__lo_agent_send__').onclick = sendAgentPrompt;
-    document.getElementById('__lo_agent_input__').addEventListener('keydown', (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-        e.preventDefault();
-        sendAgentPrompt();
-      }
-    });
 
     document.getElementById('__lo_name_btn__').onclick = () => {
       const next = prompt('请输入你在局域网协作中显示的名字：', getUserName());
@@ -519,240 +845,561 @@
         } else if (!fallbackCopy(shareUrl)) {
           prompt('请复制局域网协作链接：', shareUrl);
         }
-        window.__LANOFFICE_TOAST__('已复制局域网协作链接：' + shareUrl, false);
+        window.__LANOFFICE_TOAST__('已复制局域网链接：' + shareUrl, false);
       } catch (_) {
         window.__LANOFFICE_TOAST__('局域网链接：' + location.href, false);
       }
     };
 
+    // 3. Office-native right-hand docked 「评论」 pane
+    const pane = document.createElement('aside');
+    pane.id = '__lanoffice_comments_pane__';
+    pane.innerHTML = `
+      <div class="lo-pane-hdr">
+        <div class="lo-pane-title">
+          ${COMMENT_SVG}
+          <span>评论</span>
+          <span class="lo-pane-badge" id="__lo_cmt_open_badge__">0</span>
+        </div>
+        <div class="lo-pane-actions">
+          <div class="lo-filter-seg">
+            <button id="__lo_flt_open__" class="active">未解决</button>
+            <button id="__lo_flt_all__">全部</button>
+          </div>
+          <button class="lo-icon-btn" id="__lo_reset_ctx__" title="开启新的 AI 文档上下文">↺</button>
+          <button class="lo-icon-btn" id="__lo_pane_close__" title="关闭评论栏">✕</button>
+        </div>
+      </div>
+
+      <div class="lo-composer">
+        <div class="lo-quote-box" id="__lo_quote_box__">
+          <span class="lo-quote-text" id="__lo_quote_text__"></span>
+          <button class="lo-icon-btn" id="__lo_quote_clear__" style="width:20px;height:20px;font-size:12px;" title="取消引用">✕</button>
+        </div>
+        <textarea id="__lo_cmt_textarea__" placeholder="输入评论，输入 @${escHtml(agentName)} 可提问或要求修订正文与批注…"></textarea>
+        <div class="lo-composer-foot">
+          <button class="lo-mention-pill" id="__lo_insert_at__">@${escHtml(agentName)}</button>
+          <button class="lo-post-btn" id="__lo_cmt_post__">发布</button>
+        </div>
+      </div>
+
+      <div class="lo-thread-list" id="__lo_thread_list__"></div>
+    `;
+    document.body.appendChild(pane);
+
+    // Measure exact top/bottom dock offset in Docs so pane aligns flush beneath the Ribbon
+    function syncDockGeometry() {
+      if (appKind === 'docs') {
+        const ribbon = document.querySelector('.ribbon, .ribbon-wrap, header');
+        const statusBar = document.querySelector('.status-bar, .statusbar');
+        const topPx = ribbon ? Math.max(76, Math.round(ribbon.getBoundingClientRect().bottom)) : 114;
+        const bottomPx = statusBar ? Math.max(20, Math.round(statusBar.getBoundingClientRect().height)) : 24;
+        document.documentElement.style.setProperty('--lo-pane-top', topPx + 'px');
+        document.documentElement.style.setProperty('--lo-pane-bottom', bottomPx + 'px');
+      } else {
+        document.documentElement.style.setProperty('--lo-pane-top', '48px');
+        document.documentElement.style.setProperty('--lo-pane-bottom', '0px');
+      }
+    }
+    window.addEventListener('resize', syncDockGeometry);
+    setTimeout(syncDockGeometry, 300);
+    setTimeout(syncDockGeometry, 1200);
+
+    function syncQuoteBox() {
+      const box = document.getElementById('__lo_quote_box__');
+      const txtEl = document.getElementById('__lo_quote_text__');
+      if (pinnedAnchor.quote) {
+        const prefix = pinnedAnchor.page ? `第 ${pinnedAnchor.page} 页 · ` : (pinnedAnchor.cellRef ? `${pinnedAnchor.cellRef} · ` : '');
+        txtEl.textContent = prefix + pinnedAnchor.quote;
+        box.classList.add('show');
+      } else {
+        box.classList.remove('show');
+      }
+    }
+
+    function updateToggleButtonBadges(openCount) {
+      const badge = document.getElementById('__lo_cmt_open_badge__');
+      if (badge) badge.textContent = String(openCount);
+      const ribbonBtn = document.getElementById('__lo_ribbon_cmt_btn__');
+      if (ribbonBtn) {
+        const lbl = ribbonBtn.querySelector('.lo-ribbon-cmt-label');
+        if (lbl) lbl.textContent = openCount > 0 ? `评论 (${openCount})` : '评论';
+        ribbonBtn.classList.toggle('on', paneOpen);
+      }
+      const univBtn = document.getElementById('__lo_universal_cmt_btn__');
+      if (univBtn) {
+        univBtn.innerHTML = `${COMMENT_SVG}<span>${openCount > 0 ? `评论 (${openCount})` : '评论'}</span>`;
+        univBtn.classList.toggle('on', paneOpen);
+      }
+    }
+
+    function setPaneOpen(open, anchorSnap, focusInput) {
+      paneOpen = !!open;
+      syncDockGeometry();
+      pane.classList.toggle('open', paneOpen);
+      document.body.classList.toggle('lo-comments-open', paneOpen);
+      if (anchorSnap && anchorSnap.quote) {
+        pinnedAnchor = { ...anchorSnap };
+        syncQuoteBox();
+      }
+      const openCount = commentsCache.filter(c => !c.resolved).length;
+      updateToggleButtonBadges(openCount);
+      if (paneOpen) {
+        loadComments();
+        if (focusInput) {
+          setTimeout(() => {
+            const ta = document.getElementById('__lo_cmt_textarea__');
+            if (ta) ta.focus();
+          }, 40);
+        }
+      }
+    }
+
+    // 4. Mount top-right Office-native 「评论」 toggle button
+    function mountTopRightCommentToggle() {
+      if (appKind === 'docs') {
+        const cluster = document.querySelector('.ribbon-mode-cluster');
+        if (!cluster) return;
+        // Dock the slim presence/share chip directly inside the top tab bar (left of mode cluster) so it NEVER covers paper balloons
+        const chipEl = document.getElementById('__lanoffice_status_chip__');
+        if (chipEl && !chipEl.classList.contains('in-ribbon')) {
+          chipEl.classList.add('in-ribbon');
+          cluster.insertBefore(chipEl, cluster.firstChild);
+        }
+        if (document.getElementById('__lo_ribbon_cmt_btn__')) return;
+        const btn = document.createElement('button');
+        btn.id = '__lo_ribbon_cmt_btn__';
+        btn.type = 'button';
+        btn.className = 'ribbon-mode-btn';
+        btn.setAttribute('data-tip', '内部协作评论（支持 @' + agentName + '，不写入文档原件）');
+        btn.innerHTML = `${COMMENT_SVG}<span class="ribbon-mode-text lo-ribbon-cmt-label">评论</span>`;
+        btn.onclick = () => setPaneOpen(!paneOpen, null, !paneOpen);
+        // Insert right after .ribbon-mode-split ("显示批注") and before "编辑"
+        const split = cluster.querySelector('.ribbon-mode-split');
+        if (split && split.nextSibling) cluster.insertBefore(btn, split.nextSibling);
+        else cluster.appendChild(btn);
+        updateToggleButtonBadges(commentsCache.filter(c => !c.resolved).length);
+      } else if (!document.getElementById('__lo_universal_cmt_btn__')) {
+        const btn = document.createElement('button');
+        btn.id = '__lo_universal_cmt_btn__';
+        btn.type = 'button';
+        btn.innerHTML = `${COMMENT_SVG}<span>评论</span>`;
+        btn.onclick = () => setPaneOpen(!paneOpen, null, !paneOpen);
+        document.body.appendChild(btn);
+        updateToggleButtonBadges(commentsCache.filter(c => !c.resolved).length);
+      }
+    }
+
+    // 5. Rewrite GenOffice Docs' floating selection trigger (.ai-ask-trigger) label to 「评论」
+    function relabelFloatingTriggers() {
+      document.querySelectorAll('button.ai-ask-trigger').forEach((btn) => {
+        if (btn.dataset.loRelabeled === '1') return;
+        btn.dataset.loRelabeled = '1';
+        btn.innerHTML = `${COMMENT_SVG}<span>评论</span>`;
+        btn.setAttribute('title', '针对所选内容添加评论');
+      });
+    }
+
+    const domObserver = new MutationObserver(() => {
+      mountTopRightCommentToggle();
+      relabelFloatingTriggers();
+    });
+    domObserver.observe(document.documentElement, { childList: true, subtree: true });
+    setTimeout(mountTopRightCommentToggle, 400);
+    setTimeout(mountTopRightCommentToggle, 1400);
+
+    // Non-docs universal floating selection 「评论」 pill (PDF / Slides / Sheets)
+    let selFloatBtn = null;
+    if (appKind !== 'docs') {
+      selFloatBtn = document.createElement('button');
+      selFloatBtn.id = '__lo_sel_cmt_btn__';
+      selFloatBtn.type = 'button';
+      selFloatBtn.innerHTML = `${COMMENT_SVG}<span>评论</span>`;
+      selFloatBtn.onmousedown = (e) => { e.preventDefault(); e.stopPropagation(); };
+      selFloatBtn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        selFloatBtn.style.display = 'none';
+        const snap = readSelectionSnapshot() || latestSelection;
+        setPaneOpen(true, snap, true);
+      };
+      document.body.appendChild(selFloatBtn);
+
+      document.addEventListener('mouseup', () => {
+        setTimeout(() => {
+          const snap = readSelectionSnapshot();
+          if (!snap || snap.quote.length < 2) {
+            selFloatBtn.style.display = 'none';
+            return;
+          }
+          const sel = window.getSelection();
+          if (!sel || sel.rangeCount === 0) return;
+          const rect = sel.getRangeAt(0).getBoundingClientRect();
+          if (rect.width < 4 && rect.height < 4) return;
+          selFloatBtn.style.left = Math.min(window.innerWidth - 110, Math.max(12, rect.right - 20)) + 'px';
+          selFloatBtn.style.top = Math.min(window.innerHeight - 48, rect.bottom + 8) + 'px';
+          selFloatBtn.style.display = 'inline-flex';
+        }, 30);
+      });
+    }
+
+    // Intercept Docs floating .ai-ask-trigger & top Ribbon 「AI 处理批注」 / 「AI 总结修订」
+    document.addEventListener('mousedown', (e) => {
+      const trigger = e.target && e.target.closest ? e.target.closest('button.ai-ask-trigger') : null;
+      if (trigger) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const snap = readSelectionSnapshot() || latestSelection;
+        setPaneOpen(true, snap, true);
+      }
+    }, true);
+
+    document.addEventListener('click', async (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+      if (!btn || btn.closest('#__lanoffice_comments_pane__, #__lanoffice_status_chip__')) return;
+
+      // 1) Floating selection pill 「评论」
+      if (btn.classList.contains('ai-ask-trigger')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const snap = readSelectionSnapshot() || latestSelection;
+        setPaneOpen(true, snap, true);
+        return;
+      }
+
+      // 2) Top Review ribbon 「AI 处理批注」 or 「AI 总结修订」
+      if (btn.classList.contains('rb-big')) {
+        const tip = btn.getAttribute('data-tip') || '';
+        const text = (btn.innerText || '').trim();
+        let action = '';
+        if (tip.includes('AI 逐条处理') || text.includes('AI 处理批注')) {
+          action = 'process_comments';
+        } else if (tip.includes('AI 通读') || text.includes('AI 总结修订')) {
+          action = 'summarize_revisions';
+        }
+        if (action && fileId) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (window.__LANOFFICE_FLUSH_SAVE__) {
+            await window.__LANOFFICE_FLUSH_SAVE__();
+          }
+          setPaneOpen(true, null, false);
+          window.__LANOFFICE_TOAST__(`正在交由 ${agentName} 处理…`, false);
+          try {
+            const res = await fetch(`/api/office/files/${encodeURIComponent(fileId)}/process-docx-comments`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action, author: getUserName() }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              window.__LANOFFICE_TOAST__(data.error || '无法发起批注处理', false);
+            } else {
+              await loadComments();
+            }
+          } catch (err) {
+            window.__LANOFFICE_TOAST__('请求失败：' + String(err), false);
+          }
+        }
+      }
+    }, true);
+
+    // Pane header & composer actions
+    document.getElementById('__lo_pane_close__').onclick = () => setPaneOpen(false);
+    document.getElementById('__lo_quote_clear__').onclick = () => {
+      pinnedAnchor = { quote: '', context: '', page: 0, cellRef: '' };
+      syncQuoteBox();
+    };
+    document.getElementById('__lo_flt_open__').onclick = () => {
+      currentFilter = 'open';
+      document.getElementById('__lo_flt_open__').classList.add('active');
+      document.getElementById('__lo_flt_all__').classList.remove('active');
+      renderComments(commentsCache);
+    };
+    document.getElementById('__lo_flt_all__').onclick = () => {
+      currentFilter = 'all';
+      document.getElementById('__lo_flt_all__').classList.add('active');
+      document.getElementById('__lo_flt_open__').classList.remove('active');
+      renderComments(commentsCache);
+    };
+    document.getElementById('__lo_reset_ctx__').onclick = async () => {
+      if (!fileId) return;
+      await fetch('/api/v1/agent/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file_id: fileId }),
+      }).catch(() => {});
+      window.__LANOFFICE_TOAST__(`已重置本文件的 ${agentName} 对话上下文`, false);
+    };
+    document.getElementById('__lo_insert_at__').onclick = () => {
+      const ta = document.getElementById('__lo_cmt_textarea__');
+      if (!ta) return;
+      const prefix = `@${agentName} `;
+      if (!ta.value.includes(`@${agentName}`)) {
+        ta.value = prefix + ta.value;
+      }
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    };
+
+    function formatBodyHtml(text) {
+      const escaped = escHtml(text);
+      const safeName = agentName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(@(?:${safeName}|lawrence|ai|agent|助手))`, 'gi');
+      return escaped.replace(re, '<span class="lo-mention-tag">$1</span>');
+    }
+
+    function renderComments(items) {
+      commentsCache = Array.isArray(items) ? items : [];
+      const openCount = commentsCache.filter(c => !c.resolved).length;
+      updateToggleButtonBadges(openCount);
+
+      const listEl = document.getElementById('__lo_thread_list__');
+      if (!listEl) return;
+
+      const filtered = currentFilter === 'open' ? commentsCache.filter(c => !c.resolved) : commentsCache;
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="lo-empty">
+          ${currentFilter === 'open' ? '暂无未解决评论' : '暂无评论'}<br/>
+          划选正文点击「评论」，或直接输入 <b>@${escHtml(agentName)}</b> 发起审阅讨论。<br/>
+          评论仅保存在局域网工作区，不会污染对外发送的原件。
+        </div>`;
+        return;
+      }
+
+      // Preserve active reply input focus/value across live refreshes
+      const activeEl = document.activeElement;
+      const activeReplyCid = activeEl && activeEl.dataset ? activeEl.dataset.replyFor : '';
+      const activeReplyVal = activeReplyCid ? activeEl.value : '';
+
+      const ordered = [...filtered].reverse();
+      listEl.innerHTML = ordered.map((c) => {
+        const isAgent = c.author_kind === 'agent';
+        const quote = (c.locator && c.locator.quote) || c.anchor || '';
+        const pagePrefix = c.locator && c.locator.page ? `P${c.locator.page} · ` : (c.locator && c.locator.cell_ref ? `${c.locator.cell_ref} · ` : '');
+        const quoteHtml = quote
+          ? `<div class="lo-card-quote" data-jump-quote="${escHtml(quote)}" title="点击定位原文">${escHtml(pagePrefix + quote)}</div>`
+          : '';
+
+        let aiHtml = '';
+        if (c.ai_status === 'running') {
+          const lastStep = (c.ai_steps && c.ai_steps.length) ? c.ai_steps[c.ai_steps.length - 1] : `正在连接 ${agentName}…`;
+          aiHtml = `<div class="lo-ai-progress"><div>✦ ${escHtml(agentName)} 处理中…</div><div style="color:#3B82F6;">${escHtml(lastStep)}</div></div>`;
+        } else if (c.ai_status === 'pending_approval') {
+          aiHtml = `<div class="lo-ai-progress"><div>⏸ 等待主办人放行 @${escHtml(agentName)}</div>${
+            isHostViewer && c.ai_run_id
+              ? `<div class="lo-approve-row">
+                  <button style="background:#16A34A;color:#fff;" data-approve-run="${escHtml(c.ai_run_id)}" data-approve-val="1">批准执行</button>
+                  <button style="background:#E5E7EB;color:#374151;" data-approve-run="${escHtml(c.ai_run_id)}" data-approve-val="0">拒绝</button>
+                </div>`
+              : ''
+          }</div>`;
+        } else if (c.ai_status === 'error' && c.ai_error) {
+          aiHtml = `<div class="lo-ai-error">执行异常：${escHtml(c.ai_error)}</div>`;
+        }
+
+        const repliesHtml = (c.replies && c.replies.length)
+          ? `<div class="lo-replies">${c.replies.map((r) => {
+              const rAgent = r.author_kind === 'agent';
+              const syncTag = r.doc_updated
+                ? `<span class="lo-doc-sync-tag">✓ 已同步正文/批注${r.doc_version ? ` · v${r.doc_version}` : ''}</span>`
+                : '';
+              return `<div class="lo-reply ${rAgent ? 'agent' : ''}">
+                <div class="lo-reply-hdr">
+                  <span style="font-weight:600;color:${rAgent ? '#1D4ED8' : '#1F2329'};">${rAgent ? '✦ ' : ''}${escHtml(r.author)}</span>
+                  <span style="display:inline-flex;align-items:center;gap:6px;">${syncTag}<span class="lo-time">${formatRelTime(r.created_at_ms)}</span></span>
+                </div>
+                <div class="lo-card-body">${formatBodyHtml(r.body)}</div>
+              </div>`;
+            }).join('')}</div>`
+          : '';
+
+        return `<div class="lo-card ${c.resolved ? 'resolved' : ''}" data-cid="${escHtml(c.id)}">
+          <div class="lo-card-hdr">
+            <div class="lo-author-row">
+              <span class="lo-avatar" style="background:${avatarColor(c.author, isAgent)};">${escHtml(avatarInitials(c.author, isAgent))}</span>
+              <span class="lo-author-name">${escHtml(c.author)}</span>
+              <span class="lo-time">${formatRelTime(c.created_at_ms)}</span>
+            </div>
+            <div class="lo-card-tools">
+              <button data-toggle-resolve="${escHtml(c.id)}" data-resolved="${c.resolved ? '1' : '0'}" title="${c.resolved ? '重新打开' : '标记已解决'}">${c.resolved ? '↺' : '✓'}</button>
+              <button data-del-cid="${escHtml(c.id)}" title="删除评论">✕</button>
+            </div>
+          </div>
+          ${quoteHtml}
+          <div class="lo-card-body">${formatBodyHtml(c.body)}</div>
+          ${aiHtml}
+          ${repliesHtml}
+          <div class="lo-reply-compose">
+            <input type="text" data-reply-for="${escHtml(c.id)}" placeholder="回复…（可 @${escHtml(agentName)}）" />
+            <button type="button" data-send-reply="${escHtml(c.id)}">回复</button>
+          </div>
+        </div>`;
+      }).join('');
+
+      if (activeReplyCid) {
+        const nextInp = listEl.querySelector(`input[data-reply-for="${CSS.escape(activeReplyCid)}"]`);
+        if (nextInp) {
+          nextInp.value = activeReplyVal;
+          nextInp.focus();
+        }
+      }
+    }
+
     async function loadComments() {
       if (!fileId) return;
-      const res = await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments`).then(r => r.json()).catch(() => ({ comments: [] }));
-      const list = document.getElementById('__lo_cmt_list__');
-      const items = res.comments || [];
-      list.innerHTML = items.length ? items.map(c => `
-        <div class="cmt-item">
-          <div style="font-size:11px;color:#64748B;margin-bottom:3px;">${c.author_kind === 'agent' ? '✦ ' : ''}${escHtml(c.author)} · ${new Date(c.created_at_ms).toLocaleTimeString()}</div>
-          <div>${escHtml(c.body)}</div>
-        </div>
-      `).join('') : '<div style="color:#94A3B8;text-align:center;padding:24px 0;">暂无局域网批注</div>';
-      list.scrollTop = list.scrollHeight;
+      const res = await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments?t=${Date.now()}`).then(r => r.ok ? r.json() : null).catch(() => null);
+      if (!res) return;
+      if (typeof res.is_host === 'boolean') isHostViewer = res.is_host;
+      renderComments(res.comments || []);
+      // Belt-and-suspenders hot-reload check: if backend file_version advanced beyond local loaded version
+      const localVer = typeof window.__LANOFFICE_LAST_SAVED_VER__ === 'function' ? window.__LANOFFICE_LAST_SAVED_VER__() : 0;
+      if (res.file_version && localVer && res.file_version > localVer) {
+        const isDirty = typeof window.__LANOFFICE_IS_DIRTY__ === 'function' && window.__LANOFFICE_IS_DIRTY__();
+        if (!isDirty && typeof window.__LANOFFICE_RELOAD_INPLACE__ === 'function') {
+          window.__LANOFFICE_RELOAD_INPLACE__();
+        }
+      }
     }
     window.__LANOFFICE_REFRESH_COMMENTS__ = loadComments;
 
-    async function triggerAgentFromHook({ prompt, selection, source, targetCommentText, postToLanComments, keepDrawerClosed }) {
-      const cleanPrompt = String(prompt || '').trim();
-      if (!cleanPrompt || !fileId) return;
-      if (!keepDrawerClosed) openDrawer('agent');
-      window.__LANOFFICE_TOAST__(`✦ ${agentName} 收到${source || '指令'}，正在审阅回复…`, false);
-      const res = await fetch('/api/v1/agent/ask', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          file_id: fileId,
-          prompt: cleanPrompt,
-          selection: String(selection || '').trim().slice(0, 1200),
-          author: getUserName(),
-          mode: sessionMode,
-          parent_session_id: sessionMode === 'fork' ? (document.getElementById('__lo_fork_sel__')?.value || '') : '',
-        }),
-      });
-      const turn = await res.json().catch(() => null);
-      if (!res.ok || !turn) {
-        window.__LANOFFICE_TOAST__('触发失败：' + ((turn && turn.error) || res.status), false);
-        return;
-      }
-      await loadAgentHistory();
-      if (turn.status !== 'running') {
-        if (turn.status === 'pending_approval') {
-          window.__LANOFFICE_TOAST__('已提交至待办，等待主办人放行执行', false);
-        }
-        return;
-      }
-      try {
-        const es = new EventSource(`/api/v1/agent/runs/${encodeURIComponent(turn.id)}/stream`);
-        es.onmessage = async (ev) => {
-          try {
-            const msg = JSON.parse(ev.data);
-            loadAgentHistory();
-            if (msg.type === 'done' && msg.turn) {
-              es.close();
-              const reply = String(msg.turn.reply || '').trim();
-              if (reply && targetCommentText) {
-                tryReplyIntoNativeWordComment(targetCommentText, `【${agentName}】${reply}`);
-              }
-              if (reply && postToLanComments) {
-                await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ author: agentName, author_kind: 'agent', body: reply }),
-                });
-                await loadComments();
-              }
-              if (msg.turn.doc_updated) {
-                window.__LANOFFICE_TOAST__(`✦ ${agentName} 已更新原件，点击刷新查看最新版`, true);
-              } else {
-                window.__LANOFFICE_TOAST__(`✦ ${agentName} 已回复你的批注`, false);
-              }
-            } else if (msg.type === 'error') {
-              es.close();
-            }
-          } catch (_) {}
-        };
-        es.onerror = () => { es.close(); setTimeout(loadAgentHistory, 1200); };
-      } catch (_) {}
-    }
-
-    function setReactNativeValue(el, value) {
-      const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-      if (setter) setter.call(el, value);
-      else el.value = value;
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-
-    function tryReplyIntoNativeWordComment(matchCommentText, replyBody) {
-      try {
-        const needle = matchCommentText.trim().slice(0, 48);
-        if (!needle) return false;
-        const pane = document.querySelector('.comments-pane') || document;
-        const cards = [...pane.querySelectorAll('.comment-card, .comment-thread')];
-        const card = cards.find((c) => (c.innerText || '').includes(needle));
-        if (!card) return false;
-        card.scrollIntoView({ block: 'center' });
-        const box = card.querySelector('.comment-reply-input, .comment-reply-compose textarea, .comment-reply-compose input, input[placeholder*="回复"], textarea[placeholder*="回复"]');
-        if (!box) return false;
-        box.focus();
-        setReactNativeValue(box, replyBody.slice(0, 1800));
-        setTimeout(() => {
-          try {
-            const submitBtn = [...card.querySelectorAll('.comment-reply-compose button, button')].find((b) => {
-              const t = (b.innerText || b.getAttribute('aria-label') || '').trim();
-              return (/^(回复|发送|提交|Reply|Send|Post)$/i.test(t)) && !b.disabled;
-            });
-            if (submitBtn) {
-              submitBtn.click();
-            } else {
-              box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
-              box.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-            }
-          } catch (_) {}
-        }, 160);
-        return true;
-      } catch (_) {
-        return false;
-      }
-    }
-
-    function mentionsAgent(text) {
-      const raw = String(text || '');
-      const escaped = agentName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`@(?:${escaped}|lawrence|ai|agent|助手)\\b|@(?:${escaped}|lawrence|ai|agent|助手)(?=[\\s，,。：:！？!\\?\\u4e00-\\u9fa5]|$)`, 'i');
-      return re.test(raw);
-    }
-
-    function stripMention(text) {
-      const escaped = agentName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const re = new RegExp(`@(?:${escaped}|lawrence|ai|agent|助手)\\s*`, 'ig');
-      return String(text || '').replace(re, '').trim() || String(text || '').trim();
-    }
-
-    // Hook 1: Intercept GenOffice inline AI modification popover (.ai-ask-pop -> .ai-ask-confirm / Enter)
-    let lastInlineSubmitAt = 0;
-    function handleInlineAskPopover(pop) {
-      if (!pop) return;
-      const now = Date.now();
-      if (now - lastInlineSubmitAt < 600) return;
-      const input = pop.querySelector('.ai-ask-pop-input, input, textarea');
-      const sub = pop.querySelector('.ai-ask-pop-sub');
-      const promptText = (input && input.value ? input.value : '').trim();
-      const quoteText = (sub && sub.innerText ? sub.innerText : latestSelection || '').trim();
-      if (!promptText) return;
-      lastInlineSubmitAt = now;
-      triggerAgentFromHook({
-        prompt: promptText,
-        selection: quoteText,
-        source: '划选修改意见',
-      });
-    }
-
-    // Hook 2: Intercept GenOffice native Word comments (.comment-compose / .comment-reply-compose) mentioning @Lawrence
-    let lastCommentMentionAt = 0;
-    function handleNativeCommentSubmit(container) {
-      if (!container) return;
-      const now = Date.now();
-      if (now - lastCommentMentionAt < 600) return;
-      const input = container.querySelector('textarea, input[type="text"], .comment-reply-input');
-      const text = (input && input.value ? input.value : '').trim();
-      if (!text || !mentionsAgent(text)) return;
-      lastCommentMentionAt = now;
-      const card = container.closest('.comment-card, .comment-thread');
-      const anchorEl = card ? card.querySelector('.comment-anchor') : null;
-      const parentTxtEl = card ? card.querySelector('.comment-text') : null;
-      const selection = (anchorEl && anchorEl.innerText ? anchorEl.innerText.trim() : '') || latestSelection || '';
-      const parentContext = parentTxtEl && parentTxtEl.innerText ? `\n（原批注上下文：${parentTxtEl.innerText.trim()}）` : '';
-      triggerAgentFromHook({
-        prompt: stripMention(text) + parentContext,
-        selection,
-        source: 'Word 批注 @' + agentName,
-        targetCommentText: text,
-        keepDrawerClosed: true,
-      });
-    }
-
-    document.addEventListener('click', (e) => {
-      const btn = e.target && e.target.closest ? e.target.closest('button') : null;
-      if (!btn || btn.closest('#__lanoffice_drawer__, #__lanoffice_bar__')) return;
-      // Inline instruction popover confirm ("更新" / "添加" / "提交")
-      if (btn.classList.contains('ai-ask-confirm') || (btn.closest('.ai-ask-pop') && /更新|添加|提交|确认|发送|Apply|Update|Add|Send/i.test((btn.innerText || '').trim()))) {
-        handleInlineAskPopover(btn.closest('.ai-ask-pop'));
-        return;
-      }
-      // Native Word comment compose or reply submit ("批注" / "回复" / "发送")
-      const cmtWrap = btn.closest('.comment-compose, .comment-reply-compose');
-      if (cmtWrap && /批注|回复|提交|发送|Comment|Reply|Post/i.test((btn.innerText || '').trim())) {
-        handleNativeCommentSubmit(cmtWrap);
-      }
-    }, true);
-
-    document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      const target = e.target;
-      if (!target || !target.closest || target.closest('#__lanoffice_drawer__, #__lanoffice_bar__')) return;
-      // Enter in .ai-ask-pop-input
-      if (target.closest('.ai-ask-pop') && !e.shiftKey) {
-        handleInlineAskPopover(target.closest('.ai-ask-pop'));
-        return;
-      }
-      // Cmd/Ctrl+Enter in Word comment composer
-      const cmtWrap = target.closest('.comment-compose, .comment-reply-compose');
-      if (cmtWrap && (e.metaKey || e.ctrlKey)) {
-        handleNativeCommentSubmit(cmtWrap);
-      }
-    }, true);
-
-    // Hook 3: Also support @Lawrence inside LanOffice's own LAN comments tab!
-    document.getElementById('__lo_cmt_send__').onclick = async () => {
-      const inp = document.getElementById('__lo_cmt_input__');
-      const body = inp.value.trim();
+    async function submitNewComment() {
+      const ta = document.getElementById('__lo_cmt_textarea__');
+      const btn = document.getElementById('__lo_cmt_post__');
+      const body = (ta.value || '').trim();
       if (!body || !fileId) return;
-      inp.value = '';
-      await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ author: getUserName(), body }),
-      });
-      await loadComments();
-      if (mentionsAgent(body)) {
-        triggerAgentFromHook({
-          prompt: stripMention(body),
-          selection: latestSelection || '',
-          source: '局域网批注 @' + agentName,
-          postToLanComments: true,
+      btn.disabled = true;
+      try {
+        // Flush any dirty browser edits to disk BEFORE dispatching @Lawrence so disk .docx is 100% fresh!
+        if (/@/.test(body) && window.__LANOFFICE_FLUSH_SAVE__) {
+          await window.__LANOFFICE_FLUSH_SAVE__();
+        }
+        const loc = {
+          surface: appKind,
+          quote: pinnedAnchor.quote || '',
+          context: pinnedAnchor.context || '',
+          page: pinnedAnchor.page || 0,
+          cell_ref: pinnedAnchor.cellRef || '',
+        };
+        const res = await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            author: getUserName(),
+            author_kind: 'human',
+            anchor: loc.quote,
+            locator: loc,
+            body,
+          }),
         });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          window.__LANOFFICE_TOAST__('发布失败：' + (err.error || res.status), false);
+          return;
+        }
+        ta.value = '';
+        pinnedAnchor = { quote: '', context: '', page: 0, cellRef: '' };
+        syncQuoteBox();
+        await loadComments();
+      } finally {
+        btn.disabled = false;
       }
-    };
+    }
+
+    document.getElementById('__lo_cmt_post__').onclick = submitNewComment;
+    document.getElementById('__lo_cmt_textarea__').addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        submitNewComment();
+      }
+    });
+
+    async function sendThreadReply(cid, inpEl) {
+      const body = (inpEl && inpEl.value ? inpEl.value : '').trim();
+      if (!body || !fileId || !cid) return;
+      inpEl.disabled = true;
+      try {
+        if (/@/.test(body) && window.__LANOFFICE_FLUSH_SAVE__) {
+          await window.__LANOFFICE_FLUSH_SAVE__();
+        }
+        const res = await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments/${encodeURIComponent(cid)}/replies`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ author: getUserName(), author_kind: 'human', body }),
+        });
+        if (res.ok) {
+          inpEl.value = '';
+          await loadComments();
+        }
+      } finally {
+        inpEl.disabled = false;
+      }
+    }
+
+    // Delegated clicks & Enter inside thread list
+    const listContainer = document.getElementById('__lo_thread_list__');
+    listContainer.addEventListener('click', async (e) => {
+      const quoteEl = e.target.closest('[data-jump-quote]');
+      if (quoteEl) {
+        jumpToQuoteInDocument(quoteEl.dataset.jumpQuote);
+        return;
+      }
+      const resBtn = e.target.closest('[data-toggle-resolve]');
+      if (resBtn) {
+        const cid = resBtn.dataset.toggleResolve;
+        const nextResolved = resBtn.dataset.resolved !== '1';
+        await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments/${encodeURIComponent(cid)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ resolved: nextResolved, actor: getUserName() }),
+        });
+        await loadComments();
+        return;
+      }
+      const delBtn = e.target.closest('[data-del-cid]');
+      if (delBtn) {
+        const cid = delBtn.dataset.delCid;
+        await fetch(`/api/office/files/${encodeURIComponent(fileId)}/comments/${encodeURIComponent(cid)}`, {
+          method: 'DELETE',
+        });
+        await loadComments();
+        return;
+      }
+      const sendRepBtn = e.target.closest('[data-send-reply]');
+      if (sendRepBtn) {
+        const cid = sendRepBtn.dataset.sendReply;
+        const inp = listContainer.querySelector(`input[data-reply-for="${CSS.escape(cid)}"]`);
+        await sendThreadReply(cid, inp);
+        return;
+      }
+      const approveBtn = e.target.closest('[data-approve-run]');
+      if (approveBtn) {
+        await fetch('/api/v1/agent/approve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            run_id: approveBtn.dataset.approveRun,
+            approve: approveBtn.dataset.approveVal === '1',
+          }),
+        });
+        await loadComments();
+      }
+    });
+
+    listContainer.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && e.target.matches('input[data-reply-for]')) {
+        e.preventDefault();
+        sendThreadReply(e.target.dataset.replyFor, e.target);
+      }
+    });
+
+    // Initial background count load + periodic fallback refresh while any AI job is running
+    loadComments();
+    setInterval(() => {
+      if (commentsCache.some(c => c.ai_status === 'running')) {
+        loadComments();
+      }
+    }, 2500);
   }
 
   async function boot() {
@@ -769,22 +1416,32 @@
 
     const ready = () => {
       injectUI(fileMeta, agentStatus);
+      startRealTimeAutoSave();
+
       if (fileMeta && fileMeta.room_id && window.AgentLiteCollab && window.AgentLiteCollab.mountCollabOverlay) {
         window.AgentLiteCollab.mountCollabOverlay({
           wsUrl: buildWSUrl(fileMeta.room_id),
           surface: appKind,
           onEvent(ev) {
             if (!ev || !ev.kind) return;
-            if (ev.kind === 'office_doc_updated' && ev.actor_name !== getUserName()) {
-              window.__LANOFFICE_TOAST__ && window.__LANOFFICE_TOAST__(`${ev.actor_name || '同事'} 刚刚保存了第 v${ev.count || '?'} 版`, true);
-            } else if (ev.kind === 'office_comment_added') {
+            if (ev.kind === 'office_doc_updated') {
+              const localVer = typeof window.__LANOFFICE_LAST_SAVED_VER__ === 'function' ? window.__LANOFFICE_LAST_SAVED_VER__() : 0;
+              if (ev.count && localVer && ev.count <= localVer) return;
+              const isDirty = typeof window.__LANOFFICE_IS_DIRTY__ === 'function' && window.__LANOFFICE_IS_DIRTY__();
+              if (!isDirty && typeof window.__LANOFFICE_RELOAD_INPLACE__ === 'function') {
+                window.__LANOFFICE_RELOAD_INPLACE__();
+                window.__LANOFFICE_TOAST__ && window.__LANOFFICE_TOAST__(`${ev.actor_name || '协作成员'} 已更新文档 (v${ev.count || '?'})`, false);
+              } else {
+                window.__LANOFFICE_TOAST__ && window.__LANOFFICE_TOAST__(`${ev.actor_name || '协作成员'} 保存了新版 v${ev.count || '?'}`, true);
+              }
+            } else if (ev.kind === 'office_comment_added' || ev.kind === 'office_comment_updated') {
               window.__LANOFFICE_REFRESH_COMMENTS__ && window.__LANOFFICE_REFRESH_COMMENTS__();
-              if (ev.actor_name !== getUserName()) {
-                window.__LANOFFICE_TOAST__ && window.__LANOFFICE_TOAST__(`${ev.actor_name} 添加了新批注`, false);
+              if (ev.kind === 'office_comment_added' && ev.actor_name !== getUserName()) {
+                window.__LANOFFICE_TOAST__ && window.__LANOFFICE_TOAST__(`${ev.actor_name} 发表了新评论`, false);
               }
             } else if (ev.kind === 'agent_approval_needed') {
-              window.__LANOFFICE_REFRESH_AGENT__ && window.__LANOFFICE_REFRESH_AGENT__();
-              window.__LANOFFICE_TOAST__ && window.__LANOFFICE_TOAST__(ev.text || '收到新的局域网 Agent 协作请求', false);
+              window.__LANOFFICE_REFRESH_COMMENTS__ && window.__LANOFFICE_REFRESH_COMMENTS__();
+              window.__LANOFFICE_TOAST__ && window.__LANOFFICE_TOAST__(ev.text || '评论区有待批准的 AI 请求', false);
             }
           },
         });

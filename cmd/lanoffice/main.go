@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +40,12 @@ func main() {
 		runList(os.Args[2:])
 	case "status":
 		runStatus(os.Args[2:])
+	case "check":
+		runCheck(os.Args[2:])
+	case "delta":
+		runDelta(os.Args[2:])
+	case "inspect":
+		runInspect(os.Args[2:])
 	case "agent-act":
 		runAgentAct(os.Args[2:])
 	case "version", "--version", "-v":
@@ -61,6 +68,9 @@ Usage:
   lanoffice new <kind> <title>     Create a new Office doc (docx|pdf|pptx|xlsx) or Studio artifact (doc|sheet|slide|design|whiteboard)
   lanoffice list                   List all Office files & Artifacts in the running workspace
   lanoffice status                 Show server health, LAN IP, and loaded editors
+  lanoffice check <file-or-id>     Lightweight change beacon (CLEAN vs DIRTY) without dumping full text
+  lanoffice delta <file-or-id>     Read only changed comments, native .docx annotations, or edited paragraphs
+  lanoffice inspect <file-or-id>   Targeted lookup by keyword, paragraph range, or comments
   lanoffice agent-act [flags]      Broadcast a visible AI Agent cursor/activity badge into a LAN room
   lanoffice version                Print version
 
@@ -153,6 +163,7 @@ func runServe(args []string) {
 		AgentName:   *agentName,
 		AllowLAN:    *agentAllowLAN,
 	}, officeStore)
+	officeSvc.AgentBridge = agentBridge
 
 	// Auto-open existing studio artifacts on disk
 	openExistingStudioArtifacts(studioSrv, studioRoot)
@@ -419,6 +430,32 @@ func seedStarterWorkspace(officeStore *office.Store, studioSrv *artifacts.Server
 	}
 }
 
+// reorderFlagsFirst allows POSIX-style flag placement anywhere in args (before or after positional args).
+func reorderFlagsFirst(args []string, boolFlags map[string]bool) []string {
+	var flags, pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") && len(a) > 1 {
+			flags = append(flags, a)
+			name := strings.TrimLeft(a, "-")
+			if eq := strings.IndexByte(name, '='); eq >= 0 {
+				continue
+			}
+			if !boolFlags[name] && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
+			}
+		} else {
+			pos = append(pos, a)
+		}
+	}
+	return append(flags, pos...)
+}
+
 func runOpen(args []string) {
 	fs := flag.NewFlagSet("open", flag.ExitOnError)
 	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
@@ -426,7 +463,7 @@ func runOpen(args []string) {
 	inPlace := fs.Bool("in-place", false, "Mount file in-place without copying out of its workspace directory (ideal for Lawrence thread workspaces)")
 	workDir := fs.String("dir", "", "Optional working directory bound to this document for OpenCode sessions (defaults to file's parent dir)")
 	parentSession := fs.String("session", "", "Optional OpenCode case session ID (ses_xxx) available for --fork")
-	_ = fs.Parse(args)
+	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"in-place": true}))
 	if fs.NArg() < 1 {
 		fmt.Fprintln(os.Stderr, "usage: lanoffice open [--in-place] [--dir DIR] [--session SES_ID] [--server URL] <file.docx|pdf|pptx|xlsx>")
 		os.Exit(1)
@@ -514,6 +551,144 @@ func runStatus(args []string) {
 	_ = fs.Parse(args)
 	st := getJSON(*server + "/api/v1/status")
 	b, _ := json.MarshalIndent(st, "", "  ")
+	fmt.Println(string(b))
+}
+
+func resolveRemoteFileID(server, ref string) string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		log.Fatal("missing <file-or-id> argument")
+	}
+	// If local path exists, convert to abs so server matches in-place mounts cleanly
+	if _, err := os.Stat(ref); err == nil {
+		if abs, err := filepath.Abs(ref); err == nil {
+			ref = abs
+		}
+	}
+	u := fmt.Sprintf("%s/api/office/resolve?ref=%s", strings.TrimRight(server, "/"), url.QueryEscape(ref))
+	resp, err := http.Get(u)
+	if err != nil {
+		log.Fatalf("GET %s: %v", u, err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode >= 400 {
+		log.Fatalf("file %q not found in running LanOffice server (%s): %v", ref, server, out["error"])
+	}
+	id, _ := out["id"].(string)
+	return id
+}
+
+func runCheck(args []string) {
+	fs := flag.NewFlagSet("check", flag.ExitOnError)
+	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
+	since := fs.Int("since", -1, "Compare against specific file version (defaults to reader watermark or v1)")
+	commentSince := fs.Int("comment-since", -1, "Compare against specific comment sequence")
+	reader := fs.String("reader", "", "Reader/session identifier for independent change watermarks")
+	asJSON := fs.Bool("json", false, "Output structured JSON")
+	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"json": true}))
+	if fs.NArg() < 1 {
+		fmt.Fprintln(os.Stderr, "usage: lanoffice check [--reader SESSION_ID] [--since VER] [--json] <file-or-id>")
+		os.Exit(1)
+	}
+	id := resolveRemoteFileID(*server, fs.Arg(0))
+	q := url.Values{}
+	if *since >= 0 {
+		q.Set("since", fmt.Sprintf("%d", *since))
+	}
+	if *commentSince >= 0 {
+		q.Set("comment_since", fmt.Sprintf("%d", *commentSince))
+	}
+	if strings.TrimSpace(*reader) != "" {
+		q.Set("reader", strings.TrimSpace(*reader))
+	}
+	u := fmt.Sprintf("%s/api/office/files/%s/check?%s", strings.TrimRight(*server, "/"), id, q.Encode())
+	res := getJSON(u)
+	if *asJSON {
+		b, _ := json.MarshalIndent(res, "", "  ")
+		fmt.Println(string(b))
+		return
+	}
+	if line, _ := res["summary_line"].(string); line != "" {
+		fmt.Println(line)
+		return
+	}
+	b, _ := json.MarshalIndent(res, "", "  ")
+	fmt.Println(string(b))
+}
+
+func runDelta(args []string) {
+	fs := flag.NewFlagSet("delta", flag.ExitOnError)
+	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
+	since := fs.Int("since", -1, "Compare against specific file version")
+	commentSince := fs.Int("comment-since", -1, "Compare against specific comment sequence")
+	reader := fs.String("reader", "", "Reader/session identifier for independent change watermarks")
+	scope := fs.String("scope", "all", "Delta scope: all | comments | docx-comments | body")
+	markRead := fs.Bool("mark-read", false, "Advance the reader's watermark to the latest version and comment sequence")
+	asJSON := fs.Bool("json", false, "Output structured JSON")
+	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"mark-read": true, "json": true}))
+	if fs.NArg() < 1 {
+		fmt.Fprintln(os.Stderr, "usage: lanoffice delta [--reader SESSION_ID] [--scope all|comments|docx-comments|body] [--mark-read] [--json] <file-or-id>")
+		os.Exit(1)
+	}
+	id := resolveRemoteFileID(*server, fs.Arg(0))
+	q := url.Values{}
+	if *since >= 0 {
+		q.Set("since", fmt.Sprintf("%d", *since))
+	}
+	if *commentSince >= 0 {
+		q.Set("comment_since", fmt.Sprintf("%d", *commentSince))
+	}
+	if strings.TrimSpace(*reader) != "" {
+		q.Set("reader", strings.TrimSpace(*reader))
+	}
+	if strings.TrimSpace(*scope) != "" {
+		q.Set("scope", strings.TrimSpace(*scope))
+	}
+	if *markRead {
+		q.Set("mark_read", "1")
+	}
+	u := fmt.Sprintf("%s/api/office/files/%s/delta?%s", strings.TrimRight(*server, "/"), id, q.Encode())
+	res := getJSON(u)
+	if *asJSON {
+		b, _ := json.MarshalIndent(res, "", "  ")
+		fmt.Println(string(b))
+		return
+	}
+	b, _ := json.MarshalIndent(res, "", "  ")
+	fmt.Println(string(b))
+}
+
+func runInspect(args []string) {
+	fs := flag.NewFlagSet("inspect", flag.ExitOnError)
+	server := fs.String("server", "http://127.0.0.1:7890", "Running LanOffice server URL")
+	query := fs.String("query", "", "Keyword or clause number to search (returns matching paragraphs ±1 context)")
+	para := fs.String("para", "", "1-based paragraph index or range (e.g. 12 or 10-20)")
+	docxComments := fs.Bool("docx-comments", false, "Include native Word word/comments.xml entries")
+	comments := fs.Bool("comments", false, "Include internal LAN collaborative comments")
+	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"docx-comments": true, "comments": true}))
+	if fs.NArg() < 1 {
+		fmt.Fprintln(os.Stderr, "usage: lanoffice inspect [--query KEYWORD] [--para START-END] [--docx-comments] [--comments] <file-or-id>")
+		os.Exit(1)
+	}
+	id := resolveRemoteFileID(*server, fs.Arg(0))
+	q := url.Values{}
+	if strings.TrimSpace(*query) != "" {
+		q.Set("query", strings.TrimSpace(*query))
+	}
+	if strings.TrimSpace(*para) != "" {
+		q.Set("para", strings.TrimSpace(*para))
+	}
+	if *docxComments {
+		q.Set("docx_comments", "1")
+	}
+	if *comments {
+		q.Set("comments", "1")
+	}
+	u := fmt.Sprintf("%s/api/office/files/%s/inspect?%s", strings.TrimRight(*server, "/"), id, q.Encode())
+	res := getJSON(u)
+	b, _ := json.MarshalIndent(res, "", "  ")
 	fmt.Println(string(b))
 }
 

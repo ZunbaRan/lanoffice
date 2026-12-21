@@ -1,6 +1,17 @@
-// Polyfills required when serving modern SPAs (GenOffice) over plain HTTP LAN IPs (non-secure context)
+// Polyfills & boot defaults required when serving GenOffice SPAs inside LanOffice
+// (including plain HTTP LAN IPs where window.crypto.randomUUID is unavailable).
 (function () {
   'use strict';
+  try {
+    // 1. Pre-configure GenOffice Docs defaults BEFORE React mounts:
+    //    - Native Genspark AI panel closed
+    //    - Word native comments locked to contextual paper-margin balloons ("上下文")
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('aidocs.showAi', '0');
+      localStorage.setItem('aidocs.balloonMode', 'comments');
+    }
+  } catch (_) {}
+
   try {
     if (typeof window.crypto === 'undefined') {
       window.crypto = {};

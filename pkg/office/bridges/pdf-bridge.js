@@ -9,6 +9,7 @@
   let pendingConsumed = false;
   let cachedBytes = null;
   let cachedMtime = Date.now();
+  let lastSavedVersion = 0;
   const noopUnsub = () => () => {};
 
   function getAuthor() {
@@ -20,10 +21,43 @@
     if (!fileId) return new Uint8Array(0);
     const res = await fetch(`/api/office/files/${encodeURIComponent(fileId)}/raw?t=${Date.now()}`);
     if (!res.ok) throw new Error('HTTP ' + res.status);
+    const verHdr = Number(res.headers.get('X-LanOffice-Version') || '0');
+    if (verHdr > lastSavedVersion) lastSavedVersion = verHdr;
     cachedBytes = new Uint8Array(await res.arrayBuffer());
     cachedMtime = Date.now();
     return cachedBytes;
   }
+
+  window.__LANOFFICE_LAST_SAVED_VER__ = () => lastSavedVersion;
+  window.__LANOFFICE_IS_DIRTY__ = () => false;
+  window.__LANOFFICE_FLUSH_SAVE__ = async () => false;
+  window.__LANOFFICE_RELOAD_INPLACE__ = async () => {
+    const scroller = document.querySelector('.pdf-scroll, .pdf-viewport, main');
+    const prevTop = scroller ? scroller.scrollTop : 0;
+    try {
+      sessionStorage.setItem('lanoffice_pdf_scroll', JSON.stringify({ fileId, scrollTop: prevTop, ts: Date.now() }));
+    } catch (_) {}
+    location.reload();
+    return true;
+  };
+
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('lanoffice_pdf_scroll') || 'null');
+    if (saved && saved.fileId === fileId && Date.now() - saved.ts < 15000 && saved.scrollTop > 0) {
+      sessionStorage.removeItem('lanoffice_pdf_scroll');
+      let tries = 0;
+      const restore = () => {
+        tries++;
+        const scroller = document.querySelector('.pdf-scroll, .pdf-viewport, main');
+        if (scroller && scroller.scrollHeight >= saved.scrollTop + 200) {
+          scroller.scrollTop = saved.scrollTop;
+          return;
+        }
+        if (tries < 30) setTimeout(restore, 150);
+      };
+      window.addEventListener('DOMContentLoaded', () => setTimeout(restore, 200));
+    }
+  } catch (_) {}
 
   const base = {
     getLanguage: async () => 'zh',
@@ -46,6 +80,7 @@
       if (pendingConsumed || !fileId) return null;
       pendingConsumed = true;
       const meta = await fetch(`/api/office/files/${encodeURIComponent(fileId)}`).then(r => r.ok ? r.json() : null).catch(() => null);
+      if (meta && meta.version > lastSavedVersion) lastSavedVersion = meta.version;
       return meta ? meta.name : `${fileId}.pdf`;
     },
     readFile: async () => {
@@ -82,6 +117,8 @@
           body: req.bytes,
         });
         if (res.ok) {
+          const updated = await res.json().catch(() => null);
+          if (updated && updated.version) lastSavedVersion = updated.version;
           cachedBytes = new Uint8Array(req.bytes);
           window.__LANOFFICE_TOAST__ && window.__LANOFFICE_TOAST__('PDF 已保存到局域网工作区', false);
           return { ok: true };
