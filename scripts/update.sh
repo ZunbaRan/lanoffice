@@ -4,11 +4,11 @@ set -euo pipefail
 # LanOffice & Personal App Skills — Deterministic Self-Update Script
 # Safe for Lawrence and other AI Agents to run autonomously:
 #   1. Pulls latest commits (or downloads latest release if Go is unavailable)
-#   2. Rebuilds `lanoffice` and `artifacts-app` binaries (and `office-dist` if missing or requested)
+#   2. Rebuilds `lanoffice`, `artifacts-app`, and `remote-desktop` binaries
 #   3. Refreshes binary links in ~/.local/bin and ~/.lawrence/bin (when present)
-#   4. Syncs ONLY the skills currently installed in ~/.lawrence/user-skills and ~/.agents/skills
+#   4. Syncs ONLY the skills currently installed in ~/.lawrence/user-skills, ~/.agents/skills, and ~/.lanoffice/apps
 #   5. Preserves all user data under ~/.lanoffice/owners and ~/.lanoffice/hub
-#   6. Gracefully hot-restarts the :7890 singleton daemon if it was already running
+#   6. Gracefully hot-restarts the :7890 singleton daemon (and :7892 remote-desktop PID) if running
 
 REPO="${LANOFFICE_REPO:-ZunbaRan/lanoffice}"
 SRC_DIR=""
@@ -107,7 +107,7 @@ elif command -v lanoffice >/dev/null 2>&1 && lanoffice status >/dev/null 2>&1; t
   WAS_RUNNING=1
 fi
 
-# 2. Fetch / fast-forward latest git commits
+# 2. Fetch / fast-forward latest git commits (refusing to delete any non-empty non-git directory!)
 if [[ -d "${SRC_DIR}/.git" ]]; then
   if [[ "${NO_PULL}" -eq 0 ]]; then
     if git -C "${SRC_DIR}" diff --quiet && git -C "${SRC_DIR}" diff --cached --quiet; then
@@ -118,13 +118,20 @@ if [[ -d "${SRC_DIR}/.git" ]]; then
     fi
   fi
 else
+  if [[ -e "${SRC_DIR}" ]]; then
+    if [[ ! -d "${SRC_DIR}" ]] || [[ -n "$(ls -A "${SRC_DIR}" 2>/dev/null)" ]]; then
+      echo "[lanoffice-update] ERROR: ${SRC_DIR} exists and is not an empty directory or git checkout. Refusing destructive clone." >&2
+      exit 1
+    fi
+    rmdir "${SRC_DIR}"
+  fi
   echo "[lanoffice-update] Cloning https://github.com/${REPO}.git into ${SRC_DIR}..."
-  rm -rf "${SRC_DIR}"
   git clone "https://github.com/${REPO}.git" "${SRC_DIR}"
 fi
 
-# 3. Build binaries (or fall back to prebuilt release assets if Go is unavailable or older than go.mod)
-if command -v go >/dev/null 2>&1 && (cd "${SRC_DIR}" && GOTOOLCHAIN=auto ./scripts/build.sh); then
+# 3. Build binaries from local git source when Go is installed; fall back to prebuilt release ONLY if Go is absent
+if command -v go >/dev/null 2>&1; then
+  (cd "${SRC_DIR}" && GOTOOLCHAIN=auto ./scripts/build.sh)
   if [[ "${REBUILD_OFFICE}" -eq 1 || ! -f "${SRC_DIR}/web/office-dist/docs/index.html" ]]; then
     if command -v node >/dev/null 2>&1 && [[ -x "${SRC_DIR}/scripts/build-office.sh" ]]; then
       echo "[lanoffice-update] Building GenOffice web renderers..."
@@ -149,11 +156,11 @@ if command -v go >/dev/null 2>&1 && (cd "${SRC_DIR}" && GOTOOLCHAIN=auto ./scrip
     ln -sf "${SRC_DIR}/web/office-dist" "${STATE_DIR}/office-dist"
   fi
 else
-  echo "[lanoffice-update] Local Go build unavailable or failed; running prebuilt release installer..."
+  echo "[lanoffice-update] Go toolchain not installed; running prebuilt release installer..."
   LANOFFICE_REPO="${REPO}" bash "${SRC_DIR}/scripts/install.sh"
 fi
 
-# 4. Refresh ONLY currently installed skills (preserving independent skill choices)
+# 4. Refresh ONLY currently installed skills (including registered runtime copies under ~/.lanoffice/apps)
 ALL_SKILLS=("lanoffice" "app-calendar" "app-subscriptions" "app-form" "app-desk" "app-remote-desktop")
 SYNCED_SKILLS=()
 
@@ -161,7 +168,9 @@ sync_skill_dir() {
   local src_skill="$1"
   local dst_skill="$2"
   mkdir -p "${dst_skill}"
-  cp -f "${src_skill}/SKILL.md" "${dst_skill}/SKILL.md"
+  if [[ -f "${src_skill}/SKILL.md" ]]; then
+    cp -f "${src_skill}/SKILL.md" "${dst_skill}/SKILL.md"
+  fi
   if [[ -f "${src_skill}/app.json" ]]; then
     cp -f "${src_skill}/app.json" "${dst_skill}/app.json"
   fi
@@ -183,6 +192,11 @@ for sk in "${ALL_SKILLS[@]}"; do
     sync_skill_dir "${SRC_SK}" "${HOME}/.agents/skills/${sk}"
     SYNCED_SKILLS+=("agents:${sk}")
   fi
+  APP_SLUG="${sk#app-}"
+  if [[ -d "${STATE_DIR}/apps/${APP_SLUG}" ]]; then
+    sync_skill_dir "${SRC_SK}" "${STATE_DIR}/apps/${APP_SLUG}"
+    SYNCED_SKILLS+=("runtime:${APP_SLUG}")
+  fi
 done
 
 if [[ "${#SYNCED_SKILLS[@]}" -gt 0 ]]; then
@@ -191,10 +205,17 @@ else
   echo "[lanoffice-update] No pre-installed skill directories detected under ~/.lawrence/user-skills or ~/.agents/skills."
 fi
 
-# 5. Hot-restart running singleton daemon so embedded UI & runtime changes take effect immediately
+# 5. Stop any running remote-desktop companion daemon via PID file, and hot-restart singleton daemon if active
+if [[ -f "${STATE_DIR}/remote-desktop.pid" ]]; then
+  RDP_PID="$(tr -d '[:space:]' < "${STATE_DIR}/remote-desktop.pid" || true)"
+  if [[ "${RDP_PID}" =~ ^[0-9]+$ ]] && kill -0 "${RDP_PID}" >/dev/null 2>&1; then
+    kill -TERM "${RDP_PID}" >/dev/null 2>&1 || true
+  fi
+  rm -f "${STATE_DIR}/remote-desktop.pid"
+fi
+
 if [[ "${WAS_RUNNING}" -eq 1 && "${NO_RESTART}" -eq 0 ]]; then
   echo "[lanoffice-update] Restarting active LanOffice singleton daemon (preserving all Vaults & workspaces)..."
-  pkill -f "remote-desktop serve" >/dev/null 2>&1 || true
   "${BIN_DIR}/lanoffice" stop >/dev/null 2>&1 || true
   "${BIN_DIR}/lanoffice" ensure
 else

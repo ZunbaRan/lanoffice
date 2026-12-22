@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -29,7 +30,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.6.0"
+const Version = "0.6.1"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -228,6 +229,14 @@ func runEnsure(args []string) {
 }
 
 func runStop(args []string) {
+	if b, err := os.ReadFile(filepath.Join(daemon.HomeDir(), "remote-desktop.pid")); err == nil {
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pid > 1 {
+			if proc, err := os.FindProcess(pid); err == nil {
+				_ = proc.Signal(syscall.SIGTERM)
+			}
+		}
+		_ = os.Remove(filepath.Join(daemon.HomeDir(), "remote-desktop.pid"))
+	}
 	info, err := daemon.StopRunning()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
@@ -425,7 +434,7 @@ func runServe(args []string) {
 	}
 	lanIP := detectLANIP()
 	localBase := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
-	lanBase := fmt.Sprintf("http://%s:%d", lanIP, actualPort)
+	lanBase := apps.ResolvePublicBaseURL(fmt.Sprintf("http://%s:%d", lanIP, actualPort))
 
 	_ = daemon.WriteInfo(daemon.Info{
 		PID:          os.Getpid(),
@@ -476,6 +485,7 @@ func runServe(args []string) {
 	}
 	appsResolver := apps.NewOwnerResolver("", "", *opencodeURL)
 	appsSvc := apps.NewService(appsStore, appsRegistry, appsResolver, localBase, lanBase)
+	defer appsSvc.Close()
 	appsSvc.WorkspaceDocsFunc = func(workspaceDir string) []apps.DeskDocSummary {
 		cleanDir := strings.TrimSpace(workspaceDir)
 		if cleanDir == "" {
@@ -884,7 +894,7 @@ func runServe(args []string) {
 	fmt.Printf("  Agent Bridge    : %s (%s -> %s, allow-lan=%v)\n", *agentName, *agentAdapter, *opencodeURL, *agentAllowLAN)
 	fmt.Printf("  ───────────────────────────────────────────────\n\n")
 
-	srv := &http.Server{Handler: mux}
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {

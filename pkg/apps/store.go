@@ -50,9 +50,10 @@ func NewStore(ownersRoot string) (*Store, error) {
 	if strings.TrimSpace(ownersRoot) == "" {
 		return nil, errors.New("owners root directory is required")
 	}
-	if err := os.MkdirAll(ownersRoot, 0o755); err != nil {
+	if err := os.MkdirAll(ownersRoot, 0o700); err != nil {
 		return nil, err
 	}
+	_ = os.Chmod(ownersRoot, 0o700)
 	s := &Store{
 		root:    ownersRoot,
 		vaults:  map[string]*vaultState{},
@@ -77,12 +78,15 @@ func (s *Store) loadExisting() {
 			continue
 		}
 		dir := filepath.Join(s.root, e.Name())
-		metaBytes, err := os.ReadFile(filepath.Join(dir, "vault.json"))
+		_ = os.Chmod(dir, 0o700)
+		vaultPath := filepath.Join(dir, "vault.json")
+		metaBytes, err := os.ReadFile(vaultPath)
 		if err != nil {
 			continue
 		}
+		_ = os.Chmod(vaultPath, 0o600)
 		var meta VaultMeta
-		if err := json.Unmarshal(metaBytes, &meta); err != nil || meta.VaultKey == "" {
+		if err := json.Unmarshal(metaBytes, &meta); err != nil || meta.VaultKey == "" || ValidateVaultKey(meta.VaultKey) != nil {
 			continue
 		}
 		if meta.AccessToken == "" {
@@ -149,6 +153,12 @@ func (s *Store) migrateLegacyRootFiles(vaultDir string) {
 // EnsureVault loads or initializes the Owner Vault for an identity, updates its latest
 // Lawrence session binding, and merges any pre-owner legacy contact-<id> app data automatically.
 func (s *Store) EnsureVault(id ResolvedIdentity) VaultMeta {
+	if ValidateVaultKey(id.VaultKey) != nil {
+		id.VaultKey = "host-default"
+		if id.Kind == "" {
+			id.Kind = "host"
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -810,10 +820,14 @@ func (s *Store) Subscribe(vaultKey, appID string) (<-chan map[string]any, func()
 		arr := s.subs[vaultKey]
 		for i, it := range arr {
 			if it == c {
-				s.subs[vaultKey] = append(arr[:i], arr[i+1:]...)
-				close(c.ch)
+				// Do NOT close(c.ch): HTTP SSE handlers exit via r.Context().Done(), and leaving c.ch open
+				// guarantees concurrent Broadcast() sends never panic on a closed channel.
+				s.subs[vaultKey] = append(arr[:i:i], arr[i+1:]...)
 				break
 			}
+		}
+		if len(s.subs[vaultKey]) == 0 {
+			delete(s.subs, vaultKey)
 		}
 	}
 	return c.ch, unsub
@@ -859,20 +873,24 @@ func writeAtomicJSON(path string, v any) error {
 
 func writeRawAtomic(path string, b []byte) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	tmp := fmt.Sprintf("%s.%s.tmp", path, randomTokenHex(6))
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 func randomTokenHex(nBytes int) string {
 	b := make([]byte, nBytes)
 	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%x", time.Now().UnixNano())
+		panic("crypto/rand unavailable: " + err.Error())
 	}
 	return hex.EncodeToString(b)
 }

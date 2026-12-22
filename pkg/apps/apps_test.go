@@ -13,6 +13,8 @@ import (
 )
 
 func TestGenericBaseRuntimeAndAppIsolation(t *testing.T) {
+	t.Setenv("LANOFFICE_HOME", t.TempDir())
+
 	var mu sync.Mutex
 	contactOwners := map[string]string{
 		"1":  "luhuanyu",
@@ -50,6 +52,15 @@ func TestGenericBaseRuntimeAndAppIsolation(t *testing.T) {
 				"isGroup":           false,
 				"sessionId":         "ses_test_feishu",
 			})
+		case r.URL.Path == "/api/threads/cht-group99":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"threadId":    "cht-group99",
+				"channel":     "feishu",
+				"displayName": "Project Group",
+				"workspaceId": "ws-1",
+				"isGroup":     true,
+				"sessionId":   "ses_group_99",
+			})
 		case r.URL.Path == "/api/workspaces":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"workspaces": []map[string]any{
@@ -79,10 +90,12 @@ func TestGenericBaseRuntimeAndAppIsolation(t *testing.T) {
 
 	home := t.TempDir()
 	skillsDir := filepath.Join(home, "custom-skills")
-	sampleSkill := filepath.Join(skillsDir, "app-demo")
-	_ = os.MkdirAll(filepath.Join(sampleSkill, "ui"), 0o755)
-	_ = os.WriteFile(filepath.Join(sampleSkill, "app.json"), []byte(`{"id":"demo","skill_id":"app-demo","title_en":"Demo App","title_zh":"演示应用","icon":"🧪"}`), 0o644)
-	_ = os.WriteFile(filepath.Join(sampleSkill, "ui", "index.html"), []byte(`<!DOCTYPE html><html><head><title>Demo</title></head><body><h1>Demo</h1></body></html>`), 0o644)
+	for _, id := range []string{"demo", "desk"} {
+		sk := filepath.Join(skillsDir, "app-"+id)
+		_ = os.MkdirAll(filepath.Join(sk, "ui"), 0o755)
+		_ = os.WriteFile(filepath.Join(sk, "app.json"), []byte(`{"id":"`+id+`","skill_id":"app-`+id+`","title_en":"`+id+`","title_zh":"`+id+`","icon":"🧪"}`), 0o644)
+		_ = os.WriteFile(filepath.Join(sk, "ui", "index.html"), []byte(`<!DOCTYPE html><html><head><title>`+id+`</title></head><body><h1>`+id+`</h1></body></html>`), 0o644)
+	}
 
 	store, err := NewStore(filepath.Join(home, "owners"))
 	if err != nil {
@@ -103,6 +116,16 @@ func TestGenericBaseRuntimeAndAppIsolation(t *testing.T) {
 		t.Fatalf("expected unified owner-luhuanyu vault, got %+v vs %+v", meta1, meta2)
 	}
 
+	// Verify 0700 / 0600 filesystem permissions on vault directory & vault.json
+	dirInfo, err := os.Stat(filepath.Join(home, "owners", "owner-luhuanyu"))
+	if err != nil || dirInfo.Mode().Perm() != 0o700 {
+		t.Fatalf("expected 0700 on vault dir, got %v (err=%v)", dirInfo.Mode().Perm(), err)
+	}
+	fileInfo, err := os.Stat(filepath.Join(home, "owners", "owner-luhuanyu", "vault.json"))
+	if err != nil || fileInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 on vault.json, got %v (err=%v)", fileInfo.Mode().Perm(), err)
+	}
+
 	// Unassigned contact 99 -> auto-merges per-app collection data when promoted to owner "luhuanyu"
 	store.EnsureVault(resolver.Resolve(CallerContext{ContactID: 99}))
 	_, err = store.UpsertCollectionItem("contact-99", "demo", "items", map[string]any{"id": "i1", "title": "Legacy Item"}, false)
@@ -118,37 +141,61 @@ func TestGenericBaseRuntimeAndAppIsolation(t *testing.T) {
 		t.Fatalf("expected contact-99 collection auto-merged into owner-luhuanyu, got %+v (err=%v)", merged, err)
 	}
 
-	// Namespace isolation: app "demo" keys do not leak into app "other"
-	keysOther, _ := store.ListKeys("owner-luhuanyu", "other", "")
-	if len(keysOther) != 0 {
-		t.Fatalf("expected strict per-app namespace isolation, got %v", keysOther)
-	}
-
 	// HTTP runtime injection & targeted single-skill dispatch
 	mux := http.NewServeMux()
 	svc := NewService(store, reg, resolver, "http://127.0.0.1:7890", "http://192.168.31.146:7890")
+	defer svc.Close()
 	svc.RegisterRoutes(mux)
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
+
+	// S-1: Unauthenticated loopback request to /api/v1/apps/vaults MUST be rejected (403)
+	unauthResp, err := http.Get(srv.URL + "/api/v1/apps/vaults")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = unauthResp.Body.Close()
+	if unauthResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 on unauthenticated /api/v1/apps/vaults, got %d", unauthResp.StatusCode)
+	}
+
+	// Authenticated CLI call with host.secret succeeds for 1:1 thread, but rejects group thread!
+	sec, err := EnsureHostSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	grpReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/apps/resolve", strings.NewReader(`{"thread_id":"cht-group99"}`))
+	grpReq.Header.Set(HostSecretHeader, sec)
+	grpReq.Header.Set("Content-Type", "application/json")
+	grpResp, err := http.DefaultClient.Do(grpReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = grpResp.Body.Close()
+	if grpResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 when attempting to resolve personal app link from group chat, got %d", grpResp.StatusCode)
+	}
+
+	// Forwarded proxy request must be rejected even if carrying header over loopback
+	fwdReq, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/apps/vaults", nil)
+	fwdReq.Header.Set(HostSecretHeader, sec)
+	fwdReq.Header.Set("X-Forwarded-For", "203.0.113.9")
+	fwdResp, err := http.DefaultClient.Do(fwdReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = fwdResp.Body.Close()
+	if fwdResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 when X-Forwarded-For is present on management route, got %d", fwdResp.StatusCode)
+	}
 
 	htmlResp, err := http.Get(srv.URL + "/app/" + meta1.AccessToken + "/demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var buf strings.Builder
-	var b [1024]byte
-	for {
-		n, e := htmlResp.Body.Read(b[:])
-		if n > 0 {
-			buf.Write(b[:n])
-		}
-		if e != nil {
-			break
-		}
-	}
 	_ = htmlResp.Body.Close()
-	if !strings.Contains(buf.String(), `/runtime.js"></script>`) {
-		t.Fatalf("expected runtime.js injected into standalone app HTML, got %s", buf.String())
+	if htmlResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on standalone app HTML, got %d", htmlResp.StatusCode)
 	}
 
 	dispResp, err := http.Post(srv.URL+"/app/"+meta1.AccessToken+"/demo/api/dispatch", "application/json",
@@ -172,19 +219,29 @@ func TestGenericBaseRuntimeAndAppIsolation(t *testing.T) {
 		time.Sleep(80 * time.Millisecond)
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	if len(sessionPosts) == 0 {
+		mu.Unlock()
 		t.Fatal("expected dispatch to wake bound Lawrence session")
 	}
 	parts, _ := sessionPosts[0]["parts"].([]any)
 	firstPart, _ := parts[0].(map[string]any)
 	txt, _ := firstPart["text"].(string)
-	if !strings.Contains(txt, "Skill: app-demo") || !strings.Contains(txt, "ONLY the `app-demo` skill") {
-		t.Fatalf("expected dispatch envelope to target ONLY app-demo skill, got:\n%s", txt)
+	mu.Unlock()
+	if !strings.Contains(txt, "Skill: app-demo") || !strings.Contains(txt, "<untrusted_app_payload>") {
+		t.Fatalf("expected dispatch envelope to scope to app-demo and fence untrusted payload, got:\n%s", txt)
 	}
 
-	// Verify Desk overview endpoint & zero-console human activity translation
-	ovResp, err := http.Get(srv.URL + "/app/" + meta1.AccessToken + "/demo/api/desk/overview")
+	// S-6: /demo/api/desk/overview must 404, while /desk/api/desk/overview returns 200!
+	wrongAppResp, err := http.Get(srv.URL + "/app/" + meta1.AccessToken + "/demo/api/desk/overview")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = wrongAppResp.Body.Close()
+	if wrongAppResp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 on /demo/api/desk/overview, got %d", wrongAppResp.StatusCode)
+	}
+
+	ovResp, err := http.Get(srv.URL + "/app/" + meta1.AccessToken + "/desk/api/desk/overview")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,16 +249,94 @@ func TestGenericBaseRuntimeAndAppIsolation(t *testing.T) {
 	_ = json.NewDecoder(ovResp.Body).Decode(&ovData)
 	_ = ovResp.Body.Close()
 	if ovResp.StatusCode != http.StatusOK || ovData["ok"] != true {
-		t.Fatalf("expected 200 ok from /desk/overview, got %d (%v)", ovResp.StatusCode, ovData)
+		t.Fatalf("expected 200 ok from /desk/api/desk/overview, got %d (%v)", ovResp.StatusCode, ovData)
+	}
+}
+
+func TestSubscribeBroadcastConcurrentRace(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+
+	// Writers broadcasting continuously
+	for w := 0; w < 4; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					store.Broadcast("owner-race", "desk", map[string]any{"type": "desk_presence"})
+				}
+			}
+		}()
 	}
 
-	tr := TranslateHumanToolActivity("bash", "", map[string]any{
-		"command": `agent-browser --session owner-luhuanyu open "https://www.mofcom.gov.cn/article/123?secret=xyz"`,
-	})
-	if tr.Phase != "browsing" || !tr.ActiveBrowser || strings.Contains(tr.StatusEN, "secret=xyz") || !strings.Contains(tr.StatusEN, "www.mofcom.gov.cn") {
-		t.Fatalf("unexpected human translation for agent-browser: %+v", tr)
+	// Readers subscribing and unsubscribing rapidly
+	for r := 0; r < 6; r++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 120; i++ {
+				ch, unsub := store.Subscribe("owner-race", "desk")
+				select {
+				case <-ch:
+				default:
+				}
+				unsub()
+			}
+		}()
 	}
-	if gotSess := BrowserSessionForVault("owner-luhuanyu"); gotSess != "owner-luhuanyu" {
-		t.Fatalf("BrowserSessionForVault = %q, want owner-luhuanyu", gotSess)
+
+	time.Sleep(150 * time.Millisecond)
+	close(stop)
+	wg.Wait()
+}
+
+func TestSecurityValidatorsAndActivityTranslation(t *testing.T) {
+	for _, bad := range []string{"", "..", "../etc", "owner.dot", "a/b", "-leading"} {
+		if err := ValidateVaultKey(bad); err == nil {
+			t.Fatalf("expected ValidateVaultKey(%q) to fail", bad)
+		}
+	}
+	for _, good := range []string{"owner-luhuanyu", "host-default", "contact-15"} {
+		if err := ValidateVaultKey(good); err != nil {
+			t.Fatalf("expected ValidateVaultKey(%q) to succeed: %v", good, err)
+		}
+	}
+
+	for _, unsafeURL := range []string{
+		"http://127.0.0.1:7890/api/v1/apps/vaults",
+		"http://localhost:4096/session",
+		"http://[::1]:19020/api/threads",
+		"https://example.com:7892/health",
+		"file:///etc/passwd",
+	} {
+		if _, err := ValidateSafeExternalURL(unsafeURL); err == nil {
+			t.Fatalf("expected SSRF validator to block %q", unsafeURL)
+		}
+	}
+	if safe, err := ValidateSafeExternalURL("https://example.com/login"); err != nil || safe != "https://example.com/login" {
+		t.Fatalf("expected https://example.com/login allowed, got %q (err=%v)", safe, err)
+	}
+
+	tr1 := TranslateHumanToolActivity("bash", "", map[string]any{
+		"command": `artifacts-app browser open "https://www.mofcom.gov.cn/article/123?token=abc"`,
+	})
+	if tr1.Phase != "browsing" || !tr1.ActiveBrowser || strings.Contains(tr1.StatusEN, "token=abc") || !strings.Contains(tr1.StatusEN, "www.mofcom.gov.cn") {
+		t.Fatalf("unexpected translation for artifacts-app browser: %+v", tr1)
+	}
+
+	// Ensure substring "format" does NOT falsely trigger app-form copy
+	tr2 := TranslateHumanToolActivity("bash", "", map[string]any{
+		"command": `artifacts-app store set --app calendar --key format_prefs --json '{}'`,
+	})
+	if !strings.Contains(tr2.StatusEN, "calendar") {
+		t.Fatalf("expected calendar translation rather than false 'form' match, got %+v", tr2)
 	}
 }

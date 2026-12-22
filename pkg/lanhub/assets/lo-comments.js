@@ -1371,7 +1371,68 @@
   //     reload:  async () => {},                  // re-fetch comments, then call rail.setStudioThreads(list)
   //     jump:    (rawThread) => {},
   //   })
+  function attachStudioRailResizer(host) {
+    var railEl = host && host.closest ? host.closest('aside.right-rail.lo-rail') : null;
+    if (!railEl || railEl.dataset.loResizerInit === '1') return;
+    railEl.dataset.loResizerInit = '1';
+    var KEY = 'lanoffice_comments_width';
+    var DEF = 320;
+    function maxW() { return Math.max(280, Math.min(680, Math.round(window.innerWidth * 0.45))); }
+    function clampW(w) { return Math.min(maxW(), Math.max(280, Math.round(w))); }
+    function applyW(w, save) {
+      var v = clampW(w);
+      document.documentElement.style.setProperty('--lo-rail-w', v + 'px');
+      if (save) { try { localStorage.setItem(KEY, String(v)); } catch (_) {} }
+      return v;
+    }
+    try {
+      var saved = parseInt(localStorage.getItem(KEY) || '', 10);
+      if (Number.isFinite(saved) && saved >= 280) applyW(saved, false);
+    } catch (_) {}
+    var handle = document.createElement('div');
+    handle.className = 'lo-rail-resizer';
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-orientation', 'vertical');
+    handle.setAttribute('tabindex', '0');
+    handle.setAttribute('aria-label', '拖拽调整评论栏宽度（双击恢复默认）');
+    handle.title = '拖拽调整宽度（双击恢复默认）';
+    railEl.insertBefore(handle, railEl.firstChild);
+    var startX = 0, startW = DEF, active = false;
+    handle.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      active = true;
+      startX = e.clientX;
+      startW = railEl.getBoundingClientRect().width || DEF;
+      handle.classList.add('dragging');
+      document.body.classList.add('lo-rail-resizing');
+      try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+      e.preventDefault();
+    });
+    handle.addEventListener('pointermove', function (e) {
+      if (!active) return;
+      applyW(startW + (startX - e.clientX), false);
+    });
+    function finish(e) {
+      if (!active) return;
+      active = false;
+      handle.classList.remove('dragging');
+      document.body.classList.remove('lo-rail-resizing');
+      applyW(railEl.getBoundingClientRect().width || DEF, true);
+      if (e && e.pointerId != null) { try { handle.releasePointerCapture(e.pointerId); } catch (_) {} }
+    }
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
+    handle.addEventListener('dblclick', function () { applyW(DEF, true); });
+    handle.addEventListener('keydown', function (e) {
+      var cur = railEl.getBoundingClientRect().width || DEF;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); applyW(cur + 24, true); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); applyW(cur - 24, true); }
+      else if (e.key === 'Home') { e.preventDefault(); applyW(DEF, true); }
+    });
+  }
+
   function mountStudio(host, cfg) {
+    attachStudioRailResizer(host);
     function post(path, body, keepalive) {
       return fetch(path, {
         method: 'POST',

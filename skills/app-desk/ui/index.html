@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Lawrence's Desk</title>
 <style>
 :root {
@@ -248,7 +248,7 @@ button, input, textarea { font-family: inherit; }
   display: flex; align-items: center; justify-content: center;
   overflow: hidden; user-select: none;
 }
-.viewport-wrap.takeover-active { cursor: pointer; outline: 2px solid var(--amber); outline-offset: -2px; }
+.viewport-wrap.takeover-active { cursor: pointer; outline: 2px solid var(--amber); outline-offset: -2px; touch-action: none; }
 #browserCanvas {
   width: 100%; height: 100%; object-fit: contain; display: block; outline: none;
 }
@@ -258,22 +258,15 @@ button, input, textarea { font-family: inherit; }
   color: #94A3B8; font-size: 13px; pointer-events: none;
 }
 
-/* Virtual Lawrence Cursor inside Live Browser Stage */
-.lawrence-cursor {
-  position: absolute; left: 52%; top: 44%; pointer-events: none;
-  display: none; align-items: flex-start; gap: 4px; z-index: 10;
-  transition: left 0.55s cubic-bezier(0.22, 1, 0.36, 1), top 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+/* Honest Lawrence Live Stage Activity Pill */
+.lawrence-stage-badge {
+  position: absolute; left: 14px; bottom: 14px; pointer-events: none;
+  display: none; align-items: center; gap: 6px; z-index: 10;
+  background: rgba(37, 99, 235, 0.92); color: #FFFFFF; font-size: 11.5px; font-weight: 700;
+  padding: 5px 11px; border-radius: 999px; white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.35); backdrop-filter: blur(6px);
 }
-.lawrence-cursor.visible { display: flex; }
-.cursor-arrow {
-  width: 16px; height: 16px; color: #2563EB;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
-}
-.cursor-tag {
-  background: #2563EB; color: #FFFFFF; font-size: 11px; font-weight: 700;
-  padding: 2px 7px; border-radius: 999px; white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4); margin-top: 10px;
-}
+.lawrence-stage-badge.visible { display: inline-flex; }
 
 /* Quick URL Modal */
 .modal-backdrop {
@@ -382,6 +375,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     <span class="owner-pill" id="ownerPill"><span class="owner-dot"></span><span id="ownerName">Owner</span></span>
   </div>
   <div class="top-actions">
+    <button type="button" class="pill-btn accent" id="restoreStageBtn" style="display:none"></button>
     <a class="pill-btn accent" id="rdpLinkBtn" href="#" style="display:none"></a>
     <button type="button" class="pill-btn" id="openBrowserBtn"></button>
     <div class="lang-toggle">
@@ -426,10 +420,12 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
         </div>
       </div>
       <div class="chrome-actions">
+        <button type="button" class="pill-btn" id="qrExportBtn"></button>
         <button type="button" class="pill-btn" id="takeoverBtn"></button>
         <button type="button" class="pill-btn" id="kbdToggleBtn" style="display:none"></button>
         <button type="button" class="pill-btn primary" id="handbackBtn" style="display:none"></button>
-        <button type="button" class="pill-btn" id="closeBrowserBtn" title="Close"></button>
+        <button type="button" class="pill-btn" id="hideStageBtn"></button>
+        <button type="button" class="pill-btn" id="closeBrowserBtn" title="Close Browser"></button>
       </div>
     </div>
 
@@ -447,10 +443,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     <div class="viewport-wrap" id="viewportWrap">
       <canvas id="browserCanvas" width="1280" height="800" tabindex="0"></canvas>
       <div class="viewport-placeholder" id="viewportPlaceholder">Connecting to Lawrence's live browser view…</div>
-      <div class="lawrence-cursor" id="lawrenceCursor">
-        <svg class="cursor-arrow" viewBox="0 0 24 24" fill="currentColor"><path d="M4 3l16 7.5-7.2 2.1L10.5 20 4 3z"/></svg>
-        <span class="cursor-tag">✦ Lawrence</span>
-      </div>
+      <div class="lawrence-stage-badge" id="lawrenceStageBadge">✦ <span id="lawrenceStageBadgeText">Lawrence is browsing</span></div>
     </div>
   </section>
 
@@ -500,6 +493,18 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   </form>
 </div>
 
+<!-- QR Snapshot Modal for Single-Phone Long-Press Recognition -->
+<div class="modal-backdrop" id="qrModal">
+  <div class="modal-card" style="max-width:520px;align-items:center;text-align:center;">
+    <h3 id="qrModalHeading">Long-Press or Save Image to Scan QR Code</h3>
+    <img id="qrModalImg" alt="Browser Snapshot" style="width:100%;border-radius:10px;border:1px solid var(--border);" />
+    <div style="display:flex;justify-content:flex-end;gap:8px;width:100%;">
+      <a class="pill-btn primary" id="qrDownloadLink" download="lawrence-desk-qr.png" href="#">Download PNG</a>
+      <button type="button" class="pill-btn" id="qrCloseBtn">Close</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -518,13 +523,22 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       nudgePlaceholder: "Leave a note or instruction for Lawrence…",
       nudgeBtn: "Send",
       liveBrowser: "Live Browser",
+      reconnecting: "Reconnecting…",
       inControl: "You're in Control",
+      lockedOther: "Controlled in another tab",
       takeOver: "✋ Take Over",
+      qrBtn: "📱 Save QR",
+      restoreStage: "📺 Show Live Browser",
       typeBtn: "⌨️ Type",
       handBack: "✦ Hand Back to Lawrence",
-      closeBrowser: "Hide",
-      takeoverHint: "Control active — sign in, scan QR, or verify on the page, then hand back to Lawrence.",
-      exitTakeover: "Watch Only",
+      hideStage: "Hide",
+      closeBrowser: "✕ Close",
+      closeConfirm: "Close Lawrence's active browser session? Any unsaved page state will close.",
+      stageActiveBadge: "Lawrence is working on this page",
+      qrHeading: "Long-press image on mobile to scan QR, or download PNG",
+      qrDownload: "Download PNG",
+      takeoverHint: "Control active — Lawrence is paused on this browser. Sign in or scan QR, then tap Hand Back.",
+      exitTakeover: "Watch Only (Don't Wake)",
       typePlaceholder: "Type or paste text into focused field…",
       sendText: "Insert",
       connectingView: "Connecting to Lawrence's live browser view…",
@@ -540,7 +554,8 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       cancel: "Cancel",
       open: "Open",
       sentToast: "Sent to Lawrence",
-      handedBackToast: "Handed back — Lawrence is continuing"
+      handedBackToast: "Handed back — Lawrence has been notified",
+      dispatchErrToast: "Could not reach Lawrence session — check daemon status"
     },
     zh: {
       brand: "Lawrence 的书桌",
@@ -553,13 +568,22 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       nudgePlaceholder: "给书桌前的 Lawrence 留句话…",
       nudgeBtn: "发送",
       liveBrowser: "浏览器实况",
+      reconnecting: "画面重连中…",
       inControl: "你正在接管操作",
+      lockedOther: "另一窗口正在接管",
       takeOver: "✋ 我来操作一下",
+      qrBtn: "📱 提取二维码",
+      restoreStage: "📺 展开浏览器实况",
       typeBtn: "⌨️ 输入文字",
       handBack: "✦ 交还给 Lawrence",
-      closeBrowser: "收起",
-      takeoverHint: "已开启临时接管 — 你可直接点击画面、扫码登录或完成验证，完成后点「交还给 Lawrence」。",
-      exitTakeover: "退回观看",
+      hideStage: "收起",
+      closeBrowser: "✕ 关闭",
+      closeConfirm: "确认关闭 Lawrence 当前的浏览器会话吗？（已打开页面与临时输入将被关闭）",
+      stageActiveBadge: "Lawrence 正在浏览此页面",
+      qrHeading: "手机端可直接长按下方图片识别二维码，或保存原图",
+      qrDownload: "保存图片",
+      takeoverHint: "已锁定接管（Lawrence 已暂停操作此页面）— 扫码登录或验证完成后，请点「交还给 Lawrence」。",
+      exitTakeover: "仅退回观看",
       typePlaceholder: "输入或粘贴文字到当前网页输入框…",
       sendText: "填入",
       connectingView: "正在连接 Lawrence 的实时浏览器画面…",
@@ -575,7 +599,8 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       cancel: "取消",
       open: "打开",
       sentToast: "已发给 Lawrence",
-      handedBackToast: "已交还给 Lawrence 继续处理"
+      handedBackToast: "已交还并通知 Lawrence 继续处理",
+      dispatchErrToast: "未能唤醒 Lawrence 会话，请稍后重试"
     }
   };
 
@@ -594,8 +619,10 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   const state = {
     overview: null,
     takeover: false,
+    lockedOther: false,
+    stageCollapsed: false,
     ws: null,
-    wsConnecting: false,
+    wsRetryTimer: null,
     deviceWidth: 1280,
     deviceHeight: 800,
     hasFrame: false,
@@ -626,14 +653,21 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     document.title = t("brand");
     $("brandTitle").textContent = t("brand");
     $("rdpLinkBtn").textContent = t("rdpBtn");
+    $("restoreStageBtn").textContent = t("restoreStage");
     $("openBrowserBtn").textContent = t("openBrowser");
     $("eyebrowLabel").textContent = t("eyebrow");
     $("nudgeInput").placeholder = t("nudgePlaceholder");
     $("nudgeBtn").textContent = t("nudgeBtn");
+    $("qrExportBtn").textContent = t("qrBtn");
     $("takeoverBtn").textContent = t("takeOver");
     $("kbdToggleBtn").textContent = t("typeBtn");
     $("handbackBtn").textContent = t("handBack");
+    $("hideStageBtn").textContent = t("hideStage");
     $("closeBrowserBtn").textContent = t("closeBrowser");
+    $("lawrenceStageBadgeText").textContent = t("stageActiveBadge");
+    $("qrModalHeading").textContent = t("qrHeading");
+    $("qrDownloadLink").textContent = t("qrDownload");
+    $("qrCloseBtn").textContent = t("cancel");
     $("takeoverHint").textContent = t("takeoverHint");
     $("exitTakeoverBtn").textContent = t("exitTakeover");
     $("mobileTypeInput").placeholder = t("typePlaceholder");
@@ -685,22 +719,10 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   }
 
   function updateVirtualCursor() {
-    const cur = $("lawrenceCursor");
+    const badge = $("lawrenceStageBadge");
     const p = state.overview?.presence || {};
-    const show = !state.takeover && state.hasFrame && (p.phase === "browsing" || p.active_browser);
-    cur.classList.toggle("visible", !!show);
-    if (show) {
-      const spots = {
-        open: [48, 28],
-        type: [44, 38],
-        click: [54, 52],
-        scroll: [62, 60],
-        read: [50, 45]
-      };
-      const [lx, ly] = spots[p.browser_action] || [52, 46];
-      cur.style.left = lx + "%";
-      cur.style.top = ly + "%";
-    }
+    const show = !state.takeover && !state.lockedOther && state.hasFrame && (p.phase === "browsing" || p.active_browser);
+    badge.classList.toggle("visible", !!show);
   }
 
   function renderDeskCards() {
@@ -776,8 +798,10 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   function syncStageVisibility() {
     const b = state.overview?.browser || {};
     const active = !!b.active;
-    $("stageCard").classList.toggle("open", active);
-    if (active) {
+    if (!active) state.stageCollapsed = false;
+    $("restoreStageBtn").style.display = (active && state.stageCollapsed) ? "inline-flex" : "none";
+    $("stageCard").classList.toggle("open", active && !state.stageCollapsed);
+    if (active && !state.stageCollapsed) {
       state.currentUrl = b.url || state.currentUrl;
       state.currentTitle = b.title || state.currentTitle || "Browser";
       $("stagePageTitle").textContent = state.currentTitle;
@@ -785,15 +809,18 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       ensureStreamWS();
     } else {
       closeStreamWS();
-      setTakeoverUI(false);
+      if (state.takeover) setTakeoverUI(false);
     }
   }
 
   function setTakeoverUI(on) {
     state.takeover = !!on;
-    $("livePill").classList.toggle("takeover", state.takeover);
-    $("liveLabel").textContent = state.takeover ? t("inControl") : t("liveBrowser");
+    $("livePill").classList.toggle("takeover", state.takeover || state.lockedOther);
+    $("liveLabel").textContent = state.takeover
+      ? t("inControl")
+      : (state.lockedOther ? t("lockedOther") : t("liveBrowser"));
     $("takeoverBtn").style.display = state.takeover ? "none" : "inline-flex";
+    $("takeoverBtn").disabled = !!state.lockedOther;
     $("kbdToggleBtn").style.display = state.takeover ? "inline-flex" : "none";
     $("handbackBtn").style.display = state.takeover ? "inline-flex" : "none";
     $("takeoverBanner").classList.toggle("show", state.takeover);
@@ -886,6 +913,24 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
         return;
       }
 
+      if (msg.type === "ping") {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "pong" }));
+        return;
+      }
+      if (msg.type === "takeover_state") {
+        state.lockedOther = !!msg.locked_other;
+        if (state.takeover && !msg.enabled) {
+          state.takeover = false;
+        }
+        $("livePill").classList.toggle("takeover", state.takeover || state.lockedOther);
+        $("liveLabel").textContent = state.takeover
+          ? t("inControl")
+          : (state.lockedOther ? t("lockedOther") : t("liveBrowser"));
+        $("takeoverBtn").disabled = !!state.lockedOther;
+        updateVirtualCursor();
+        return;
+      }
+
       if (msg.type === "url" && msg.url) {
         state.currentUrl = msg.url;
         $("stagePageUrl").textContent = msg.url;
@@ -905,14 +950,25 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     };
 
     ws.onclose = () => {
-      if (state.ws === ws) state.ws = null;
+      if (state.ws === ws) {
+        state.ws = null;
+        if (state.overview?.browser?.active && !state.stageCollapsed) {
+          $("liveLabel").textContent = t("reconnecting");
+          clearTimeout(state.wsRetryTimer);
+          state.wsRetryTimer = setTimeout(() => {
+            if (state.overview?.browser?.active && !state.stageCollapsed) ensureStreamWS();
+          }, 1800);
+        }
+      }
     };
   }
 
   function closeStreamWS() {
+    clearTimeout(state.wsRetryTimer);
     if (state.ws) {
-      try { state.ws.close(); } catch (_) {}
+      const old = state.ws;
       state.ws = null;
+      try { old.close(); } catch (_) {}
     }
     state.hasFrame = false;
     $("viewportPlaceholder").style.display = "flex";
@@ -938,24 +994,67 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   }
 
   const canvasEl = $("browserCanvas");
-  canvasEl.addEventListener("mousedown", (e) => {
+  let moveRaf = 0;
+  let pendingMove = null;
+  let touchDrag = null;
+
+  function queueMouseMove(clientX, clientY) {
+    pendingMove = canvasCoords(clientX, clientY);
+    if (moveRaf) return;
+    moveRaf = requestAnimationFrame(() => {
+      moveRaf = 0;
+      if (pendingMove && state.takeover) {
+        sendWSInput({ type: "input_mouse", eventType: "mouseMoved", x: pendingMove.x, y: pendingMove.y });
+      }
+    });
+  }
+
+  canvasEl.addEventListener("pointerdown", (e) => {
     if (!state.takeover) return;
     canvasEl.focus();
+    if (e.pointerType === "touch") {
+      try { canvasEl.setPointerCapture(e.pointerId); } catch (_) {}
+      touchDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, lastY: e.clientY, scrolled: false };
+      return;
+    }
     const { x, y } = canvasCoords(e.clientX, e.clientY);
     const btn = e.button === 2 ? "right" : "left";
     sendWSInput({ type: "input_mouse", eventType: "mouseMoved", x, y });
     sendWSInput({ type: "input_mouse", eventType: "mousePressed", x, y, button: btn, clickCount: 1 });
   });
-  canvasEl.addEventListener("mouseup", (e) => {
+  canvasEl.addEventListener("pointermove", (e) => {
     if (!state.takeover) return;
+    if (e.pointerType === "touch" && touchDrag && touchDrag.id === e.pointerId) {
+      const dy = touchDrag.lastY - e.clientY;
+      if (Math.abs(e.clientY - touchDrag.startY) > 10 || touchDrag.scrolled) {
+        touchDrag.scrolled = true;
+        touchDrag.lastY = e.clientY;
+        const { x, y } = canvasCoords(touchDrag.startX, touchDrag.startY);
+        sendWSInput({ type: "input_mouse", eventType: "mouseWheel", x, y, deltaX: 0, deltaY: Math.round(dy * 2.2) });
+      }
+      return;
+    }
+    queueMouseMove(e.clientX, e.clientY);
+  });
+  canvasEl.addEventListener("pointerup", (e) => {
+    if (!state.takeover) return;
+    if (e.pointerType === "touch" && touchDrag && touchDrag.id === e.pointerId) {
+      const wasScroll = touchDrag.scrolled;
+      touchDrag = null;
+      if (!wasScroll) {
+        const { x, y } = canvasCoords(e.clientX, e.clientY);
+        sendWSInput({ type: "input_mouse", eventType: "mouseMoved", x, y });
+        sendWSInput({ type: "input_mouse", eventType: "mousePressed", x, y, button: "left", clickCount: 1 });
+        sendWSInput({ type: "input_mouse", eventType: "mouseReleased", x, y, button: "left", clickCount: 1 });
+      }
+      return;
+    }
     const { x, y } = canvasCoords(e.clientX, e.clientY);
     const btn = e.button === 2 ? "right" : "left";
     sendWSInput({ type: "input_mouse", eventType: "mouseReleased", x, y, button: btn, clickCount: 1 });
   });
-  canvasEl.addEventListener("mousemove", (e) => {
-    if (!state.takeover) return;
-    const { x, y } = canvasCoords(e.clientX, e.clientY);
-    sendWSInput({ type: "input_mouse", eventType: "mouseMoved", x, y });
+  canvasEl.addEventListener("contextmenu", (e) => {
+    if (state.takeover) e.preventDefault();
   });
   canvasEl.addEventListener("wheel", (e) => {
     if (!state.takeover) return;
@@ -965,6 +1064,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   }, { passive: false });
   canvasEl.addEventListener("keydown", (e) => {
     if (!state.takeover) return;
+    if (e.key === "Process" || e.isComposing) return;
     if (e.metaKey && (e.key === "r" || e.key === "l")) return;
     e.preventDefault();
     const text = e.key.length === 1 && !e.ctrlKey && !e.metaKey ? e.key : "";
@@ -972,6 +1072,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   });
   canvasEl.addEventListener("keyup", (e) => {
     if (!state.takeover) return;
+    if (e.key === "Process" || e.isComposing) return;
     e.preventDefault();
     sendWSInput({ type: "input_keyboard", eventType: "keyUp", key: e.key, code: e.code });
   });
@@ -1013,24 +1114,51 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     setTakeoverUI(false);
     if (window.appRuntime && typeof window.appRuntime.sendToLawrence === "function") {
       try {
-        await window.appRuntime.sendToLawrence({
+        // Keep instruction text fixed; external page URL/title live strictly inside <untrusted_app_payload>
+        const res = await window.appRuntime.sendToLawrence({
           action: "desk_browser_handback",
           title: "Browser Sign-In / Verification Completed on Desk",
-          prompt: `I finished interacting with the live browser on Lawrence's Desk (current page: ${state.currentTitle || "page"} — ${state.currentUrl || ""}). Please inspect the current browser session (--session ${state.overview?.browser?.session_name || ""}) and continue the task.`,
+          prompt: "The Owner finished interacting with the live browser on Lawrence's Desk and handed control back. Inspect the current browser page using `artifacts-app browser` and continue the task.",
           payload: {
             session_name: state.overview?.browser?.session_name || "",
-            url: state.currentUrl,
-            title: state.currentTitle
+            page_url: state.currentUrl,
+            page_title: state.currentTitle
           }
         });
-      } catch (_) {}
+        if (res && res.error) throw new Error(res.error);
+        showToast(t("handedBackToast"));
+      } catch (_) {
+        showToast(t("dispatchErrToast"));
+      }
+      return;
     }
     showToast(t("handedBackToast"));
   });
 
+  $("hideStageBtn").addEventListener("click", () => {
+    state.stageCollapsed = true;
+    syncStageVisibility();
+  });
+  $("restoreStageBtn").addEventListener("click", () => {
+    state.stageCollapsed = false;
+    syncStageVisibility();
+  });
+
   $("closeBrowserBtn").addEventListener("click", async () => {
+    if (!window.confirm(t("closeConfirm"))) return;
     await fetch(`${apiBase()}/desk/browser/close`, { method: "POST" });
     await refreshOverview();
+  });
+
+  $("qrExportBtn").addEventListener("click", () => {
+    const dataUrl = $("browserCanvas").toDataURL("image/png");
+    $("qrModalImg").src = dataUrl;
+    $("qrDownloadLink").href = dataUrl;
+    $("qrModal").classList.add("open");
+  });
+  $("qrCloseBtn").addEventListener("click", () => $("qrModal").classList.remove("open"));
+  $("qrModal").addEventListener("click", (e) => {
+    if (e.target === $("qrModal")) $("qrModal").classList.remove("open");
   });
 
   $("openBrowserBtn").addEventListener("click", () => {
@@ -1052,10 +1180,14 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url })
       });
+      const resJson = await r.json().catch(() => ({}));
       if (r.ok) {
         $("openUrlModal").classList.remove("open");
         $("modalUrlInput").value = "";
+        state.stageCollapsed = false;
         await refreshOverview();
+      } else if (resJson.error) {
+        showToast(resJson.error);
       }
     } finally {
       $("modalGoBtn").disabled = false;
@@ -1068,13 +1200,18 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     if (!msg) return;
     $("nudgeInput").value = "";
     if (window.appRuntime && typeof window.appRuntime.sendToLawrence === "function") {
-      await window.appRuntime.sendToLawrence({
-        action: "desk_note",
-        title: "Note from Lawrence's Desk",
-        prompt: msg,
-        payload: { note: msg }
-      });
-      showToast(t("sentToast"));
+      try {
+        const res = await window.appRuntime.sendToLawrence({
+          action: "desk_note",
+          title: "Note from Lawrence's Desk",
+          prompt: msg,
+          payload: { note: msg }
+        });
+        if (res && res.error) throw new Error(res.error);
+        showToast(t("sentToast"));
+      } catch (_) {
+        showToast(t("dispatchErrToast"));
+      }
     }
   });
 
@@ -1092,15 +1229,22 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     } catch (_) {}
   }
 
+  let lastAutoRefreshAt = 0;
   function connectVaultSSE() {
+    let openedOnce = false;
     const es = new EventSource(`${apiBase()}/events?scope=vault`);
+    es.onopen = () => {
+      if (openedOnce) refreshOverview();
+      openedOnce = true;
+    };
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data || "{}");
         if (msg.type === "desk_presence" && msg.presence && state.overview) {
           state.overview.presence = msg.presence;
           renderPresence();
-          if (msg.presence.active_browser && !state.overview.browser?.active) {
+          if (msg.presence.active_browser && !state.overview.browser?.active && Date.now() - lastAutoRefreshAt > 4000) {
+            lastAutoRefreshAt = Date.now();
             refreshOverview();
           }
           return;
@@ -1110,15 +1254,23 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
           syncStageVisibility();
           return;
         }
-        if (msg.type === "data_updated") {
+        if (msg.type === "desk_browser_control" && msg.control) {
+          if (!state.takeover) {
+            state.lockedOther = !!msg.control.active;
+            setTakeoverUI(false);
+          }
+          return;
+        }
+        if (msg.type === "storage_updated" || msg.type === "collection_updated" || msg.type === "data_updated") {
           refreshOverview();
         }
       } catch (_) {}
     };
   }
 
-  // Periodic light poll (5s) detects external `agent-browser --session <owner> open` CLI launches immediately
+  // Periodic light poll (6s, paused when tab is hidden) detects external CLI browser launches
   setInterval(async () => {
+    if (document.hidden) return;
     try {
       const r = await fetch(`${apiBase()}/desk/browser/status`);
       if (!r.ok) return;

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Lawrence Remote Desktop · WebRTC H.264</title>
 <style>
 :root {
@@ -139,7 +139,7 @@ button, select, input { font-family: inherit; }
   box-shadow: var(--shadow-stage); overflow: hidden;
   display: flex; align-items: center; justify-content: center;
 }
-.video-frame.takeover-active { outline: 2px solid var(--amber); outline-offset: -2px; cursor: crosshair; }
+.video-frame.takeover-active { outline: 2px solid var(--amber); outline-offset: -2px; cursor: crosshair; touch-action: none; }
 #rdpVideo {
   width: 100%; height: 100%; object-fit: contain; display: block; outline: none;
 }
@@ -235,8 +235,10 @@ button, select, input { font-family: inherit; }
       typePlaceholder: "Type or paste text to send to desktop…",
       sendText: "Send",
       negotiating: "Negotiating WebRTC H.264 video stream…",
+      interrupted: "Connection interrupted.",
       reconnect: "Reconnect",
-      handedBack: "Handed back to Lawrence"
+      handedBack: "Handed back to Lawrence",
+      dispatchErr: "Could not reach Lawrence session"
     },
     zh: {
       brand: "Lawrence 远程桌面",
@@ -248,12 +250,14 @@ button, select, input { font-family: inherit; }
       typeBtn: "⌨️ 输入文字",
       handBack: "✦ 交还给 Lawrence",
       takeoverHint: "已开启键鼠控制（WebRTC DataChannel 直连）— 操作完成后点右侧「交还给 Lawrence」。",
-      watchOnly: "退回观看",
+      watchOnly: "仅退回观看",
       typePlaceholder: "输入或粘贴文字发送到远程桌面…",
       sendText: "发送",
       negotiating: "正在建立 WebRTC H.264 实时视频流…",
+      interrupted: "视频连接已中断。",
       reconnect: "重新连接",
-      handedBack: "已交还给 Lawrence 继续操作"
+      handedBack: "已交还并通知 Lawrence 继续操作",
+      dispatchErr: "未能唤醒 Lawrence 会话"
     }
   };
 
@@ -271,6 +275,7 @@ button, select, input { font-family: inherit; }
 
   const $ = (id) => document.getElementById(id);
   const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   function apiBase() {
     const p = location.pathname.replace(/\/+$/, "");
@@ -333,7 +338,7 @@ button, select, input { font-family: inherit; }
     if (screens.length > 1) {
       sel.style.display = "inline-block";
       sel.innerHTML = screens.map((s) =>
-        `<option value="${s.index}" ${s.index === st.selected_screen ? "selected" : ""}>${s.label}</option>`
+        `<option value="${Number(s.index)}" ${s.index === st.selected_screen ? "selected" : ""}>${esc(s.label)}</option>`
       ).join("");
     } else {
       sel.style.display = "none";
@@ -391,7 +396,7 @@ button, select, input { font-family: inherit; }
         } else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
           state.connected = false;
           $("overlayMsg").style.display = "flex";
-          $("overlayText").textContent = "Connection interrupted.";
+          $("overlayText").textContent = t("interrupted");
           $("retryBtn").style.display = "inline-flex";
           applyLabels();
         }
@@ -500,19 +505,55 @@ button, select, input { font-family: inherit; }
   }
 
   const vid = $("rdpVideo");
-  vid.addEventListener("mousemove", (e) => {
-    if (!state.takeover) return;
-    const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
-    sendDC({ type: "mousemove", nx, ny });
-  });
-  vid.addEventListener("mousedown", (e) => {
+  let moveRaf = 0;
+  let pendingNorm = null;
+  let touchDrag = null;
+
+  vid.addEventListener("pointerdown", (e) => {
     if (!state.takeover) return;
     vid.focus();
+    if (e.pointerType === "touch") {
+      try { vid.setPointerCapture(e.pointerId); } catch (_) {}
+      touchDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, lastY: e.clientY, scrolled: false };
+      return;
+    }
     const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
     sendDC({ type: "mousedown", nx, ny, button: e.button });
   });
-  vid.addEventListener("mouseup", (e) => {
+  vid.addEventListener("pointermove", (e) => {
     if (!state.takeover) return;
+    if (e.pointerType === "touch" && touchDrag && touchDrag.id === e.pointerId) {
+      const dy = touchDrag.lastY - e.clientY;
+      if (Math.abs(e.clientY - touchDrag.startY) > 10 || touchDrag.scrolled) {
+        touchDrag.scrolled = true;
+        touchDrag.lastY = e.clientY;
+        const { nx, ny } = normVideoCoords(touchDrag.startX, touchDrag.startY);
+        sendDC({ type: "wheel", nx, ny, dy: dy * 2.2 });
+      }
+      return;
+    }
+    pendingNorm = normVideoCoords(e.clientX, e.clientY);
+    if (!moveRaf) {
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0;
+        if (pendingNorm && state.takeover) {
+          sendDC({ type: "mousemove", nx: pendingNorm.nx, ny: pendingNorm.ny });
+        }
+      });
+    }
+  });
+  vid.addEventListener("pointerup", (e) => {
+    if (!state.takeover) return;
+    if (e.pointerType === "touch" && touchDrag && touchDrag.id === e.pointerId) {
+      const wasScroll = touchDrag.scrolled;
+      touchDrag = null;
+      if (!wasScroll) {
+        const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
+        sendDC({ type: "mousedown", nx, ny, button: 0 });
+        sendDC({ type: "mouseup", nx, ny, button: 0 });
+      }
+      return;
+    }
     const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
     sendDC({ type: "mouseup", nx, ny, button: e.button });
   });
@@ -527,12 +568,20 @@ button, select, input { font-family: inherit; }
   }, { passive: false });
   vid.addEventListener("keydown", (e) => {
     if (!state.takeover) return;
+    if (e.key === "Process" || e.isComposing) return;
     if (e.metaKey && (e.key === "r" || e.key === "l")) return;
     e.preventDefault();
-    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       sendDC({ type: "type", text: e.key });
     } else {
-      sendDC({ type: "keydown", key: e.key });
+      sendDC({
+        type: "keydown",
+        key: e.key,
+        ctrl: !!e.ctrlKey,
+        alt: !!e.altKey,
+        shift: !!e.shiftKey,
+        meta: !!e.metaKey
+      });
     }
   });
 
@@ -571,15 +620,26 @@ button, select, input { font-family: inherit; }
     setTakeover(false);
     if (window.appRuntime && typeof window.appRuntime.sendToLawrence === "function") {
       try {
-        await window.appRuntime.sendToLawrence({
+        const res = await window.appRuntime.sendToLawrence({
           action: "remote_desktop_handback",
           title: "Remote Desktop Action Completed",
-          prompt: "I completed my interaction on the Remote Desktop. Please inspect the current desktop state and continue.",
-          payload: { display: state.status?.display || "" }
+          prompt: "The Owner completed their interaction on the Remote Desktop and handed control back. Inspect the current desktop state and continue.",
+          payload: { mode: state.status?.mode || "" }
         });
-      } catch (_) {}
+        if (res && res.error) throw new Error(res.error);
+        showToast(t("handedBack"));
+      } catch (_) {
+        showToast(t("dispatchErr"));
+      }
+      return;
     }
     showToast(t("handedBack"));
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !state.connected) {
+      connectWebRTC();
+    }
   });
 
   applyLabels();

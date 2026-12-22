@@ -356,6 +356,7 @@ func (c *WSConn) ReadMessage() ([]byte, error) {
 		if c.closed.Load() {
 			return nil, net.ErrClosed
 		}
+		_ = c.conn.SetReadDeadline(time.Now().Add(75 * time.Second))
 		var b01 [2]byte
 		if _, err := io.ReadFull(c.br, b01[:]); err != nil {
 			return nil, err

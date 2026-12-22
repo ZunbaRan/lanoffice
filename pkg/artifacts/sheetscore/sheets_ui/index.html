@@ -239,10 +239,6 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--m3-su
 </div>
 <div class="lo-tb-center"></div>
 <div class="top-actions lo-tb-right">
-<button id="ask-agent-btn" class="lo-top-btn iris" type="button" title="让 Agent 自动生成公式、建模或分析当前选区">
-<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
-<span>让 Agent 分析</span>
-</button>
 <button id="share-btn" class="lo-top-btn" type="button">
 <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
 <span>共享</span>
@@ -1264,21 +1260,7 @@ $('dialog-modal').classList.add('open'); setTimeout(() => $('dialog-text-field')
 } function closeDialog() { $('dialog-modal').classList.remove('open');dialogConfirmFn = null; }$('dialog-cancel-btn').addEventListener('click', closeDialog);
 $('dialog-modal').addEventListener('click', (e) => { if (e.target === $('dialog-modal')) closeDialog(); });
 $('dialog-ok-btn').addEventListener('click', () => { if (dialogConfirmFn) dialogConfirmFn();else closeDialog(); });
-$('ask-agent-btn').addEventListener('click', () => { const sh = activeSheet();
-const rng = sh.name + '!' + rangeRef(state.sel.r1, state.sel.c1, state.sel.r2, state.sel.c2);
-$('dialog-title').textContent = '✦ 让 Agent 建模 / 分析选区'; $('dialog-body').innerHTML =
-`<div class="badge" style="align-self:flex-start;">当前选区：${escapeHtml(rng)}</div>` +
-`<div class="form-field"><label>建模或公式需求</label>` +
-`<textarea id="agent-prompt-field" class="rail-textarea" style="min-height:84px;">请基于工作表 ${escapeHtml(rng)} 构建财务预测公式（使用 SUM / AVERAGE / VLOOKUP 等标准 Excel 公式）并插入可视化图表。</textarea></div>`;
-$('dialog-ok-btn').style.display = 'inline-flex'; $('dialog-ok-btn').textContent = '发送给 Agent';
-dialogConfirmFn = async () => { const prompt = $('agent-prompt-field')?.value.trim(); if (!prompt) return;
-closeDialog(); setSheetsBusy($('ask-agent-btn'), true); try { await apiJson('_api/agent/send', {method: 'POST', headers: { 'content-type': 'application/json' },
-body: JSON.stringify({ deliver: 'send',
-request: { kind: 'request',
-title: '表格建模需求 (' + rng + ')', prompt,
-context: { sheet: sh.name, range: rng } }})
-}); window.AgentLiteMotion?.sheenOnce?.($('ask-agent-btn'), 'agent-analyze:' + (++sheetsMotionSeq)); showToast('已发送给 Agent，计算完成后表格将实时自动更新');} catch (err) { showToast('发送失败：' + err.message); } finally { setTimeout(() => setSheetsBusy($('ask-agent-btn'), false), 800); }}; $('dialog-modal').classList.add('open');
-}); $('share-btn').addEventListener('click', async () => { $('dialog-title').textContent = '局域网协同与评审共享';
+$('share-btn').addEventListener('click', async () => { $('dialog-title').textContent = '局域网协同与评审共享';
 $('dialog-ok-btn').style.display = 'none'; let info = null;try { const res = await fetch('_api/share', { headers: { accept: 'application/json' } });
 if (res.ok) info = await res.json(); } catch (_) {}const renderShareBody = (share) => { if (!share) { $('dialog-body').innerHTML =
 `<p style="margin:0;font-size:12.5px;color:var(--muted);line-height:1.6;">` +

@@ -37,7 +37,7 @@ html, body{margin:0;width:100%;height:100%;background:var(--m3-surface);color:va
 .btn.sm{padding:4px 11px;font-size:11.5px;border-radius:16px;}
 .btn.danger{color:var(--reject);background:var(--reject-bg);border-color:transparent;}
 .btn:disabled{opacity:0.38;cursor:not-allowed;}
-.workspace{display:grid;grid-template-columns:minmax(0, 1fr) 320px;width:100%;height:100%;min-height:0;overflow:hidden;position:relative;background:var(--m3-surface);}
+.workspace{display:grid;grid-template-columns:minmax(0, 1fr) var(--lo-rail-w-eff, 320px);width:100%;height:100%;min-height:0;overflow:hidden;position:relative;background:var(--m3-surface);}
 .workspace.rail-collapsed{grid-template-columns:minmax(0, 1fr);}
 .workspace.rail-collapsed .right-rail{display:none;}
 @media (max-width:1100px){.workspace{grid-template-columns:minmax(0, 1fr);}}
@@ -111,8 +111,7 @@ html:root[data-al-skin="softdark"] .al-sheen-fallback::after,html:root[data-al-s
 <button type="button" class="lo-icon-btn" id="redo-btn" title="重做 (⇧⌘Z)" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/></svg></button>
 <span class="lo-tb-sep"></span>
 <button type="button" class="lo-icon-btn active" id="snap-btn" title="智能对齐辅助线与网格吸附"><svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><line x1="12" y1="3.5" x2="12" y2="20.5"/><line x1="3.5" y1="12" x2="20.5" y2="12"/></svg></button>
-</div><div class="top-right lo-tb-right"><button type="button" class="lo-top-btn iris" id="ask-agent-btn" title="向 Agent 发送白板协同绘图或优化指令"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg><span>让 Agent 绘图</span></button>
-<button type="button" class="lo-top-btn" id="share-btn" title="开启局域网多人实时评审与协作"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>共享</span></button>
+</div><div class="top-right lo-tb-right"><button type="button" class="lo-top-btn" id="share-btn" title="开启局域网多人实时评审与协作"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>共享</span></button>
 <button type="button" class="lo-top-btn tonal" id="toggle-rail-btn" aria-pressed="false" title="展开/收起评论栏"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>评论</span><span class="lo-cnt-badge" id="cmt-count-pill" hidden>0</span></button>
 <div class="lo-more-wrap"><button type="button" class="lo-icon-btn" data-lo-more-btn="1" title="更多操作" aria-label="更多操作"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button><div class="lo-more-menu"><button type="button" class="lo-more-item" id="export-svg-btn"><span>导出矢量图</span><small>.svg</small></button><button type="button" class="lo-more-item" id="export-png-btn"><span>导出高清图片</span><small>.png</small></button></div></div>
 </div></header>
@@ -189,15 +188,7 @@ html:root[data-al-skin="softdark"] .al-sheen-fallback::after,html:root[data-al-s
 </div><div id="share-url-section" style="display:none;flex-direction:column;gap:6px;"><span style="font-size:11.5px;color:var(--muted);">内网邀请链接（同事打开输入署名即可加入）：</span><div class="share-url-row"><input type="text" class="text-input" id="share-url-input" readonly /><button type="button" class="btn sm primary" id="copy-share-url-btn">复制链接</button>
 </div><span style="font-size:11px;color:var(--muted);" id="share-guests-info"></span></div>
 </div></div>
-<div class="modal-backdrop" id="agent-modal"><div class="modal-card"><div style="display:flex;justify-content:space-between;align-items:center;"><h3 class="modal-title">✦ 让 Agent 协助绘制或优化白板</h3>
-<button type="button" class="btn sm" id="close-agent-btn">关闭</button>
-</div><div style="display:flex;flex-wrap:wrap;gap:5px;" id="agent-presets"><button type="button" class="btn sm" data-prompt="请基于当前白板节点，补充完整的上下游架构模块、异常降级分支与说明便签。">补全上下游架构</button>
-<button type="button" class="btn sm" data-prompt="请重新梳理当前白板布局，按从左到右的清晰分层结构对齐排列并优化连线标签。">自动分层排版</button>
-<button type="button" class="btn sm" data-prompt="请围绕当前选中节点拆解详细的执行子步骤与关键风险便签。">拆解选中节点流程</button>
-</div><textarea class="textarea-sm" id="agent-prompt-input" style="min-height:84px;" placeholder="描述你想绘制的流程图、系统架构图或针对选中节点的修改指令…"></textarea><div style="display:flex;justify-content:flex-end;gap:8px;"><button type="button" class="btn sm" id="cancel-agent-btn">取消</button>
-<button type="button" class="btn sm primary" id="submit-agent-btn"><span>发送给 Agent</span></button>
-</div></div>
-</div><div class="toast" id="toast"></div>
+<div class="toast" id="toast"></div>
 <script>
 (function () {
 'use strict';
@@ -2606,51 +2597,6 @@ showToast('已复制共享链接到剪贴板'); } catch (_) {
 $('share-url-input').select();
 document.execCommand('copy');
 showToast('已复制共享链接');
-}
-});
-$('ask-agent-btn').addEventListener('click', () => {
-$('agent-modal').classList.add('open');
-$('agent-prompt-input').focus();
-});
-$('close-agent-btn').addEventListener('click', () => $('agent-modal').classList.remove('open'));
-$('cancel-agent-btn').addEventListener('click', () => $('agent-modal').classList.remove('open'));
-$('agent-modal').addEventListener('click', (e) => { if (e.target === $('agent-modal')) $('agent-modal').classList.remove('open'); });
-$('agent-presets').addEventListener('click', (e) => {
-const b = e.target.closest('button[data-prompt]');
-if (b) {
-$('agent-prompt-input').value = b.dataset.prompt;
-$('agent-prompt-input').focus();
-}
-});
-$('submit-agent-btn').addEventListener('click', async () => {
-const prompt = $('agent-prompt-input').value.trim();
-if (!prompt) return;
-const sel = Array.from(state.selectedIds);
-const selContext = sel.map((id) => ({ id, ...state.elements[id] }));
-const fullPrompt = sel.length
-? `${prompt}\n\n当前用户在白板中选中的节点 (${sel.join(', ')})：${JSON.stringify(selContext)}`
-: prompt;
-const submitBtn = $('submit-agent-btn');
-setBtnBusyShimmer(submitBtn, true);
-setSaveStatus('brand', '✦ 正在发送给 Agent…');
-try {
-await postJson('_api/agent/send', {
-deliver: 'send',
-request: {
-kind: 'whiteboard_assist',
-title: '白板协同绘图请求',
-prompt: fullPrompt,
-context: { selectedIds: sel }
-}
-});
-$('agent-modal').classList.remove('open');
-$('agent-prompt-input').value = '';
-alSheen($('ask-agent-btn'), 'wb-ask:' + Date.now());
-showToast('已发送给 Agent，画布将通过实时同步自动呈现更新'); } catch (err) {
-showToast('发送失败：' + err.message);
-} finally {
-setBtnBusyShimmer(submitBtn, false);
-if (state.savingCount === 0) setSaveStatus('pass', '已保存');
 }
 });
 $('tool-palette').addEventListener('click', (e) => {

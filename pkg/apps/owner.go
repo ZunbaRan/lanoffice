@@ -16,7 +16,7 @@ import (
 
 var (
 	wsCollapseRe = regexp.MustCompile(`\s+`)
-	safeSlugRe   = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+	safeSlugRe   = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 )
 
 // NormalizeOwnerName mirrors Lawrence's whitelist `normalizeOwnerName` contract:

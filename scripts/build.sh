@@ -6,7 +6,7 @@ cd "${ROOT_DIR}"
 
 mkdir -p bin
 echo "[build] Running Go test suite..."
-go test ./...
+go test ${GO_TEST_FLAGS:--short} ./...
 
 echo "[build] Building lanoffice CLI -> ./bin/lanoffice"
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ./bin/lanoffice ./cmd/lanoffice

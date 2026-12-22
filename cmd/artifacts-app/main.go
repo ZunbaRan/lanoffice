@@ -27,7 +27,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/pkg/office"
 )
 
-const Version = "0.6.0"
+const Version = "0.6.1"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -42,6 +42,8 @@ func main() {
 		runStandaloneServe(os.Args[2:])
 	case "open", "url":
 		runOpen(os.Args[2:])
+	case "browser":
+		runBrowserWrapper(os.Args[2:])
 	case "owner", "whoami":
 		runOwner(os.Args[2:])
 	case "app", "apps":
@@ -142,7 +144,8 @@ func usage() {
 
 Usage:
   artifacts-app ensure                                  Ensure the shared host singleton daemon is running
-  artifacts-app open <app-id> [--instance <id>]         Resolve Owner Vault, bind active Lawrence session, and print App URLs
+  artifacts-app open <app-id> [--instance <id>]         Resolve Owner Vault, bind active Lawrence session, and print App URLs (1:1 threads only)
+  artifacts-app browser [--] <agent-browser-args...>    Per-Owner isolated browser wrapper (auto-injects --session <vault_key>, blocks SSRF, respects human Take Over)
   artifacts-app owner                                   Show resolved Owner Vault identity, linked contacts, and session binding
   artifacts-app app list                                List all discovered & registered independent App Skills
   artifacts-app app register --dir <skill-dir>          Register or update an App Skill folder (containing app.json + ui/index.html)
@@ -234,7 +237,14 @@ func ensureDaemonReady(explicitServer string) string {
 
 func daemonVersionReady(baseURL string) bool {
 	c := &http.Client{Timeout: 800 * time.Millisecond}
-	resp, err := c.Get(strings.TrimRight(baseURL, "/") + "/api/v1/apps/registry")
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(baseURL, "/")+"/api/v1/apps/registry", nil)
+	if err != nil {
+		return false
+	}
+	if sec, err := apps.EnsureHostSecret(); err == nil && sec != "" {
+		req.Header.Set(apps.HostSecretHeader, sec)
+	}
+	resp, err := c.Do(req)
 	if err != nil {
 		return false
 	}
@@ -349,7 +359,7 @@ func runStandaloneServe(args []string) {
 		lanIP = "127.0.0.1"
 	}
 	localBase := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
-	lanBase := fmt.Sprintf("http://%s:%d", lanIP, actualPort)
+	lanBase := apps.ResolvePublicBaseURL(fmt.Sprintf("http://%s:%d", lanIP, actualPort))
 
 	ownersRoot := filepath.Join(daemon.HomeDir(), "owners")
 	store, err := apps.NewStore(ownersRoot)
@@ -362,6 +372,7 @@ func runStandaloneServe(args []string) {
 	}
 	resolver := apps.NewOwnerResolver("", "", *opencodeURL)
 	svc := apps.NewService(store, reg, resolver, localBase, lanBase)
+	defer svc.Close()
 
 	mux := http.NewServeMux()
 	svc.RegisterRoutes(mux)
@@ -387,7 +398,7 @@ func runStandaloneServe(args []string) {
 		StartedAtMs:  time.Now().UnixMilli(),
 	})
 
-	srv := &http.Server{Handler: mux}
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
@@ -783,17 +794,7 @@ func printJSON(v any) {
 }
 
 func getJSON(u string) map[string]any {
-	resp, err := http.Get(u)
-	if err != nil {
-		log.Fatalf("GET %s: %v", u, err)
-	}
-	defer resp.Body.Close()
-	var out map[string]any
-	_ = json.NewDecoder(resp.Body).Decode(&out)
-	if resp.StatusCode >= 400 {
-		log.Fatalf("GET %s failed (%d): %v", u, resp.StatusCode, out)
-	}
-	return out
+	return requestRawJSON(http.MethodGet, u, nil)
 }
 
 func postJSON(u string, body any) map[string]any {
@@ -813,6 +814,9 @@ func requestRawJSON(method, u string, raw []byte) map[string]any {
 	if len(raw) > 0 {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if sec, err := apps.EnsureHostSecret(); err == nil && sec != "" {
+		req.Header.Set(apps.HostSecretHeader, sec)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		log.Fatalf("%s %s: %v", method, u, err)
@@ -824,6 +828,107 @@ func requestRawJSON(method, u string, raw []byte) map[string]any {
 		log.Fatalf("%s %s failed (%d): %v", method, u, resp.StatusCode, out)
 	}
 	return out
+}
+
+func runBrowserWrapper(args []string) {
+	// Split optional identity flags (--vault / --owner / --thread-id / --contact-id / --server) before "--" or first subcommand
+	var wrapperFlags, browserArgs []string
+	knownValueFlags := map[string]bool{
+		"server": true, "vault": true, "owner": true,
+		"contact-id": true, "thread-id": true, "dir": true, "session-id": true,
+	}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			browserArgs = append(browserArgs, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") {
+			name := strings.TrimLeft(a, "-")
+			if eq := strings.IndexByte(name, '='); eq >= 0 {
+				key := name[:eq]
+				if knownValueFlags[key] {
+					wrapperFlags = append(wrapperFlags, a)
+					continue
+				}
+			} else if knownValueFlags[name] && i+1 < len(args) {
+				wrapperFlags = append(wrapperFlags, a, args[i+1])
+				i++
+				continue
+			}
+		}
+		browserArgs = append(browserArgs, args[i:]...)
+		break
+	}
+
+	if len(browserArgs) == 0 {
+		log.Fatal("usage: artifacts-app browser [--vault <vault_key>] [--] <open|snapshot|click|fill|get|close> [args...]")
+	}
+
+	fs := flag.NewFlagSet("browser", flag.ExitOnError)
+	cf := bindCommonFlags(fs)
+	_ = fs.Parse(wrapperFlags)
+
+	srvURL := ensureDaemonReady(*cf.server)
+	env := resolveVault(srvURL, cf)
+	vk := vaultKeyOf(env)
+	sess := apps.BrowserSessionForVault(vk)
+
+	sub := strings.ToLower(strings.TrimSpace(browserArgs[0]))
+	mutating := map[string]bool{
+		"open": true, "goto": true, "navigate": true, "click": true,
+		"fill": true, "type": true, "press": true, "select": true,
+		"reload": true, "back": true, "forward": true, "close": true,
+	}
+	if mutating[sub] {
+		ctrlRes := getJSON(fmt.Sprintf("%s/api/v1/apps/vault/%s/app/desk/desk/browser/control", srvURL, url.PathEscape(vk)))
+		if ctrl, ok := ctrlRes["control"].(map[string]any); ok {
+			if active, _ := ctrl["active"].(bool); active {
+				fmt.Fprintf(os.Stderr, "PAUSED_FOR_HUMAN_TAKEOVER: The Owner is currently operating the live browser on Lawrence's Desk (Take Over lease active). Do NOT run mutating browser commands right now — wait for the user's 'Hand Back to Lawrence' callback.\n")
+				os.Exit(75)
+			}
+		}
+	}
+
+	if (sub == "open" || sub == "goto" || sub == "navigate") && len(browserArgs) >= 2 {
+		safeURL, err := apps.ValidateSafeExternalURL(browserArgs[1])
+		if err != nil {
+			log.Fatalf("blocked unsafe browser URL: %v", err)
+		}
+		browserArgs[1] = safeURL
+	}
+
+	mgr := apps.NewDeskBrowserManager(nil)
+	bin := mgr.BinaryPath()
+	if bin == "" {
+		log.Fatal("agent-browser CLI is not installed on this host")
+	}
+
+	if sub == "open" || sub == "goto" || sub == "navigate" {
+		vpCtx, vpCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = exec.CommandContext(vpCtx, bin, "--session", sess, "set", "viewport", "1280", "800").Run()
+		vpCancel()
+	}
+
+	finalArgs := append([]string{"--session", sess}, browserArgs...)
+	cmd := exec.Command(bin, finalArgs...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Stdin = os.Stdin
+	runErr := cmd.Run()
+
+	if sub == "open" || sub == "goto" || sub == "navigate" {
+		stCtx, stCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = exec.CommandContext(stCtx, bin, "--session", sess, "stream", "enable").Run()
+		stCancel()
+	}
+
+	if runErr != nil {
+		if exitErr, ok := runErr.(*exec.ExitError); ok {
+			os.Exit(exitErr.ExitCode())
+		}
+		os.Exit(1)
+	}
 }
 
 func reorderFlagsFirst(args []string, boolFlags map[string]bool) []string {

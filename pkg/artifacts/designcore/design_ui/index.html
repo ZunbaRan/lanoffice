@@ -57,8 +57,8 @@ button,input,textarea,select{font:inherit;color:inherit}
 .dropdown-item:hover:not(:disabled){background:var(--m3-high)}
 .dropdown-item small{color:var(--m3-ink-3);font-size:11px;font-variant-numeric:tabular-nums;flex-shrink:0}
 .dropdown-sep{height:1px;background:var(--m3-line);margin:3px 6px}
-.workspace{display:grid;grid-template-columns:228px minmax(0,1fr) 320px;min-width:0;min-height:0;overflow:hidden;position:relative;background:var(--m3-surface)}
-.workspace.hide-left{grid-template-columns:minmax(0,1fr) 320px}
+.workspace{display:grid;grid-template-columns:228px minmax(0,1fr) var(--lo-rail-w-eff,320px);min-width:0;min-height:0;overflow:hidden;position:relative;background:var(--m3-surface)}
+.workspace.hide-left{grid-template-columns:minmax(0,1fr) var(--lo-rail-w-eff,320px)}
 .workspace.hide-right{grid-template-columns:228px minmax(0,1fr)}
 .workspace.hide-left.hide-right{grid-template-columns:minmax(0,1fr)}
 @media (max-width:1100px){.workspace,.workspace.hide-right{grid-template-columns:228px minmax(0,1fr)}.workspace.hide-left,.workspace.hide-left.hide-right{grid-template-columns:minmax(0,1fr)}}

@@ -1151,13 +1151,20 @@ header.topbar > .lo-tb-center{overflow-x:auto;justify-content:flex-start;scrollb
 header.topbar input[type="text"]:not(.ns-input){max-width:120px}
 }
 
-/* ---- Comment rail shell: one width, one surface, drawer on narrow windows ---- */
-aside.right-rail.lo-rail{width:320px;min-width:0;min-height:0;padding:0;display:flex;flex-direction:column;overflow:hidden;background:var(--m3-lowest);border:0;border-left:1px solid var(--m3-line)}
+/* ---- Comment rail shell: resizable width, one surface, drawer on narrow windows ---- */
+:root{--lo-rail-w-eff:min(var(--lo-rail-w,320px),max(280px,45vw))}
+aside.right-rail.lo-rail{position:relative;flex:0 0 auto;width:var(--lo-rail-w-eff,320px);min-width:0;min-height:0;padding:0;display:flex;flex-direction:column;overflow:hidden;background:var(--m3-lowest);border:0;border-left:1px solid var(--m3-line)}
 aside.right-rail.lo-rail.collapsed,aside.right-rail.lo-rail[hidden]{display:none}
 aside.right-rail.lo-rail > .lo-rail-mount{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 aside.right-rail.lo-rail > .lo-rail-mount[hidden]{display:none}
+.lo-rail-resizer{position:absolute;top:0;left:0;bottom:0;width:8px;cursor:col-resize;z-index:30;touch-action:none;background:transparent}
+.lo-rail-resizer::after{content:"";position:absolute;top:0;bottom:0;left:0;width:2px;background:transparent;transition:background-color .14s ease}
+.lo-rail-resizer:hover::after,.lo-rail-resizer.dragging::after,.lo-rail-resizer:focus-visible::after{background:var(--m3-primary,#335CBD)}
+body.lo-rail-resizing,body.lo-rail-resizing *{user-select:none!important;cursor:col-resize!important}
+body.lo-rail-resizing iframe{pointer-events:none!important}
 @media (max-width:1100px){
 aside.right-rail.lo-rail{position:fixed;top:48px;right:0;bottom:0;z-index:900;width:min(360px,92vw);box-shadow:var(--m3-elev-3,0 12px 32px rgba(0,0,0,.24))}
+.lo-rail-resizer{display:none}
 }
 </style>`
 

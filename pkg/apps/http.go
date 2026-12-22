@@ -8,12 +8,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Service exposes both the loopback management API (/api/v1/apps/...) used by the
+const RuntimeVersion = "0.6.1"
+
+// Service exposes both the authenticated loopback management API (/api/v1/apps/...) used by the
 // `artifacts-app` CLI and the standalone single-app browser surface (/app/<token>/<app_id>/...).
 type Service struct {
 	Store             *Store
@@ -29,23 +32,35 @@ type Service struct {
 }
 
 func NewService(store *Store, registry *Registry, resolver *OwnerResolver, localBase, lanBase string) *Service {
+	_, _ = EnsureHostSecret()
+	publicBase := ResolvePublicBaseURL(lanBase)
 	presence := NewDeskPresenceMonitor(store, resolver)
 	presence.Start()
+	browserMgr := NewDeskBrowserManager(store)
 	return &Service{
 		Store:       store,
 		Registry:    registry,
 		Resolver:    resolver,
 		Bridge:      NewSessionBridge(store, resolver),
 		Presence:    presence,
-		DeskBrowser: NewDeskBrowserManager(store),
+		DeskBrowser: browserMgr,
 		RDPProxy:    NewRemoteDesktopProxy(),
 		LocalBase:   strings.TrimRight(localBase, "/"),
-		LANBase:     strings.TrimRight(lanBase, "/"),
+		LANBase:     publicBase,
+	}
+}
+
+func (svc *Service) Close() {
+	if svc.Presence != nil {
+		svc.Presence.Stop()
+	}
+	if svc.DeskBrowser != nil {
+		svc.DeskBrowser.Stop()
 	}
 }
 
 func (svc *Service) RegisterRoutes(mux *http.ServeMux) {
-	// Loopback host CLI management routes
+	// Authenticated host CLI management routes (requires unproxied loopback + 0600 host.secret)
 	mux.HandleFunc("/api/v1/apps/resolve", svc.handleResolve)
 	mux.HandleFunc("/api/v1/apps/vaults", svc.handleListVaults)
 	mux.HandleFunc("/api/v1/apps/registry", svc.handleRegistry)
@@ -75,28 +90,53 @@ func decodeJSON(r *http.Request, dst any) error {
 	return json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(dst)
 }
 
-// ── Loopback Host CLI Handlers ──
+// ── Authenticated Host CLI Handlers ──
 
 func (svc *Service) handleResolve(w http.ResponseWriter, r *http.Request) {
-	if !isLoopback(r) {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "host loopback only"})
+	if !IsAuthorizedHostManagement(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "host management secret required"})
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
 		return
 	}
 	var ctx CallerContext
 	if err := decodeJSON(r, &ctx); err != nil && err != io.EOF {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	if strings.TrimSpace(os.Getenv("LAWRENCE_IS_GROUP")) == "1" {
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"ok":    false,
+			"error": "personal Artifacts App links are per-Owner and cannot be opened in group chats; use a 1:1 direct thread",
+		})
 		return
 	}
 	if ev := strings.TrimSpace(ctx.ExplicitVault); ev != "" {
+		if err := ValidateVaultKey(ev); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if strings.HasPrefix(ev, "thread-") {
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"ok":    false,
+				"error": "group thread vaults cannot open personal Owner Artifacts Apps",
+			})
+			return
+		}
 		meta := svc.resolveExplicitVault(ev, ctx)
 		writeJSON(w, http.StatusOK, svc.buildVaultEnvelope(meta))
 		return
 	}
 	resolved := svc.Resolver.Resolve(ctx)
+	if resolved.Kind == "thread" {
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"ok":    false,
+			"error": "personal Artifacts App links carry an Owner capability token and are not supported in group chats; use a 1:1 direct thread",
+		})
+		return
+	}
 	meta := svc.Store.EnsureVault(resolved)
 	writeJSON(w, http.StatusOK, svc.buildVaultEnvelope(meta))
 }
@@ -115,7 +155,7 @@ func (svc *Service) resolveExplicitVault(vaultKey string, ctx CallerContext) Vau
 			res := svc.Resolver.Resolve(c)
 			if res.Kind == "owner" && res.VaultKey != vk {
 				meta := svc.Store.EnsureVault(res)
-				_ = os.RemoveAll(filepath.Join(svc.Store.RootDir(), vk))
+				_ = os.RemoveAll(filepath.Join(svc.Store.RootDir(), fmt.Sprintf("contact-%d", cid)))
 				return meta
 			}
 		}
@@ -159,8 +199,8 @@ func (svc *Service) buildVaultEnvelope(meta VaultMeta) map[string]any {
 }
 
 func (svc *Service) handleListVaults(w http.ResponseWriter, r *http.Request) {
-	if !isLoopback(r) {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "host loopback only"})
+	if !IsAuthorizedHostManagement(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "host management secret required"})
 		return
 	}
 	vaults := svc.Store.ListVaults()
@@ -172,8 +212,8 @@ func (svc *Service) handleListVaults(w http.ResponseWriter, r *http.Request) {
 }
 
 func (svc *Service) handleRegistry(w http.ResponseWriter, r *http.Request) {
-	if !isLoopback(r) {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "host loopback only"})
+	if !IsAuthorizedHostManagement(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "host management secret required"})
 		return
 	}
 	switch r.Method {
@@ -184,39 +224,43 @@ func (svc *Service) handleRegistry(w http.ResponseWriter, r *http.Request) {
 			Dir string `json:"dir"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
 		m, err := svc.Registry.RegisterFromDir(req.Dir)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
 		writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "app": m})
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET or POST required"})
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "GET or POST required"})
 	}
 }
 
 // /api/v1/apps/vault/<vault_key>/app/<app_id>/...
 func (svc *Service) handleVaultMgmt(w http.ResponseWriter, r *http.Request) {
-	if !isLoopback(r) {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "host loopback only"})
+	if !IsAuthorizedHostManagement(r) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "host management secret required"})
 		return
 	}
 	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/apps/vault/"), "/")
 	parts := strings.Split(rest, "/")
 	if len(parts) < 4 || parts[1] != "app" {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "expected /api/v1/apps/vault/<vault_key>/app/<app_id>/<action>"})
+		writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": "expected /api/v1/apps/vault/<vault_key>/app/<app_id>/<action>"})
 		return
 	}
-	vaultKey := parts[0]
-	appID := parts[2]
+	vaultKey := strings.TrimSpace(parts[0])
+	if err := ValidateVaultKey(vaultKey); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	appID := strings.ToLower(strings.TrimSpace(parts[2]))
 	meta := svc.resolveExplicitVault(vaultKey, CallerContext{})
 	manifest, ok := svc.Registry.Get(appID)
 	if !ok {
-		// Allow headless CLI writes into an app namespace even before UI is registered
-		manifest = AppManifest{ID: strings.ToLower(appID), SkillID: "app-" + strings.ToLower(appID), TitleEN: appID}
+		// Allow headless CLI writes into an app data namespace even before UI is registered
+		manifest = AppManifest{ID: appID, SkillID: "app-" + appID, TitleEN: appID}
 	}
 	svc.serveAppAPI(w, r, meta, manifest, parts[3:])
 }
@@ -232,7 +276,7 @@ func (svc *Service) handlePersonalApp(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(rest, "/")
 	token := strings.TrimSpace(parts[0])
 	meta, ok := svc.Store.VaultByToken(token)
-	if !ok {
+	if !ok || meta.Kind == "thread" {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte("Invalid or expired Owner Vault access token."))
@@ -418,6 +462,10 @@ func (svc *Service) serveAppAPI(w http.ResponseWriter, r *http.Request, meta Vau
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 				return
 			}
+			// Automatically release any human Take Over control lease upon explicit Hand Back!
+			if req.Action == "desk_browser_handback" && svc.DeskBrowser != nil {
+				svc.DeskBrowser.ForceReleaseControl(vk)
+			}
 			appURL := fmt.Sprintf("%s/app/%s/%s", svc.LANBase, meta.AccessToken, appID)
 			if strings.TrimSpace(req.InstanceID) != "" {
 				appURL += "?id=" + strings.TrimSpace(req.InstanceID)
@@ -432,10 +480,18 @@ func (svc *Service) serveAppAPI(w http.ResponseWriter, r *http.Request, meta Vau
 		}
 
 	case "desk":
+		if appID != "desk" || meta.Kind == "thread" {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "desk API is scoped strictly to app-desk"})
+			return
+		}
 		svc.handleDeskAPI(w, r, meta, segs[1:])
 		return
 
 	case "rdp":
+		if appID != "remote-desktop" || meta.Kind == "thread" {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "rdp API is scoped strictly to app-remote-desktop"})
+			return
+		}
 		svc.handleRDPAPI(w, r, meta, segs[1:])
 		return
 	}
@@ -475,10 +531,7 @@ func (svc *Service) handleSSE(w http.ResponseWriter, r *http.Request, vaultKey, 
 		case <-keepalive.C:
 			_, _ = w.Write([]byte(": ping\n\n"))
 			flusher.Flush()
-		case msg, open := <-ch:
-			if !open {
-				return
-			}
+		case msg := <-ch:
 			raw, err := json.Marshal(msg)
 			if err != nil {
 				continue
@@ -490,19 +543,7 @@ func (svc *Service) handleSSE(w http.ResponseWriter, r *http.Request, vaultKey, 
 }
 
 func (svc *Service) isPrimaryHostOwner(meta VaultMeta) bool {
-	if meta.VaultKey == "host-default" {
-		return true
-	}
-	for _, cid := range meta.LinkedContacts {
-		if cid == 1 {
-			return true
-		}
-	}
-	if meta.ActiveBinding.ContactID == 1 {
-		return true
-	}
-	vaults := svc.Store.ListVaults()
-	return len(vaults) == 1 && vaults[0].VaultKey == meta.VaultKey
+	return IsPrimaryHostOwner(meta, svc.Store.ListVaults())
 }
 
 func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta VaultMeta, segs []string) {
@@ -516,8 +557,10 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 			presence = svc.Presence.Snapshot(meta)
 		}
 		browserSt := DeskBrowserStatus{SessionName: BrowserSessionForVault(meta.VaultKey)}
+		var controlSt DeskControlLease
 		if svc.DeskBrowser != nil {
 			browserSt = svc.DeskBrowser.Status(meta.VaultKey)
+			controlSt = svc.DeskBrowser.ControlState(meta.VaultKey)
 		}
 
 		// Gather strictly this Owner's personal desk items
@@ -538,12 +581,20 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 			installedApps[m.ID] = fmt.Sprintf("/app/%s/%s", meta.AccessToken, m.ID)
 		}
 		_, rdpSkillInstalled := installedApps["remote-desktop"]
+		isPrimary := svc.isPrimaryHostOwner(meta)
+		// On macOS there is only one host WindowServer, so hide the Remote Desktop button for non-primary Owners.
+		rdpAllowedForOwner := rdpSkillInstalled && (runtime.GOOS != "darwin" || isPrimary)
+		rdpURL := ""
+		if rdpAllowedForOwner {
+			rdpURL = installedApps["remote-desktop"]
+		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":       true,
-			"owner":    meta,
-			"presence": presence,
-			"browser":  browserSt,
+			"ok":              true,
+			"owner":           meta,
+			"presence":        presence,
+			"browser":         browserSt,
+			"browser_control": controlSt,
 			"desk_items": map[string]any{
 				"events":         limitMaps(calEvents, 4),
 				"articles":       limitMaps(subArticles, 3),
@@ -552,9 +603,9 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 			},
 			"app_links": installedApps,
 			"remote_desktop": map[string]any{
-				"installed":        rdpSkillInstalled,
+				"installed":        rdpAllowedForOwner,
 				"binary_available": svc.RDPProxy != nil && svc.RDPProxy.BinaryAvailable(),
-				"url":              installedApps["remote-desktop"],
+				"url":              rdpURL,
 			},
 		})
 		return
@@ -567,7 +618,20 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 		}
 		switch segs[1] {
 		case "status":
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "browser": svc.DeskBrowser.Status(meta.VaultKey)})
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":      true,
+				"browser": svc.DeskBrowser.Status(meta.VaultKey),
+				"control": svc.DeskBrowser.ControlState(meta.VaultKey),
+			})
+			return
+		case "control":
+			if r.Method == http.MethodDelete || r.Method == http.MethodPost {
+				svc.DeskBrowser.ForceReleaseControl(meta.VaultKey)
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":      true,
+				"control": svc.DeskBrowser.ControlState(meta.VaultKey),
+			})
 			return
 		case "open":
 			if r.Method != http.MethodPost {
