@@ -124,6 +124,13 @@ Gather fresh verified sources right away, write a clean JSON file (e.g., `$(pwd)
       "snippet": "Exact supporting fact or excerpt collected"
     }
   ],
+  "images": [
+    {
+      "url": "https://www.example.org/media/cover-photo.jpg",
+      "caption": "Short caption describing what the photo shows",
+      "source_url": "https://www.example.org/news/original-article"
+    }
+  ],
   "read": false,
   "starred": false,
   "published_at_ms": 1797897600000
@@ -134,3 +141,9 @@ Gather fresh verified sources right away, write a clean JSON file (e.g., `$(pwd)
 artifacts-app col upsert --app subscriptions --col articles --prepend --vault <vault_key> --file "$(pwd)/.tmp_article.json"
 rm -f "$(pwd)/.tmp_article.json"
 ```
+
+**Images (optional `images` array — powers the Feed's rounded photo gallery strip & lightbox):**
+- Whenever the source articles provide them, collect **2–4 verified image URLs** per article: the page's cover / `og:image` / `twitter:image`, or editorial photos and charts embedded in the article body. Each entry is `{"url", "caption", "source_url"}` — `url` is the direct `https://` image file, `caption` is one short factual line, `source_url` is the article page the image came from (shown as the lightbox source link). A bare URL string is also accepted.
+- Only use image URLs you actually saw in a fetched source page. Never guess, construct, or hot-link search-result thumbnails, and skip logos, favicons, avatars, ad banners, and tracking pixels.
+- Images are **optional**. For text-only notices (regulatory bulletins, changelogs, filings with no imagery) omit `images` or pass `[]` — the Feed simply collapses the gallery. Never add placeholder or unrelated stock images just to fill the strip.
+- The UI also falls back to `cover_image`, `thumbnail`, and `sources[].image` when present, and silently drops any image that fails to load.
