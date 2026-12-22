@@ -8,47 +8,42 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-type calendarFile struct {
-	Events []*CalendarEvent `json:"events"`
-}
-
-type subscriptionsFile struct {
-	Subscriptions []*Subscription `json:"subscriptions"`
-	Articles      []*FeedArticle  `json:"articles"`
-}
+var validDataKeyRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$`)
 
 type dispatchesFile struct {
 	Dispatches []*DispatchRecord `json:"dispatches"`
 }
 
 type vaultState struct {
-	Meta          VaultMeta
-	Events        []*CalendarEvent
-	Subscriptions []*Subscription
-	Articles      []*FeedArticle
-	Dispatches    []*DispatchRecord
-	MigratedFrom  map[string]bool
+	Meta         VaultMeta
+	Dispatches   []*DispatchRecord
+	MigratedFrom map[string]bool
 }
 
 type sseClient struct {
-	ch chan map[string]any
+	appID string // "" = all apps in vault, otherwise filtered to appID
+	ch    chan map[string]any
 }
 
-// Store manages per-Owner vaults on disk under <ownersRoot>/<vault_key>/
-// and fans out live Server-Sent Events (SSE) to open personal App tabs.
+// Store is the business-agnostic per-Owner, per-App JSON storage engine (modeled on
+// Claude `window.storage` + atomic JSON collections) stored under:
+//
+//	<ownersRoot>/<vault_key>/vault.json
+//	<ownersRoot>/<vault_key>/dispatches.json
+//	<ownersRoot>/<vault_key>/apps/<app_id>/data/<key>.json
 type Store struct {
-	root       string
-	mu         sync.RWMutex
-	vaults     map[string]*vaultState // vaultKey -> state
-	byToken    map[string]string      // accessToken -> vaultKey
-	subs       map[string][]*sseClient
+	root    string
+	mu      sync.RWMutex
+	vaults  map[string]*vaultState // vaultKey -> state
+	byToken map[string]string      // accessToken -> vaultKey
+	subs    map[string][]*sseClient
 }
 
 func NewStore(ownersRoot string) (*Store, error) {
@@ -72,29 +67,6 @@ func (s *Store) RootDir() string {
 	return s.root
 }
 
-func BuiltinApps(accessToken string) []BuiltinAppInfo {
-	return []BuiltinAppInfo{
-		{
-			ID:          AppCalendar,
-			TitleEN:     "Calendar",
-			TitleZH:     "日程管理",
-			SummaryEN:   "Visual Month/Week/Agenda schedule manager synced per Owner across channels.",
-			SummaryZH:   "按归属人跨渠道共用的月/周/日程视图与期限冲突管理。",
-			Immutable:   true,
-			RelativeURL: fmt.Sprintf("/app/%s/calendar", accessToken),
-		},
-		{
-			ID:          AppSubscriptions,
-			TitleEN:     "Subscriptions",
-			TitleZH:     "订阅中心",
-			SummaryEN:   "Prompt & URL scheduled monitors powered by Lawrence with an RSS-style evidence reader.",
-			SummaryZH:   "通过提示词与网址发起 Lawrence 定时监控，以 RSS 卡片阅读证据汇总文章。",
-			Immutable:   true,
-			RelativeURL: fmt.Sprintf("/app/%s/subscriptions", accessToken),
-		},
-	}
-}
-
 func (s *Store) loadExisting() {
 	entries, err := os.ReadDir(s.root)
 	if err != nil {
@@ -113,7 +85,6 @@ func (s *Store) loadExisting() {
 		if err := json.Unmarshal(metaBytes, &meta); err != nil || meta.VaultKey == "" {
 			continue
 		}
-		meta.Apps = []string{AppCalendar, AppSubscriptions}
 		if meta.AccessToken == "" {
 			meta.AccessToken = randomTokenHex(24)
 		}
@@ -121,28 +92,6 @@ func (s *Store) loadExisting() {
 			Meta:         meta,
 			MigratedFrom: map[string]bool{},
 		}
-		var cf calendarFile
-		if b, err := os.ReadFile(filepath.Join(dir, "calendar.json")); err == nil {
-			_ = json.Unmarshal(b, &cf)
-		}
-		vs.Events = cf.Events
-		if vs.Events == nil {
-			vs.Events = []*CalendarEvent{}
-		}
-
-		var sf subscriptionsFile
-		if b, err := os.ReadFile(filepath.Join(dir, "subscriptions.json")); err == nil {
-			_ = json.Unmarshal(b, &sf)
-		}
-		vs.Subscriptions = sf.Subscriptions
-		if vs.Subscriptions == nil {
-			vs.Subscriptions = []*Subscription{}
-		}
-		vs.Articles = sf.Articles
-		if vs.Articles == nil {
-			vs.Articles = []*FeedArticle{}
-		}
-
 		var df dispatchesFile
 		if b, err := os.ReadFile(filepath.Join(dir, "dispatches.json")); err == nil {
 			_ = json.Unmarshal(b, &df)
@@ -151,15 +100,54 @@ func (s *Store) loadExisting() {
 		if vs.Dispatches == nil {
 			vs.Dispatches = []*DispatchRecord{}
 		}
-
-		s.recountArticlesLocked(vs)
+		s.migrateLegacyRootFiles(dir)
 		s.vaults[meta.VaultKey] = vs
 		s.byToken[meta.AccessToken] = meta.VaultKey
 	}
 }
 
+// migrateLegacyRootFiles upgrades any v0.4.0 root-level calendar.json / subscriptions.json
+// into the clean per-app namespace apps/calendar/data/ and apps/subscriptions/data/.
+func (s *Store) migrateLegacyRootFiles(vaultDir string) {
+	legacyCal := filepath.Join(vaultDir, "calendar.json")
+	if b, err := os.ReadFile(legacyCal); err == nil {
+		var parsed struct {
+			Events json.RawMessage `json:"events"`
+		}
+		if json.Unmarshal(b, &parsed) == nil && len(parsed.Events) > 0 {
+			dst := filepath.Join(vaultDir, "apps", "calendar", "data", "events.json")
+			if _, err := os.Stat(dst); os.IsNotExist(err) {
+				_ = writeRawAtomic(dst, parsed.Events)
+			}
+		}
+		_ = os.Remove(legacyCal)
+	}
+	legacySub := filepath.Join(vaultDir, "subscriptions.json")
+	if b, err := os.ReadFile(legacySub); err == nil {
+		var parsed struct {
+			Subscriptions json.RawMessage `json:"subscriptions"`
+			Articles      json.RawMessage `json:"articles"`
+		}
+		if json.Unmarshal(b, &parsed) == nil {
+			if len(parsed.Subscriptions) > 0 {
+				dst := filepath.Join(vaultDir, "apps", "subscriptions", "data", "subscriptions.json")
+				if _, err := os.Stat(dst); os.IsNotExist(err) {
+					_ = writeRawAtomic(dst, parsed.Subscriptions)
+				}
+			}
+			if len(parsed.Articles) > 0 {
+				dst := filepath.Join(vaultDir, "apps", "subscriptions", "data", "articles.json")
+				if _, err := os.Stat(dst); os.IsNotExist(err) {
+					_ = writeRawAtomic(dst, parsed.Articles)
+				}
+			}
+		}
+		_ = os.Remove(legacySub)
+	}
+}
+
 // EnsureVault loads or initializes the Owner Vault for an identity, updates its latest
-// Lawrence session binding, and merges any pre-owner legacy contact-<id> data automatically.
+// Lawrence session binding, and merges any pre-owner legacy contact-<id> app data automatically.
 func (s *Store) EnsureVault(id ResolvedIdentity) VaultMeta {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -173,24 +161,18 @@ func (s *Store) EnsureVault(id ResolvedIdentity) VaultMeta {
 			OwnerName:   id.OwnerName,
 			DisplayName: id.DisplayName,
 			AccessToken: randomTokenHex(24),
-			Apps:        []string{AppCalendar, AppSubscriptions},
 			CreatedAtMs: now,
 			UpdatedAtMs: now,
 		}
 		vs = &vaultState{
-			Meta:          meta,
-			Events:        []*CalendarEvent{},
-			Subscriptions: []*Subscription{},
-			Articles:      []*FeedArticle{},
-			Dispatches:    []*DispatchRecord{},
-			MigratedFrom:  map[string]bool{},
+			Meta:         meta,
+			Dispatches:   []*DispatchRecord{},
+			MigratedFrom: map[string]bool{},
 		}
 		s.vaults[id.VaultKey] = vs
 		s.byToken[meta.AccessToken] = id.VaultKey
 	}
 
-	// Keep metadata & session binding fresh (only overwrite non-empty binding fields so explicit
-	// background cron calls with --vault don't wipe out the owner's interactive session binding!).
 	if id.Kind != "" && id.Kind != "explicit" {
 		vs.Meta.Kind = id.Kind
 	}
@@ -200,7 +182,6 @@ func (s *Store) EnsureVault(id ResolvedIdentity) VaultMeta {
 	if id.DisplayName != "" && id.Kind != "explicit" {
 		vs.Meta.DisplayName = id.DisplayName
 	}
-	vs.Meta.Apps = []string{AppCalendar, AppSubscriptions}
 
 	b := id.Binding
 	if b.ContactID > 0 {
@@ -245,57 +226,71 @@ func (s *Store) EnsureVault(id ResolvedIdentity) VaultMeta {
 
 	// Auto-merge legacy contact-<id> vault when a contact is newly assigned a whitelist `lawrence_owner`.
 	if legacyKey := id.LegacyContactVaultKey; legacyKey != "" && legacyKey != id.VaultKey && !vs.MigratedFrom[legacyKey] {
-		if legacy, ok := s.vaults[legacyKey]; ok {
-			mergedAny := false
-			existingEv := map[string]bool{}
-			for _, ev := range vs.Events {
-				existingEv[ev.ID] = true
-			}
-			for _, ev := range legacy.Events {
-				if !existingEv[ev.ID] {
-					cp := *ev
-					vs.Events = append(vs.Events, &cp)
-					mergedAny = true
-				}
-			}
-			existingSub := map[string]bool{}
-			for _, sub := range vs.Subscriptions {
-				existingSub[sub.ID] = true
-			}
-			for _, sub := range legacy.Subscriptions {
-				if !existingSub[sub.ID] {
-					cp := *sub
-					vs.Subscriptions = append(vs.Subscriptions, &cp)
-					mergedAny = true
-				}
-			}
-			existingArt := map[string]bool{}
-			for _, art := range vs.Articles {
-				existingArt[art.ID] = true
-			}
-			for _, art := range legacy.Articles {
-				if !existingArt[art.ID] {
-					cp := *art
-					vs.Articles = append(vs.Articles, &cp)
-					mergedAny = true
-				}
-			}
-			vs.MigratedFrom[legacyKey] = true
-			if mergedAny {
-				s.recountArticlesLocked(vs)
-				_ = s.saveCalendarLocked(vs)
-				_ = s.saveSubscriptionsLocked(vs)
-			}
-		}
+		s.mergeVaultAppFilesLocked(legacyKey, id.VaultKey)
+		vs.MigratedFrom[legacyKey] = true
 	}
 
 	_ = s.saveMetaLocked(vs)
 	if !exists {
-		_ = s.saveCalendarLocked(vs)
-		_ = s.saveSubscriptionsLocked(vs)
 		_ = s.saveDispatchesLocked(vs)
 	}
 	return vs.Meta
+}
+
+func (s *Store) mergeVaultAppFilesLocked(srcVaultKey, dstVaultKey string) {
+	srcAppsDir := filepath.Join(s.vaultDir(srcVaultKey), "apps")
+	appEntries, err := os.ReadDir(srcAppsDir)
+	if err != nil {
+		return
+	}
+	for _, ae := range appEntries {
+		if !ae.IsDir() {
+			continue
+		}
+		appID := ae.Name()
+		srcDataDir := filepath.Join(srcAppsDir, appID, "data")
+		files, err := os.ReadDir(srcDataDir)
+		if err != nil {
+			continue
+		}
+		for _, fe := range files {
+			if fe.IsDir() || !strings.HasSuffix(fe.Name(), ".json") {
+				continue
+			}
+			srcFile := filepath.Join(srcDataDir, fe.Name())
+			dstFile := filepath.Join(s.vaultDir(dstVaultKey), "apps", appID, "data", fe.Name())
+			srcBytes, err := os.ReadFile(srcFile)
+			if err != nil {
+				continue
+			}
+			dstBytes, dstErr := os.ReadFile(dstFile)
+			if dstErr != nil {
+				_ = writeRawAtomic(dstFile, srcBytes)
+				continue
+			}
+			// If both are JSON arrays of objects with "id", union them by "id"!
+			var srcArr, dstArr []map[string]any
+			if json.Unmarshal(srcBytes, &srcArr) == nil && json.Unmarshal(dstBytes, &dstArr) == nil {
+				existing := map[string]bool{}
+				for _, item := range dstArr {
+					if idStr, _ := item["id"].(string); idStr != "" {
+						existing[idStr] = true
+					}
+				}
+				changed := false
+				for _, item := range srcArr {
+					idStr, _ := item["id"].(string)
+					if idStr == "" || !existing[idStr] {
+						dstArr = append(dstArr, item)
+						changed = true
+					}
+				}
+				if changed {
+					_ = writeAtomicJSON(dstFile, dstArr)
+				}
+			}
+		}
+	}
 }
 
 func (s *Store) VaultByToken(token string) (VaultMeta, bool) {
@@ -335,726 +330,378 @@ func (s *Store) ListVaults() []VaultMeta {
 	return out
 }
 
-// ── Calendar Operations ──
+// ── Generic Per-App JSON Key-Value Storage (Claude `window.storage` compatible) ──
 
-func DefaultCategoryColor(category string) string {
-	switch strings.ToLower(strings.TrimSpace(category)) {
-	case "deadline":
-		return "#e11d48" // Rose / Crimson
-	case "hearing":
-		return "#d97706" // Amber
-	case "focus":
-		return "#059669" // Emerald
-	case "personal":
-		return "#7c3aed" // Violet
-	default:
-		return "#2563eb" // Cobalt Blue (meeting)
+func validateAppAndKey(appID, key string) (string, string, error) {
+	a := strings.ToLower(strings.TrimSpace(appID))
+	if !validAppIDRe.MatchString(a) {
+		return "", "", fmt.Errorf("invalid app_id %q", appID)
 	}
+	k := strings.TrimSpace(key)
+	if !validDataKeyRe.MatchString(k) {
+		return "", "", fmt.Errorf("invalid storage key %q (use letters, digits, '.', '_', '-')", key)
+	}
+	return a, k, nil
 }
 
-func (s *Store) ListEvents(vaultKey, fromISO, toISO, category, status string) ([]CalendarEvent, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	vs, ok := s.vaults[vaultKey]
-	if !ok {
-		return nil, fmt.Errorf("vault %q not found", vaultKey)
-	}
-	var fromT, toT time.Time
-	hasFrom, hasTo := false, false
-	if strings.TrimSpace(fromISO) != "" {
-		if t, err := parseFlexibleTime(fromISO); err == nil {
-			fromT, hasFrom = t, true
-		}
-	}
-	if strings.TrimSpace(toISO) != "" {
-		if t, err := parseFlexibleTime(toISO); err == nil {
-			toT, hasTo = t, true
-		}
-	}
-	catFilter := strings.ToLower(strings.TrimSpace(category))
-	stFilter := strings.ToLower(strings.TrimSpace(status))
-
-	out := make([]CalendarEvent, 0, len(vs.Events))
-	for _, ev := range vs.Events {
-		if catFilter != "" && strings.ToLower(ev.Category) != catFilter {
-			continue
-		}
-		if stFilter != "" && strings.ToLower(ev.Status) != stFilter {
-			continue
-		}
-		st, err1 := parseFlexibleTime(ev.StartAt)
-		et, err2 := parseFlexibleTime(ev.EndAt)
-		if err1 == nil && err2 == nil {
-			if hasFrom && et.Before(fromT) {
-				continue
-			}
-			if hasTo && st.After(toT) {
-				continue
-			}
-		}
-		out = append(out, *ev)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		ti, _ := parseFlexibleTime(out[i].StartAt)
-		tj, _ := parseFlexibleTime(out[j].StartAt)
-		if !ti.Equal(tj) {
-			return ti.Before(tj)
-		}
-		return out[i].CreatedAtMs < out[j].CreatedAtMs
-	})
-	return out, nil
+func (s *Store) dataFilePath(vaultKey, appID, key string) string {
+	return filepath.Join(s.vaultDir(vaultKey), "apps", appID, "data", key+".json")
 }
 
-func (s *Store) UpsertEvent(vaultKey string, in CalendarEvent) (CalendarEvent, error) {
-	title := strings.TrimSpace(in.Title)
-	if title == "" {
-		return CalendarEvent{}, errors.New("event title is required")
-	}
-	startT, err := parseFlexibleTime(in.StartAt)
+func (s *Store) GetData(vaultKey, appID, key string) (json.RawMessage, bool, error) {
+	a, k, err := validateAppAndKey(appID, key)
 	if err != nil {
-		return CalendarEvent{}, fmt.Errorf("invalid start_at %q: %w", in.StartAt, err)
+		return nil, false, err
 	}
-	var endT time.Time
-	if strings.TrimSpace(in.EndAt) == "" {
-		if in.AllDay {
-			endT = startT.Add(24*time.Hour - time.Second)
-		} else {
-			endT = startT.Add(time.Hour)
-		}
-	} else {
-		endT, err = parseFlexibleTime(in.EndAt)
-		if err != nil {
-			return CalendarEvent{}, fmt.Errorf("invalid end_at %q: %w", in.EndAt, err)
-		}
-	}
-	if endT.Before(startT) {
-		endT = startT.Add(30 * time.Minute)
-	}
-	cat := strings.ToLower(strings.TrimSpace(in.Category))
-	if cat == "" {
-		cat = "meeting"
-	}
-	color := strings.TrimSpace(in.Color)
-	if color == "" {
-		color = DefaultCategoryColor(cat)
-	}
-	status := strings.ToLower(strings.TrimSpace(in.Status))
-	if status == "" {
-		status = "scheduled"
-	}
-	source := strings.ToLower(strings.TrimSpace(in.Source))
-	if source == "" {
-		source = "manual"
-	}
-
-	s.mu.Lock()
-	vs, ok := s.vaults[vaultKey]
+	s.mu.RLock()
+	_, ok := s.vaults[vaultKey]
 	if !ok {
-		s.mu.Unlock()
-		return CalendarEvent{}, fmt.Errorf("vault %q not found", vaultKey)
+		s.mu.RUnlock()
+		return nil, false, fmt.Errorf("vault %q not found", vaultKey)
 	}
-	now := time.Now().UnixMilli()
-	var saved *CalendarEvent
-	if strings.TrimSpace(in.ID) != "" {
-		for _, existing := range vs.Events {
-			if existing.ID == strings.TrimSpace(in.ID) {
-				existing.Title = title
-				existing.StartAt = startT.Format(time.RFC3339)
-				existing.EndAt = endT.Format(time.RFC3339)
-				existing.AllDay = in.AllDay
-				existing.Category = cat
-				existing.Color = color
-				existing.Location = strings.TrimSpace(in.Location)
-				existing.Description = strings.TrimSpace(in.Description)
-				existing.ReminderMinutes = in.ReminderMinutes
-				existing.Status = status
-				if strings.TrimSpace(in.Source) != "" {
-					existing.Source = source
-				}
-				existing.UpdatedAtMs = now
-				saved = existing
-				break
-			}
-		}
+	raw, readErr := os.ReadFile(s.dataFilePath(vaultKey, a, k))
+	s.mu.RUnlock()
+	if os.IsNotExist(readErr) {
+		return json.RawMessage("null"), false, nil
 	}
-	if saved == nil {
-		id := strings.TrimSpace(in.ID)
-		if id == "" {
-			id = "evt_" + randomTokenHex(6)
-		}
-		saved = &CalendarEvent{
-			ID:              id,
-			Title:           title,
-			StartAt:         startT.Format(time.RFC3339),
-			EndAt:           endT.Format(time.RFC3339),
-			AllDay:          in.AllDay,
-			Category:        cat,
-			Color:           color,
-			Location:        strings.TrimSpace(in.Location),
-			Description:     strings.TrimSpace(in.Description),
-			ReminderMinutes: in.ReminderMinutes,
-			Status:          status,
-			Source:          source,
-			CreatedAtMs:     now,
-			UpdatedAtMs:     now,
-		}
-		vs.Events = append(vs.Events, saved)
+	if readErr != nil {
+		return nil, false, readErr
 	}
-	vs.Meta.UpdatedAtMs = now
-	_ = s.saveCalendarLocked(vs)
-	_ = s.saveMetaLocked(vs)
-	out := *saved
-	s.mu.Unlock()
-
-	s.Broadcast(vaultKey, map[string]any{
-		"type":  "calendar_updated",
-		"event": out,
-	})
-	return out, nil
+	return json.RawMessage(raw), true, nil
 }
 
-func (s *Store) DeleteEvent(vaultKey, eventID string) error {
+func (s *Store) SetData(vaultKey, appID, key string, value json.RawMessage) error {
+	a, k, err := validateAppAndKey(appID, key)
+	if err != nil {
+		return err
+	}
+	trimmed := strings.TrimSpace(string(value))
+	if trimmed == "" || !json.Valid([]byte(trimmed)) {
+		return errors.New("value must be valid JSON")
+	}
+	if len(trimmed) > 16<<20 {
+		return errors.New("value exceeds 16 MB per-key limit")
+	}
 	s.mu.Lock()
 	vs, ok := s.vaults[vaultKey]
 	if !ok {
 		s.mu.Unlock()
 		return fmt.Errorf("vault %q not found", vaultKey)
 	}
-	idx := -1
-	for i, ev := range vs.Events {
-		if ev.ID == strings.TrimSpace(eventID) {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
+	if err := writeRawAtomic(s.dataFilePath(vaultKey, a, k), []byte(trimmed)); err != nil {
 		s.mu.Unlock()
-		return fmt.Errorf("event %q not found", eventID)
+		return err
 	}
-	vs.Events = append(vs.Events[:idx], vs.Events[idx+1:]...)
 	vs.Meta.UpdatedAtMs = time.Now().UnixMilli()
-	_ = s.saveCalendarLocked(vs)
 	_ = s.saveMetaLocked(vs)
 	s.mu.Unlock()
 
-	s.Broadcast(vaultKey, map[string]any{
-		"type":     "calendar_updated",
-		"deleted":  eventID,
+	s.Broadcast(vaultKey, a, map[string]any{
+		"type":   "storage_updated",
+		"app_id": a,
+		"key":    k,
 	})
 	return nil
 }
 
-func (s *Store) DetectConflicts(vaultKey, fromISO, toISO string) ([]CalendarConflict, error) {
-	events, err := s.ListEvents(vaultKey, fromISO, toISO, "", "scheduled")
+func (s *Store) PatchData(vaultKey, appID, key string, patch map[string]any) (map[string]any, error) {
+	a, k, err := validateAppAndKey(appID, key)
 	if err != nil {
 		return nil, err
 	}
-	timed := make([]CalendarEvent, 0, len(events))
-	for _, ev := range events {
-		if !ev.AllDay && ev.Status == "scheduled" {
-			timed = append(timed, ev)
-		}
-	}
-	conflicts := []CalendarConflict{}
-	for i := 0; i < len(timed); i++ {
-		sA, e1 := parseFlexibleTime(timed[i].StartAt)
-		eA, e2 := parseFlexibleTime(timed[i].EndAt)
-		if e1 != nil || e2 != nil || !eA.After(sA) {
-			continue
-		}
-		for j := i + 1; j < len(timed); j++ {
-			sB, e3 := parseFlexibleTime(timed[j].StartAt)
-			eB, e4 := parseFlexibleTime(timed[j].EndAt)
-			if e3 != nil || e4 != nil || !eB.After(sB) {
-				continue
-			}
-			if !sB.Before(eA) {
-				break
-			}
-			ovStart := sA
-			if sB.After(ovStart) {
-				ovStart = sB
-			}
-			ovEnd := eA
-			if eB.Before(ovEnd) {
-				ovEnd = eB
-			}
-			if ovEnd.After(ovStart) {
-				aCopy := timed[i]
-				bCopy := timed[j]
-				conflicts = append(conflicts, CalendarConflict{
-					EventA:         &aCopy,
-					EventB:         &bCopy,
-					OverlapStartAt: ovStart.Format(time.RFC3339),
-					OverlapEndAt:   ovEnd.Format(time.RFC3339),
-					OverlapMinutes: int(ovEnd.Sub(ovStart).Minutes()),
-				})
-			}
-		}
-	}
-	return conflicts, nil
-}
-
-// ── Subscriptions & RSS Articles Operations ──
-
-// CompileSchedule converts a user-friendly frequency + time-of-day into a standard 5-field cron expression.
-func CompileSchedule(freq, timeOfDay string, weekday int, rawCron, tz string) (cronExpr string, normalizedTime string, human string, err error) {
-	if strings.TrimSpace(tz) == "" {
-		tz = "Asia/Shanghai"
-	}
-	freq = strings.ToLower(strings.TrimSpace(freq))
-	if freq == "" {
-		freq = "daily"
-	}
-	if freq == "cron" {
-		c := strings.TrimSpace(rawCron)
-		fields := strings.Fields(c)
-		if len(fields) != 5 {
-			return "", "", "", fmt.Errorf("custom cron expression %q must have 5 fields (e.g. \"30 8 * * *\")", c)
-		}
-		return strings.Join(fields, " "), "", fmt.Sprintf("Cron (%s · %s)", strings.Join(fields, " "), tz), nil
-	}
-	if freq == "every_6h" {
-		return "0 */6 * * *", "", fmt.Sprintf("Every 6 hours (%s)", tz), nil
-	}
-	if freq == "every_12h" {
-		return "0 */12 * * *", "", fmt.Sprintf("Every 12 hours (%s)", tz), nil
-	}
-
-	tod := strings.TrimSpace(timeOfDay)
-	if tod == "" {
-		tod = "08:30"
-	}
-	hh, mm := 8, 30
-	parts := strings.Split(tod, ":")
-	if len(parts) != 2 {
-		return "", "", "", fmt.Errorf("time_of_day %q must be HH:MM", tod)
-	}
-	hVal, errH := strconv.Atoi(strings.TrimSpace(parts[0]))
-	mVal, errM := strconv.Atoi(strings.TrimSpace(parts[1]))
-	if errH != nil || errM != nil || hVal < 0 || hVal > 23 || mVal < 0 || mVal > 59 {
-		return "", "", "", fmt.Errorf("invalid time_of_day %q", tod)
-	}
-	hh, mm = hVal, mVal
-	normTOD := fmt.Sprintf("%02d:%02d", hh, mm)
-
-	switch freq {
-	case "weekdays":
-		return fmt.Sprintf("%d %d * * 1-5", mm, hh), normTOD, fmt.Sprintf("Weekdays at %s (%s)", normTOD, tz), nil
-	case "weekly":
-		if weekday < 0 || weekday > 6 {
-			weekday = 1
-		}
-		dayNames := []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
-		return fmt.Sprintf("%d %d * * %d", mm, hh, weekday), normTOD, fmt.Sprintf("Weekly %s at %s (%s)", dayNames[weekday], normTOD, tz), nil
-	default: // "daily"
-		return fmt.Sprintf("%d %d * * *", mm, hh), normTOD, fmt.Sprintf("Daily at %s (%s)", normTOD, tz), nil
-	}
-}
-
-func (s *Store) ListSubscriptions(vaultKey string) ([]Subscription, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
 	vs, ok := s.vaults[vaultKey]
 	if !ok {
+		s.mu.Unlock()
 		return nil, fmt.Errorf("vault %q not found", vaultKey)
 	}
-	out := make([]Subscription, 0, len(vs.Subscriptions))
-	for _, sub := range vs.Subscriptions {
-		out = append(out, *sub)
+	p := s.dataFilePath(vaultKey, a, k)
+	cur := map[string]any{}
+	if b, readErr := os.ReadFile(p); readErr == nil {
+		_ = json.Unmarshal(b, &cur)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].CreatedAtMs > out[j].CreatedAtMs
-	})
-	return out, nil
-}
-
-func (s *Store) GetSubscription(vaultKey, subID string) (Subscription, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	vs, ok := s.vaults[vaultKey]
-	if !ok {
-		return Subscription{}, false
+	for pk, pv := range patch {
+		cur[pk] = pv
 	}
-	for _, sub := range vs.Subscriptions {
-		if sub.ID == strings.TrimSpace(subID) {
-			return *sub, true
-		}
-	}
-	return Subscription{}, false
-}
-
-func (s *Store) UpsertSubscription(vaultKey string, in Subscription) (Subscription, error) {
-	title := strings.TrimSpace(in.Title)
-	prompt := strings.TrimSpace(in.Prompt)
-	if title == "" && prompt != "" {
-		r := []rune(prompt)
-		if len(r) > 36 {
-			title = string(r[:36]) + "…"
-		} else {
-			title = prompt
-		}
-	}
-	if title == "" {
-		return Subscription{}, errors.New("subscription title or prompt is required")
-	}
-	if prompt == "" {
-		prompt = title
-	}
-	tz := strings.TrimSpace(in.Timezone)
-	if tz == "" {
-		tz = "Asia/Shanghai"
-	}
-	cronExpr, normTOD, human, err := CompileSchedule(in.Frequency, in.TimeOfDay, in.Weekday, in.CronExpr, tz)
-	if err != nil {
-		return Subscription{}, err
-	}
-	icon := strings.TrimSpace(in.Icon)
-	if icon == "" {
-		icon = "📡"
-	}
-	color := strings.TrimSpace(in.Color)
-	if color == "" {
-		color = "#2563eb"
-	}
-	cleanSources := []string{}
-	for _, raw := range in.Sources {
-		for _, part := range strings.FieldsFunc(raw, func(r rune) bool { return r == '\n' || r == ',' }) {
-			trimmed := strings.TrimSpace(part)
-			if trimmed != "" {
-				cleanSources = append(cleanSources, trimmed)
-			}
-		}
-	}
-
-	s.mu.Lock()
-	vs, ok := s.vaults[vaultKey]
-	if !ok {
+	if err := writeAtomicJSON(p, cur); err != nil {
 		s.mu.Unlock()
-		return Subscription{}, fmt.Errorf("vault %q not found", vaultKey)
+		return nil, err
 	}
-	now := time.Now().UnixMilli()
-	var saved *Subscription
-	if strings.TrimSpace(in.ID) != "" {
-		for _, existing := range vs.Subscriptions {
-			if existing.ID == strings.TrimSpace(in.ID) {
-				existing.Title = title
-				existing.Icon = icon
-				existing.Color = color
-				existing.Prompt = prompt
-				existing.Sources = cleanSources
-				existing.Frequency = strings.ToLower(strings.TrimSpace(in.Frequency))
-				if existing.Frequency == "" {
-					existing.Frequency = "daily"
-				}
-				existing.TimeOfDay = normTOD
-				existing.Weekday = in.Weekday
-				existing.CronExpr = cronExpr
-				existing.Timezone = tz
-				existing.HumanSchedule = human
-				if strings.TrimSpace(in.LawrenceScheduleID) != "" {
-					existing.LawrenceScheduleID = strings.TrimSpace(in.LawrenceScheduleID)
-				}
-				if strings.TrimSpace(in.Status) != "" {
-					existing.Status = strings.ToLower(strings.TrimSpace(in.Status))
-				}
-				existing.UpdatedAtMs = now
-				saved = existing
-				break
-			}
-		}
-	}
-	if saved == nil {
-		id := strings.TrimSpace(in.ID)
-		if id == "" {
-			id = "sub_" + randomTokenHex(6)
-		}
-		freq := strings.ToLower(strings.TrimSpace(in.Frequency))
-		if freq == "" {
-			freq = "daily"
-		}
-		status := strings.ToLower(strings.TrimSpace(in.Status))
-		if status == "" {
-			status = "provisioning"
-		}
-		saved = &Subscription{
-			ID:                 id,
-			Title:              title,
-			Icon:               icon,
-			Color:              color,
-			Prompt:             prompt,
-			Sources:            cleanSources,
-			Frequency:          freq,
-			TimeOfDay:          normTOD,
-			Weekday:            in.Weekday,
-			CronExpr:           cronExpr,
-			Timezone:           tz,
-			HumanSchedule:      human,
-			LawrenceScheduleID: strings.TrimSpace(in.LawrenceScheduleID),
-			Status:             status,
-			CreatedAtMs:        now,
-			UpdatedAtMs:        now,
-		}
-		vs.Subscriptions = append(vs.Subscriptions, saved)
-	}
-	s.recountArticlesLocked(vs)
-	vs.Meta.UpdatedAtMs = now
-	_ = s.saveSubscriptionsLocked(vs)
+	vs.Meta.UpdatedAtMs = time.Now().UnixMilli()
 	_ = s.saveMetaLocked(vs)
-	out := *saved
 	s.mu.Unlock()
 
-	s.Broadcast(vaultKey, map[string]any{
-		"type":         "subscriptions_updated",
-		"subscription": out,
+	s.Broadcast(vaultKey, a, map[string]any{
+		"type":   "storage_updated",
+		"app_id": a,
+		"key":    k,
 	})
-	return out, nil
+	return cur, nil
 }
 
-func (s *Store) PatchSubscriptionMeta(vaultKey, subID, status, lawrenceScheduleID string) (Subscription, error) {
+func (s *Store) DeleteData(vaultKey, appID, key string) error {
+	a, k, err := validateAppAndKey(appID, key)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	vs, ok := s.vaults[vaultKey]
 	if !ok {
 		s.mu.Unlock()
-		return Subscription{}, fmt.Errorf("vault %q not found", vaultKey)
+		return fmt.Errorf("vault %q not found", vaultKey)
 	}
-	var target *Subscription
-	for _, sub := range vs.Subscriptions {
-		if sub.ID == strings.TrimSpace(subID) {
-			target = sub
+	_ = os.Remove(s.dataFilePath(vaultKey, a, k))
+	vs.Meta.UpdatedAtMs = time.Now().UnixMilli()
+	_ = s.saveMetaLocked(vs)
+	s.mu.Unlock()
+
+	s.Broadcast(vaultKey, a, map[string]any{
+		"type":    "storage_updated",
+		"app_id":  a,
+		"key":     k,
+		"deleted": true,
+	})
+	return nil
+}
+
+func (s *Store) ListKeys(vaultKey, appID, prefix string) ([]string, error) {
+	a := strings.ToLower(strings.TrimSpace(appID))
+	if !validAppIDRe.MatchString(a) {
+		return nil, fmt.Errorf("invalid app_id %q", appID)
+	}
+	s.mu.RLock()
+	_, ok := s.vaults[vaultKey]
+	if !ok {
+		s.mu.RUnlock()
+		return nil, fmt.Errorf("vault %q not found", vaultKey)
+	}
+	dir := filepath.Join(s.vaultDir(vaultKey), "apps", a, "data")
+	entries, err := os.ReadDir(dir)
+	s.mu.RUnlock()
+	if os.IsNotExist(err) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	pfx := strings.TrimSpace(prefix)
+	keys := []string{}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		k := strings.TrimSuffix(e.Name(), ".json")
+		if pfx == "" || strings.HasPrefix(k, pfx) {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return keys, nil
+}
+
+// ── Atomic JSON Array Collection Operations ──
+
+func (s *Store) ListCollection(vaultKey, appID, col string) ([]map[string]any, error) {
+	a, k, err := validateAppAndKey(appID, col)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	_, ok := s.vaults[vaultKey]
+	if !ok {
+		s.mu.RUnlock()
+		return nil, fmt.Errorf("vault %q not found", vaultKey)
+	}
+	raw, readErr := os.ReadFile(s.dataFilePath(vaultKey, a, k))
+	s.mu.RUnlock()
+	if os.IsNotExist(readErr) {
+		return []map[string]any{}, nil
+	}
+	if readErr != nil {
+		return nil, readErr
+	}
+	var items []map[string]any
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, fmt.Errorf("collection %q is not a JSON array: %w", col, err)
+	}
+	if items == nil {
+		items = []map[string]any{}
+	}
+	return items, nil
+}
+
+func (s *Store) UpsertCollectionItem(vaultKey, appID, col string, item map[string]any, prepend bool) (map[string]any, error) {
+	a, k, err := validateAppAndKey(appID, col)
+	if err != nil {
+		return nil, err
+	}
+	if item == nil {
+		return nil, errors.New("item object is required")
+	}
+
+	s.mu.Lock()
+	vs, ok := s.vaults[vaultKey]
+	if !ok {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("vault %q not found", vaultKey)
+	}
+	p := s.dataFilePath(vaultKey, a, k)
+	var items []map[string]any
+	if raw, readErr := os.ReadFile(p); readErr == nil {
+		_ = json.Unmarshal(raw, &items)
+	}
+	now := time.Now().UnixMilli()
+	idStr, _ := item["id"].(string)
+	idStr = strings.TrimSpace(idStr)
+	if idStr == "" {
+		idStr = "itm_" + randomTokenHex(6)
+		item["id"] = idStr
+	}
+	if _, hasCreated := item["created_at_ms"]; !hasCreated {
+		item["created_at_ms"] = now
+	}
+	item["updated_at_ms"] = now
+
+	replaced := false
+	for i, existing := range items {
+		if eid, _ := existing["id"].(string); eid == idStr {
+			if cAt, ok := existing["created_at_ms"]; ok {
+				item["created_at_ms"] = cAt
+			}
+			items[i] = item
+			replaced = true
 			break
 		}
 	}
-	if target == nil {
+	if !replaced {
+		if prepend {
+			items = append([]map[string]any{item}, items...)
+		} else {
+			items = append(items, item)
+		}
+	}
+	if err := writeAtomicJSON(p, items); err != nil {
 		s.mu.Unlock()
-		return Subscription{}, fmt.Errorf("subscription %q not found", subID)
+		return nil, err
 	}
-	if st := strings.ToLower(strings.TrimSpace(status)); st != "" {
-		target.Status = st
-	}
-	if sid := strings.TrimSpace(lawrenceScheduleID); sid != "" {
-		target.LawrenceScheduleID = sid
-	}
-	target.UpdatedAtMs = time.Now().UnixMilli()
-	_ = s.saveSubscriptionsLocked(vs)
-	out := *target
+	vs.Meta.UpdatedAtMs = now
+	_ = s.saveMetaLocked(vs)
 	s.mu.Unlock()
 
-	s.Broadcast(vaultKey, map[string]any{
-		"type":         "subscriptions_updated",
-		"subscription": out,
+	s.Broadcast(vaultKey, a, map[string]any{
+		"type":       "collection_updated",
+		"app_id":     a,
+		"collection": k,
+		"item":       item,
 	})
-	return out, nil
+	return item, nil
 }
 
-func (s *Store) DeleteSubscription(vaultKey, subID string, deleteArticles bool) (Subscription, error) {
+func (s *Store) PatchCollectionItem(vaultKey, appID, col, itemID string, patch map[string]any) (map[string]any, error) {
+	a, k, err := validateAppAndKey(appID, col)
+	if err != nil {
+		return nil, err
+	}
+	targetID := strings.TrimSpace(itemID)
+	if targetID == "" {
+		return nil, errors.New("item id is required")
+	}
+
 	s.mu.Lock()
 	vs, ok := s.vaults[vaultKey]
 	if !ok {
 		s.mu.Unlock()
-		return Subscription{}, fmt.Errorf("vault %q not found", vaultKey)
+		return nil, fmt.Errorf("vault %q not found", vaultKey)
+	}
+	p := s.dataFilePath(vaultKey, a, k)
+	var items []map[string]any
+	if raw, readErr := os.ReadFile(p); readErr == nil {
+		_ = json.Unmarshal(raw, &items)
+	}
+	var updated map[string]any
+	now := time.Now().UnixMilli()
+	for i, existing := range items {
+		if eid, _ := existing["id"].(string); eid == targetID {
+			for pk, pv := range patch {
+				if pk == "id" {
+					continue
+				}
+				existing[pk] = pv
+			}
+			existing["updated_at_ms"] = now
+			items[i] = existing
+			updated = existing
+			break
+		}
+	}
+	if updated == nil {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("item %q not found in %s/%s", targetID, a, k)
+	}
+	if err := writeAtomicJSON(p, items); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	vs.Meta.UpdatedAtMs = now
+	_ = s.saveMetaLocked(vs)
+	s.mu.Unlock()
+
+	s.Broadcast(vaultKey, a, map[string]any{
+		"type":       "collection_updated",
+		"app_id":     a,
+		"collection": k,
+		"item":       updated,
+	})
+	return updated, nil
+}
+
+func (s *Store) RemoveCollectionItem(vaultKey, appID, col, itemID string) error {
+	a, k, err := validateAppAndKey(appID, col)
+	if err != nil {
+		return err
+	}
+	targetID := strings.TrimSpace(itemID)
+	s.mu.Lock()
+	vs, ok := s.vaults[vaultKey]
+	if !ok {
+		s.mu.Unlock()
+		return fmt.Errorf("vault %q not found", vaultKey)
+	}
+	p := s.dataFilePath(vaultKey, a, k)
+	var items []map[string]any
+	if raw, readErr := os.ReadFile(p); readErr == nil {
+		_ = json.Unmarshal(raw, &items)
 	}
 	idx := -1
-	var removed Subscription
-	for i, sub := range vs.Subscriptions {
-		if sub.ID == strings.TrimSpace(subID) {
+	for i, existing := range items {
+		if eid, _ := existing["id"].(string); eid == targetID {
 			idx = i
-			removed = *sub
 			break
 		}
 	}
 	if idx < 0 {
 		s.mu.Unlock()
-		return Subscription{}, fmt.Errorf("subscription %q not found", subID)
+		return fmt.Errorf("item %q not found in %s/%s", targetID, a, k)
 	}
-	vs.Subscriptions = append(vs.Subscriptions[:idx], vs.Subscriptions[idx+1:]...)
-	if deleteArticles {
-		kept := make([]*FeedArticle, 0, len(vs.Articles))
-		for _, a := range vs.Articles {
-			if a.SubscriptionID != removed.ID {
-				kept = append(kept, a)
-			}
-		}
-		vs.Articles = kept
+	items = append(items[:idx], items[idx+1:]...)
+	if err := writeAtomicJSON(p, items); err != nil {
+		s.mu.Unlock()
+		return err
 	}
-	s.recountArticlesLocked(vs)
 	vs.Meta.UpdatedAtMs = time.Now().UnixMilli()
-	_ = s.saveSubscriptionsLocked(vs)
 	_ = s.saveMetaLocked(vs)
 	s.mu.Unlock()
 
-	s.Broadcast(vaultKey, map[string]any{
-		"type":    "subscriptions_updated",
-		"deleted": removed.ID,
+	s.Broadcast(vaultKey, a, map[string]any{
+		"type":       "collection_updated",
+		"app_id":     a,
+		"collection": k,
+		"deleted":    targetID,
 	})
-	return removed, nil
+	return nil
 }
 
-func (s *Store) PublishArticle(vaultKey string, in FeedArticle) (FeedArticle, error) {
-	title := strings.TrimSpace(in.Title)
-	content := strings.TrimSpace(in.ContentMarkdown)
-	if title == "" {
-		return FeedArticle{}, errors.New("article title is required")
-	}
-	if content == "" {
-		return FeedArticle{}, errors.New("article markdown content is required")
-	}
-	summary := strings.TrimSpace(in.Summary)
-	if summary == "" {
-		plain := stripMarkdownPreview(content)
-		r := []rune(plain)
-		if len(r) > 160 {
-			summary = string(r[:160]) + "…"
-		} else {
-			summary = plain
-		}
-	}
-
-	s.mu.Lock()
-	vs, ok := s.vaults[vaultKey]
-	if !ok {
-		s.mu.Unlock()
-		return FeedArticle{}, fmt.Errorf("vault %q not found", vaultKey)
-	}
-	now := time.Now().UnixMilli()
-	subID := strings.TrimSpace(in.SubscriptionID)
-	subTitle := strings.TrimSpace(in.SubscriptionTitle)
-	subIcon := strings.TrimSpace(in.SubscriptionIcon)
-	subColor := strings.TrimSpace(in.SubscriptionColor)
-
-	for _, sub := range vs.Subscriptions {
-		if sub.ID == subID {
-			subTitle = sub.Title
-			subIcon = sub.Icon
-			subColor = sub.Color
-			sub.LastRunAtMs = now
-			if sub.Status == "provisioning" {
-				sub.Status = "active"
-			}
-			sub.UpdatedAtMs = now
-			break
-		}
-	}
-	if subTitle == "" {
-		subTitle = "Intelligence Digest"
-	}
-	if subIcon == "" {
-		subIcon = "📡"
-	}
-	if subColor == "" {
-		subColor = "#2563eb"
-	}
-
-	artID := strings.TrimSpace(in.ID)
-	if artID == "" {
-		artID = "art_" + randomTokenHex(6)
-	}
-	pubAt := in.PublishedAtMs
-	if pubAt <= 0 {
-		pubAt = now
-	}
-	art := &FeedArticle{
-		ID:                artID,
-		SubscriptionID:    subID,
-		SubscriptionTitle: subTitle,
-		SubscriptionIcon:  subIcon,
-		SubscriptionColor: subColor,
-		Title:             title,
-		Summary:           summary,
-		ContentMarkdown:   content,
-		KeyTakeaways:      in.KeyTakeaways,
-		Sources:           in.Sources,
-		Read:              false,
-		Starred:           false,
-		PublishedAtMs:     pubAt,
-	}
-	// Prepend newest-first
-	vs.Articles = append([]*FeedArticle{art}, vs.Articles...)
-	s.recountArticlesLocked(vs)
-	vs.Meta.UpdatedAtMs = now
-	_ = s.saveSubscriptionsLocked(vs)
-	_ = s.saveMetaLocked(vs)
-	out := *art
-	s.mu.Unlock()
-
-	s.Broadcast(vaultKey, map[string]any{
-		"type":    "article_published",
-		"article": out,
-	})
-	return out, nil
-}
-
-func (s *Store) ListArticles(vaultKey, subID string, starredOnly, unreadOnly bool, query string) ([]FeedArticle, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	vs, ok := s.vaults[vaultKey]
-	if !ok {
-		return nil, fmt.Errorf("vault %q not found", vaultKey)
-	}
-	q := strings.ToLower(strings.TrimSpace(query))
-	sid := strings.TrimSpace(subID)
-	out := make([]FeedArticle, 0, len(vs.Articles))
-	for _, a := range vs.Articles {
-		if sid != "" && a.SubscriptionID != sid {
-			continue
-		}
-		if starredOnly && !a.Starred {
-			continue
-		}
-		if unreadOnly && a.Read {
-			continue
-		}
-		if q != "" {
-			hay := strings.ToLower(a.Title + "\n" + a.Summary + "\n" + a.ContentMarkdown + "\n" + a.SubscriptionTitle)
-			if !strings.Contains(hay, q) {
-				continue
-			}
-		}
-		out = append(out, *a)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].PublishedAtMs > out[j].PublishedAtMs
-	})
-	return out, nil
-}
-
-func (s *Store) UpdateArticleFlags(vaultKey, articleID string, read *bool, starred *bool) (FeedArticle, error) {
-	s.mu.Lock()
-	vs, ok := s.vaults[vaultKey]
-	if !ok {
-		s.mu.Unlock()
-		return FeedArticle{}, fmt.Errorf("vault %q not found", vaultKey)
-	}
-	var target *FeedArticle
-	for _, a := range vs.Articles {
-		if a.ID == strings.TrimSpace(articleID) {
-			target = a
-			break
-		}
-	}
-	if target == nil {
-		s.mu.Unlock()
-		return FeedArticle{}, fmt.Errorf("article %q not found", articleID)
-	}
-	if read != nil {
-		target.Read = *read
-	}
-	if starred != nil {
-		target.Starred = *starred
-	}
-	s.recountArticlesLocked(vs)
-	_ = s.saveSubscriptionsLocked(vs)
-	out := *target
-	s.mu.Unlock()
-
-	s.Broadcast(vaultKey, map[string]any{
-		"type":    "article_updated",
-		"article": out,
-	})
-	return out, nil
-}
-
-// ── Dispatches & SSE ──
+// ── Dispatches & Scoped SSE ──
 
 func (s *Store) AddDispatch(vaultKey string, rec DispatchRecord) (DispatchRecord, error) {
 	s.mu.Lock()
@@ -1071,14 +718,15 @@ func (s *Store) AddDispatch(vaultKey string, rec DispatchRecord) (DispatchRecord
 	}
 	cp := rec
 	vs.Dispatches = append([]*DispatchRecord{&cp}, vs.Dispatches...)
-	if len(vs.Dispatches) > 40 {
-		vs.Dispatches = vs.Dispatches[:40]
+	if len(vs.Dispatches) > 50 {
+		vs.Dispatches = vs.Dispatches[:50]
 	}
 	_ = s.saveDispatchesLocked(vs)
 	s.mu.Unlock()
 
-	s.Broadcast(vaultKey, map[string]any{
+	s.Broadcast(vaultKey, cp.AppID, map[string]any{
 		"type":     "dispatch_updated",
+		"app_id":   cp.AppID,
 		"dispatch": cp,
 	})
 	return cp, nil
@@ -1119,32 +767,40 @@ func (s *Store) UpdateDispatch(vaultKey, dispatchID, status, sessionID, reply, e
 	out := *target
 	s.mu.Unlock()
 
-	s.Broadcast(vaultKey, map[string]any{
+	s.Broadcast(vaultKey, out.AppID, map[string]any{
 		"type":     "dispatch_updated",
+		"app_id":   out.AppID,
 		"dispatch": out,
 	})
 	return out, true
 }
 
-func (s *Store) ListDispatches(vaultKey string, limit int) []DispatchRecord {
+func (s *Store) ListDispatches(vaultKey, appID string, limit int) []DispatchRecord {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	vs, ok := s.vaults[vaultKey]
 	if !ok {
 		return nil
 	}
-	if limit <= 0 || limit > len(vs.Dispatches) {
-		limit = len(vs.Dispatches)
-	}
-	out := make([]DispatchRecord, 0, limit)
-	for i := 0; i < limit; i++ {
-		out = append(out, *vs.Dispatches[i])
+	filterApp := strings.ToLower(strings.TrimSpace(appID))
+	out := []DispatchRecord{}
+	for _, d := range vs.Dispatches {
+		if filterApp != "" && d.AppID != filterApp {
+			continue
+		}
+		out = append(out, *d)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
 	}
 	return out
 }
 
-func (s *Store) Subscribe(vaultKey string) (<-chan map[string]any, func()) {
-	c := &sseClient{ch: make(chan map[string]any, 24)}
+func (s *Store) Subscribe(vaultKey, appID string) (<-chan map[string]any, func()) {
+	c := &sseClient{
+		appID: strings.ToLower(strings.TrimSpace(appID)),
+		ch:    make(chan map[string]any, 24),
+	}
 	s.mu.Lock()
 	s.subs[vaultKey] = append(s.subs[vaultKey], c)
 	s.mu.Unlock()
@@ -1163,32 +819,19 @@ func (s *Store) Subscribe(vaultKey string) (<-chan map[string]any, func()) {
 	return c.ch, unsub
 }
 
-func (s *Store) Broadcast(vaultKey string, payload map[string]any) {
+func (s *Store) Broadcast(vaultKey, appID string, payload map[string]any) {
 	s.mu.RLock()
 	clients := append([]*sseClient(nil), s.subs[vaultKey]...)
 	s.mu.RUnlock()
+	a := strings.ToLower(strings.TrimSpace(appID))
 	for _, c := range clients {
+		if c.appID != "" && a != "" && c.appID != a {
+			continue
+		}
 		select {
 		case c.ch <- payload:
 		default:
 		}
-	}
-}
-
-// ── Persistence Helpers ──
-
-func (s *Store) recountArticlesLocked(vs *vaultState) {
-	totalBySub := map[string]int{}
-	unreadBySub := map[string]int{}
-	for _, a := range vs.Articles {
-		totalBySub[a.SubscriptionID]++
-		if !a.Read {
-			unreadBySub[a.SubscriptionID]++
-		}
-	}
-	for _, sub := range vs.Subscriptions {
-		sub.ArticleCount = totalBySub[sub.ID]
-		sub.UnreadCount = unreadBySub[sub.ID]
 	}
 }
 
@@ -1200,17 +843,6 @@ func (s *Store) saveMetaLocked(vs *vaultState) error {
 	return writeAtomicJSON(filepath.Join(s.vaultDir(vs.Meta.VaultKey), "vault.json"), vs.Meta)
 }
 
-func (s *Store) saveCalendarLocked(vs *vaultState) error {
-	return writeAtomicJSON(filepath.Join(s.vaultDir(vs.Meta.VaultKey), "calendar.json"), calendarFile{Events: vs.Events})
-}
-
-func (s *Store) saveSubscriptionsLocked(vs *vaultState) error {
-	return writeAtomicJSON(filepath.Join(s.vaultDir(vs.Meta.VaultKey), "subscriptions.json"), subscriptionsFile{
-		Subscriptions: vs.Subscriptions,
-		Articles:      vs.Articles,
-	})
-}
-
 func (s *Store) saveDispatchesLocked(vs *vaultState) error {
 	return writeAtomicJSON(filepath.Join(s.vaultDir(vs.Meta.VaultKey), "dispatches.json"), dispatchesFile{
 		Dispatches: vs.Dispatches,
@@ -1218,12 +850,16 @@ func (s *Store) saveDispatchesLocked(vs *vaultState) error {
 }
 
 func writeAtomicJSON(path string, v any) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
+		return err
+	}
+	return writeRawAtomic(path, b)
+}
+
+func writeRawAtomic(path string, b []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	tmp := path + ".tmp"
@@ -1239,51 +875,4 @@ func randomTokenHex(nBytes int) string {
 		return fmt.Sprintf("%x", time.Now().UnixNano())
 	}
 	return hex.EncodeToString(b)
-}
-
-func parseFlexibleTime(raw string) (time.Time, error) {
-	s := strings.TrimSpace(raw)
-	layouts := []string{
-		time.RFC3339,
-		time.RFC3339Nano,
-		"2006-01-02T15:04:05",
-		"2006-01-02T15:04",
-		"2006-01-02 15:04:05",
-		"2006-01-02 15:04",
-		"2006-01-02",
-	}
-	for _, layout := range layouts {
-		if layout == time.RFC3339 || layout == time.RFC3339Nano {
-			if t, err := time.Parse(layout, s); err == nil {
-				return t, nil
-			}
-		} else {
-			if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
-				return t, nil
-			}
-		}
-	}
-	return time.Time{}, fmt.Errorf("unrecognized timestamp %q", raw)
-}
-
-func stripMarkdownPreview(md string) string {
-	lines := strings.Split(md, "\n")
-	var parts []string
-	for _, ln := range lines {
-		t := strings.TrimSpace(ln)
-		if t == "" || strings.HasPrefix(t, "```") || strings.HasPrefix(t, "---") {
-			continue
-		}
-		t = strings.TrimLeft(t, "#>-*+ ")
-		t = strings.ReplaceAll(t, "**", "")
-		t = strings.ReplaceAll(t, "`", "")
-		t = strings.TrimSpace(t)
-		if t != "" {
-			parts = append(parts, t)
-		}
-		if len(parts) >= 3 {
-			break
-		}
-	}
-	return strings.Join(parts, " ")
 }

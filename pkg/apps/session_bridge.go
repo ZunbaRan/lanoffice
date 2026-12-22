@@ -15,10 +15,9 @@ import (
 	"time"
 )
 
-// SessionBridge delivers interactive Artifacts App actions (Calendar conflict sync,
-// Subscription schedule provisioning, and on-demand feed runs) directly into the
-// Owner's bound Lawrence session (via Lawrence Daemon :19020 turn-gated API, with
-// standalone OpenCode CLI fallback).
+// SessionBridge delivers browser callbacks from any registered App Skill UI directly into the
+// Owner's bound Lawrence session (via Lawrence Daemon :19020 turn-gated API, with OpenCode fallback),
+// scoping instructions strictly to that single App Skill (`manifest.SkillID`).
 type SessionBridge struct {
 	Store    *Store
 	Resolver *OwnerResolver
@@ -31,195 +30,64 @@ func NewSessionBridge(store *Store, resolver *OwnerResolver) *SessionBridge {
 	}
 }
 
-// DispatchSubscriptionCreate notifies Lawrence that the user added or updated a Subscription
-// in the Subscriptions App, instructing Lawrence to provision a native `lawrence schedule`
-// recipe and immediately collect + publish the inaugural RSS evidence article.
-func (b *SessionBridge) DispatchSubscriptionCreate(meta VaultMeta, sub Subscription, appURL string) (DispatchRecord, error) {
-	srcText := "None specified (research authoritative sources matching the topic/prompt)"
-	if len(sub.Sources) > 0 {
-		srcText = strings.Join(sub.Sources, ", ")
+func (b *SessionBridge) Dispatch(meta VaultMeta, manifest AppManifest, req DispatchRequest, appURL string) (DispatchRecord, error) {
+	action := strings.TrimSpace(req.Action)
+	if action == "" {
+		action = "user_submit"
 	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = fmt.Sprintf("%s · %s", manifest.TitleEN, action)
+	}
+
 	var prompt strings.Builder
 	if meta.ActiveBinding.ThreadID != "" {
 		prompt.WriteString(fmt.Sprintf("[Gateway Thread %s]\n", meta.ActiveBinding.ThreadID))
 	}
-	prompt.WriteString(fmt.Sprintf("[Artifacts App · Subscriptions] Track %q in the Subscriptions App.\n\n", sub.Title))
-	prompt.WriteString("Subscription Details (already saved in the Owner's Subscriptions Vault):\n")
-	prompt.WriteString(fmt.Sprintf("- Vault Key: `%s`\n", meta.VaultKey))
-	prompt.WriteString(fmt.Sprintf("- Subscription ID: `%s`\n", sub.ID))
-	prompt.WriteString(fmt.Sprintf("- Title: %s\n", sub.Title))
-	prompt.WriteString(fmt.Sprintf("- Monitoring Prompt / Topic: %s\n", sub.Prompt))
-	prompt.WriteString(fmt.Sprintf("- Target URLs / Sources: %s\n", srcText))
-	prompt.WriteString(fmt.Sprintf("- Schedule Rule: `%s` (Timezone: `%s`, %s)\n", sub.CronExpr, sub.Timezone, sub.HumanSchedule))
+	prompt.WriteString(fmt.Sprintf("[Artifacts App Callback · Skill: %s · App: %s · Action: %s]\n", manifest.SkillID, manifest.ID, action))
+	prompt.WriteString(fmt.Sprintf("IMPORTANT: Handle this request using ONLY the `%s` skill. Always pass `--vault %s` when running `artifacts-app` CLI commands for this Owner.\n\n", manifest.SkillID, meta.VaultKey))
+	prompt.WriteString(fmt.Sprintf("- Owner Vault: `%s` (%s)\n", meta.VaultKey, meta.DisplayName))
+	prompt.WriteString(fmt.Sprintf("- App ID: `%s` (Skill: `%s`)\n", manifest.ID, manifest.SkillID))
+	if strings.TrimSpace(req.InstanceID) != "" {
+		prompt.WriteString(fmt.Sprintf("- Instance ID: `%s`\n", strings.TrimSpace(req.InstanceID)))
+	}
+	if strings.TrimSpace(req.TargetID) != "" {
+		prompt.WriteString(fmt.Sprintf("- Target Item ID: `%s`\n", strings.TrimSpace(req.TargetID)))
+	}
 	if appURL != "" {
-		prompt.WriteString(fmt.Sprintf("- Subscriptions App URL: %s\n", appURL))
+		prompt.WriteString(fmt.Sprintf("- App URL: %s\n", appURL))
 	}
-	prompt.WriteString("\nRequired Actions:\n")
-	if sub.LawrenceScheduleID != "" {
-		prompt.WriteString(fmt.Sprintf("1. Update existing Lawrence schedule recipe `%s` via `lawrence schedule edit %s --cron %q --cron-timezone %q -t %q -b <recipe-body>` (or recreate if missing).\n",
-			sub.LawrenceScheduleID, sub.LawrenceScheduleID, sub.CronExpr, sub.Timezone, "[Subscription] "+sub.Title))
-	} else {
-		schedFlags := fmt.Sprintf(`--cron %q --cron-timezone %q`, sub.CronExpr, sub.Timezone)
-		if meta.ActiveBinding.ThreadID != "" {
-			schedFlags += fmt.Sprintf(" --thread %s", meta.ActiveBinding.ThreadID)
-		}
-		if meta.ActiveBinding.ContactID > 0 {
-			schedFlags += fmt.Sprintf(" --gateway-contact-id %d", meta.ActiveBinding.ContactID)
-		}
-		prompt.WriteString(fmt.Sprintf("1. Create a recurring Lawrence schedule recipe via `lawrence schedule create -t %q %s -b <recipe-body> --json`, where `<recipe-body>` describes the per-fire research task and runs `artifacts-app sub publish --vault %s --sub %s --title \"<Headline>\" --summary \"<2-sentence digest>\" --content-file <markdown-path> --sources '<json-array>'`.\n",
-			"[Subscription] "+sub.Title, schedFlags, meta.VaultKey, sub.ID))
-		prompt.WriteString(fmt.Sprintf("2. Link the returned schedule recipe ID back to this subscription: `artifacts-app sub update %s --vault %s --schedule-id <recipe-id> --status active`.\n",
-			sub.ID, meta.VaultKey))
+	if strings.TrimSpace(req.Prompt) != "" {
+		prompt.WriteString("\nApp Instruction:\n")
+		prompt.WriteString(strings.TrimSpace(req.Prompt))
+		prompt.WriteString("\n")
 	}
-	prompt.WriteString(fmt.Sprintf("3. Gather fresh evidence now for %q, write a well-structured Markdown synthesis article with cited sources, and publish the inaugural issue immediately via `artifacts-app sub publish --vault %s --sub %s ...` so it appears in the RSS feed right away.\n",
-		sub.Title, meta.VaultKey, sub.ID))
-	if meta.ActiveBinding.ThreadID != "" {
-		prompt.WriteString(fmt.Sprintf("4. Send a brief confirmation (including the schedule summary and Subscriptions App link) to the user via `lawrence gateway send --thread %s -t \"...\"`.\n", meta.ActiveBinding.ThreadID))
-	}
-
-	rec, err := b.Store.AddDispatch(meta.VaultKey, DispatchRecord{
-		AppID:    AppSubscriptions,
-		Action:   "subscription_create",
-		TargetID: sub.ID,
-		Title:    fmt.Sprintf("Track %q (%s)", sub.Title, sub.HumanSchedule),
-		Prompt:   prompt.String(),
-		ThreadID: meta.ActiveBinding.ThreadID,
-		Status:   "queued",
-	})
-	if err != nil {
-		return DispatchRecord{}, err
-	}
-	go b.executeAsync(meta, rec)
-	return rec, nil
-}
-
-// DispatchSubscriptionRunNow triggers an immediate on-demand evidence collection & article synthesis for a Subscription.
-func (b *SessionBridge) DispatchSubscriptionRunNow(meta VaultMeta, sub Subscription, appURL string) (DispatchRecord, error) {
-	srcText := "None specified"
-	if len(sub.Sources) > 0 {
-		srcText = strings.Join(sub.Sources, ", ")
-	}
-	var prompt strings.Builder
-	if meta.ActiveBinding.ThreadID != "" {
-		prompt.WriteString(fmt.Sprintf("[Gateway Thread %s]\n", meta.ActiveBinding.ThreadID))
-	}
-	prompt.WriteString(fmt.Sprintf("[Artifacts App · Subscriptions] Run an immediate intelligence update for subscription %q (`%s`).\n\n", sub.Title, sub.ID))
-	prompt.WriteString(fmt.Sprintf("- Vault Key: `%s`\n", meta.VaultKey))
-	prompt.WriteString(fmt.Sprintf("- Monitoring Prompt: %s\n", sub.Prompt))
-	prompt.WriteString(fmt.Sprintf("- Target URLs / Sources: %s\n", srcText))
-	prompt.WriteString(fmt.Sprintf("\nPlease research the latest developments and evidence, synthesize a comprehensive Markdown article with citations, and publish it into the feed using:\n`artifacts-app sub publish --vault %s --sub %s --title \"<Headline>\" --summary \"<2-sentence summary>\" --content-file <report.md> --sources '<json>'`\n", meta.VaultKey, sub.ID))
-	if meta.ActiveBinding.ThreadID != "" {
-		prompt.WriteString(fmt.Sprintf("When published, notify the user briefly via `lawrence gateway send --thread %s -t \"...\"` (include %s).\n", meta.ActiveBinding.ThreadID, appURL))
-	}
-
-	rec, err := b.Store.AddDispatch(meta.VaultKey, DispatchRecord{
-		AppID:    AppSubscriptions,
-		Action:   "subscription_run",
-		TargetID: sub.ID,
-		Title:    fmt.Sprintf("Collect latest issue for %q", sub.Title),
-		Prompt:   prompt.String(),
-		ThreadID: meta.ActiveBinding.ThreadID,
-		Status:   "queued",
-	})
-	if err != nil {
-		return DispatchRecord{}, err
-	}
-	go b.executeAsync(meta, rec)
-	return rec, nil
-}
-
-// DispatchSubscriptionStatusChange notifies Lawrence to pause/enable/remove the underlying `lawrence schedule` recipe.
-func (b *SessionBridge) DispatchSubscriptionStatusChange(meta VaultMeta, sub Subscription, operation string) (DispatchRecord, error) {
-	if strings.TrimSpace(sub.LawrenceScheduleID) == "" {
-		return DispatchRecord{}, nil
-	}
-	var prompt strings.Builder
-	if meta.ActiveBinding.ThreadID != "" {
-		prompt.WriteString(fmt.Sprintf("[Gateway Thread %s]\n", meta.ActiveBinding.ThreadID))
-	}
-	cmdHint := fmt.Sprintf("lawrence schedule %s %s", operation, sub.LawrenceScheduleID)
-	prompt.WriteString(fmt.Sprintf("[Artifacts App · Subscriptions] The user updated subscription %q (`%s`) in the Subscriptions App: action `%s`.\nPlease run `%s` so the Lawrence background schedule stays in sync.\n",
-		sub.Title, sub.ID, operation, cmdHint))
-
-	rec, err := b.Store.AddDispatch(meta.VaultKey, DispatchRecord{
-		AppID:    AppSubscriptions,
-		Action:   "subscription_toggle",
-		TargetID: sub.ID,
-		Title:    fmt.Sprintf("Sync schedule (%s) for %q", operation, sub.Title),
-		Prompt:   prompt.String(),
-		ThreadID: meta.ActiveBinding.ThreadID,
-		Status:   "queued",
-	})
-	if err != nil {
-		return DispatchRecord{}, err
-	}
-	go b.executeAsync(meta, rec)
-	return rec, nil
-}
-
-// DispatchCalendarSync sends the Owner's explicit "Sync & Check Conflicts" request from the Calendar UI to Lawrence.
-func (b *SessionBridge) DispatchCalendarSync(meta VaultMeta, note string, fromISO, toISO, appURL string) (DispatchRecord, error) {
-	events, _ := b.Store.ListEvents(meta.VaultKey, fromISO, toISO, "", "scheduled")
-	conflicts, _ := b.Store.DetectConflicts(meta.VaultKey, fromISO, toISO)
-
-	var prompt strings.Builder
-	if meta.ActiveBinding.ThreadID != "" {
-		prompt.WriteString(fmt.Sprintf("[Gateway Thread %s]\n", meta.ActiveBinding.ThreadID))
-	}
-	prompt.WriteString("[Artifacts App · Calendar] The user clicked \"Sync & Check with Lawrence\" in their personal Calendar App.\n\n")
-	prompt.WriteString(fmt.Sprintf("- Vault Key: `%s`\n", meta.VaultKey))
-	if appURL != "" {
-		prompt.WriteString(fmt.Sprintf("- Calendar App URL: %s\n", appURL))
-	}
-	if strings.TrimSpace(note) != "" {
-		prompt.WriteString(fmt.Sprintf("- User Request / Note: %s\n", strings.TrimSpace(note)))
-	} else {
-		prompt.WriteString("- User Request / Note: Review upcoming schedule, highlight any conflicts or tight deadlines, and suggest adjustments.\n")
-	}
-	prompt.WriteString(fmt.Sprintf("- Active Scheduled Events in Window: %d (Detected Overlaps: %d)\n", len(events), len(conflicts)))
-	if len(conflicts) > 0 {
-		prompt.WriteString("\nDetected Time Conflicts:\n")
-		for i, c := range conflicts {
-			if i >= 10 {
-				break
-			}
-			prompt.WriteString(fmt.Sprintf("  %d. %q (%s – %s) overlaps %q (%s – %s) by %d min\n",
-				i+1, c.EventA.Title, c.EventA.StartAt, c.EventA.EndAt, c.EventB.Title, c.EventB.StartAt, c.EventB.EndAt, c.OverlapMinutes))
-		}
-	}
-	if len(events) > 0 {
-		prompt.WriteString("\nUpcoming Events Snapshot:\n")
-		for i, ev := range events {
-			if i >= 20 {
-				prompt.WriteString(fmt.Sprintf("  ... (+%d more; run `artifacts-app calendar list --vault %s` to inspect all)\n", len(events)-i, meta.VaultKey))
-				break
-			}
-			prompt.WriteString(fmt.Sprintf("  - [%s] %s | %s -> %s (%s)\n", ev.ID, ev.Title, ev.StartAt, ev.EndAt, ev.Category))
-		}
-	}
-	prompt.WriteString(fmt.Sprintf("\nIf the user asked to add, reschedule, or clean up events, execute `artifacts-app calendar add|update|delete --vault %s ...` directly. ", meta.VaultKey))
-	if meta.ActiveBinding.ThreadID != "" {
-		prompt.WriteString(fmt.Sprintf("Also send your concise schedule review / confirmation to the user via `lawrence gateway send --thread %s -t \"...\"`.\n", meta.ActiveBinding.ThreadID))
-	} else {
-		prompt.WriteString("Reply concisely with your conflict review and actions taken.\n")
-	}
-
-	title := "Sync Calendar & Check Conflicts"
-	if strings.TrimSpace(note) != "" {
-		r := []rune(strings.TrimSpace(note))
-		if len(r) > 42 {
-			title = string(r[:42]) + "…"
+	if len(req.Payload) > 0 && strings.TrimSpace(string(req.Payload)) != "" && strings.TrimSpace(string(req.Payload)) != "null" {
+		var pretty bytes.Buffer
+		if json.Indent(&pretty, req.Payload, "", "  ") == nil {
+			prompt.WriteString("\nSubmitted JSON Payload:\n```json\n")
+			prompt.WriteString(pretty.String())
+			prompt.WriteString("\n```\n")
 		} else {
-			title = string(r)
+			prompt.WriteString("\nSubmitted Payload:\n")
+			prompt.WriteString(string(req.Payload))
+			prompt.WriteString("\n")
 		}
 	}
+	if meta.ActiveBinding.ThreadID != "" {
+		prompt.WriteString(fmt.Sprintf("\nChannel Notification Rule: After completing the `%s` actions, send a concise confirmation back to the user via `lawrence gateway send --thread %s -t \"...\"`.\n", manifest.SkillID, meta.ActiveBinding.ThreadID))
+	}
+
 	rec, err := b.Store.AddDispatch(meta.VaultKey, DispatchRecord{
-		AppID:    AppCalendar,
-		Action:   "calendar_sync",
-		Title:    title,
-		Prompt:   prompt.String(),
-		ThreadID: meta.ActiveBinding.ThreadID,
-		Status:   "queued",
+		AppID:      manifest.ID,
+		SkillID:    manifest.SkillID,
+		InstanceID: strings.TrimSpace(req.InstanceID),
+		Action:     action,
+		TargetID:   strings.TrimSpace(req.TargetID),
+		Title:      title,
+		Prompt:     prompt.String(),
+		ThreadID:   meta.ActiveBinding.ThreadID,
+		Status:     "queued",
 	})
 	if err != nil {
 		return DispatchRecord{}, err
@@ -232,17 +100,14 @@ func (b *SessionBridge) executeAsync(meta VaultMeta, rec DispatchRecord) {
 	sessionID, workDir, isChannel := b.resolveTargetSession(meta.ActiveBinding)
 	b.Store.UpdateDispatch(meta.VaultKey, rec.ID, "running", sessionID, "", "")
 
-	// Primary path: Lawrence Daemon turn-gated session endpoint (:19020/api/opencode/session/:id/message)
 	if sessionID != "" && workDir != "" && b.Resolver != nil && b.Resolver.DaemonURL != "" {
 		reply, err := b.postToLawrenceSession(sessionID, workDir, rec.Prompt, isChannel)
 		if err == nil {
 			b.Store.UpdateDispatch(meta.VaultKey, rec.ID, "done", sessionID, reply, "")
 			return
 		}
-		// Fall through to standalone OpenCode CLI fallback if Lawrence daemon returned an error
 	}
 
-	// Fallback path: Standalone `opencode run --attach`
 	reply, sid, err := b.runStandaloneOpenCode(workDir, sessionID, rec.Prompt)
 	if err != nil {
 		b.Store.UpdateDispatch(meta.VaultKey, rec.ID, "error", sessionID, "", err.Error())
@@ -277,7 +142,6 @@ func (b *SessionBridge) resolveTargetSession(binding SessionBinding) (sessionID 
 			workDir = dir
 		}
 		if workDir == "" {
-			// Fall back to active workspace on Lawrence daemon if available
 			workDir = b.fetchDefaultWorkspaceDir()
 		}
 		if sessionID == "" && workDir != "" {
@@ -378,7 +242,6 @@ func (b *SessionBridge) postToLawrenceSession(sessionID, workDir, prompt string,
 		return "", fmt.Errorf("lawrence session post returned %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
 	}
 
-	// Poll session messages until the new assistant message completes (all tool parts finished + text or finish time set).
 	deadline := time.Now().Add(4 * time.Minute)
 	for time.Now().Before(deadline) {
 		time.Sleep(1800 * time.Millisecond)

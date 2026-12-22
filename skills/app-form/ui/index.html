@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<title>Interactive Form</title>
+<style>
+:root {
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --surface-2: #f1f5f9;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --text-2: #475569;
+  --text-3: #64748b;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-soft: #eef2ff;
+  --danger: #e11d48;
+  --danger-soft: #fff1f2;
+  --success: #059669;
+  --success-soft: #ecfdf5;
+  --radius: 14px;
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
+  --shadow-lg: 0 20px 44px rgba(15, 23, 42, 0.14);
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "PingFang SC", "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  font-family: var(--font); background: var(--bg); color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font-family: inherit; }
+
+.shell { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+.topbar {
+  height: 54px; min-height: 54px; background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 16px; gap: 10px; z-index: 20;
+}
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15.5px; cursor: pointer; white-space: nowrap; }
+.brand-icon {
+  width: 30px; height: 30px; border-radius: 8px; background: var(--primary-soft);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 16px;
+}
+.top-actions { display: flex; align-items: center; gap: 8px; }
+.owner-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border); font-size: 12px; color: var(--text-2);
+}
+.owner-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+.agent-pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px;
+  border: 1px solid #c7d2fe; background: var(--primary-soft); color: var(--primary);
+  font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.agent-pill.busy .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); animation: pulse 1.2s infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+.lang-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.lang-btn { border: none; background: transparent; padding: 5px 8px; font-size: 12px; font-weight: 600; color: var(--text-3); cursor: pointer; white-space: nowrap; }
+.lang-btn.active { background: var(--text); color: #fff; }
+
+.scroll-area { flex: 1; overflow-y: auto; padding: 24px 16px 110px; }
+.center-wrap { max-width: 660px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 26px 28px; box-shadow: var(--shadow-sm);
+}
+.form-badge {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 650;
+  padding: 3px 10px; border-radius: 999px; background: var(--primary-soft); color: var(--primary);
+}
+.form-badge.done { background: var(--success-soft); color: var(--success); }
+.form-h1 { font-size: 22px; font-weight: 800; margin: 12px 0 6px; line-height: 1.3; }
+.form-desc { font-size: 14.5px; color: var(--text-2); line-height: 1.6; margin: 0; }
+
+.fields { display: flex; flex-direction: column; gap: 20px; margin-top: 22px; }
+.f-block { display: flex; flex-direction: column; gap: 7px; }
+.f-label { font-size: 14px; font-weight: 650; color: var(--text); display: flex; align-items: center; gap: 5px; }
+.req-star { color: var(--danger); }
+.f-help { font-size: 12.5px; color: var(--text-3); margin-top: -2px; }
+.f-err { font-size: 12.5px; color: var(--danger); font-weight: 600; }
+
+.inp, .sel, .txt {
+  border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px;
+  font-size: 14.5px; color: var(--text); background: var(--surface); outline: none; width: 100%;
+  transition: border-color 0.14s ease;
+}
+.inp:focus, .sel:focus, .txt:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12); }
+.inp.invalid, .sel.invalid, .txt.invalid { border-color: var(--danger); background: #fffafa; }
+.txt { min-height: 96px; resize: vertical; line-height: 1.55; }
+
+/* Touch-Friendly Option Cards (Radio & Multiselect) */
+.opt-list { display: flex; flex-direction: column; gap: 8px; }
+.opt-card {
+  border: 1.5px solid var(--border); border-radius: 11px; padding: 12px 14px;
+  background: var(--surface); cursor: pointer; display: flex; align-items: flex-start; gap: 11px;
+  transition: all 0.13s ease; text-align: left; width: 100%;
+}
+.opt-card:hover { border-color: #a5b4fc; background: #fafbff; }
+.opt-card.selected { border-color: var(--primary); background: var(--primary-soft); }
+.opt-indicator {
+  width: 19px; height: 19px; min-width: 19px; border-radius: 50%;
+  border: 2px solid #94a3b8; margin-top: 1px; display: flex; align-items: center; justify-content: center;
+}
+.opt-card.multi .opt-indicator { border-radius: 5px; }
+.opt-card.selected .opt-indicator { border-color: var(--primary); background: var(--primary); color: #fff; font-size: 11px; font-weight: 800; }
+.opt-title { font-size: 14px; font-weight: 650; color: var(--text); }
+.opt-desc { font-size: 12.5px; color: var(--text-2); margin-top: 2px; line-height: 1.45; }
+
+/* Switch row */
+.switch-row {
+  border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer;
+}
+.toggle-track {
+  width: 44px; height: 25px; border-radius: 999px; background: #cbd5e1;
+  position: relative; transition: background 0.18s ease; flex-shrink: 0;
+}
+.toggle-track.on { background: var(--primary); }
+.toggle-thumb {
+  width: 21px; height: 21px; border-radius: 50%; background: #fff;
+  position: absolute; top: 2px; left: 2px; transition: transform 0.18s ease;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+}
+.toggle-track.on .toggle-thumb { transform: translateX(19px); }
+
+.btn {
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font-size: 14px; font-weight: 650; padding: 10px 18px; border-radius: 10px;
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+}
+.btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--primary-hover); }
+.btn-sm { padding: 6px 11px; font-size: 12.5px; border-radius: 8px; }
+
+.submit-bar {
+  margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+}
+
+.receipt-box {
+  background: var(--surface); border: 1.5px solid #a7f3d0; border-radius: var(--radius);
+  padding: 22px 24px; display: flex; flex-direction: column; gap: 12px;
+}
+.receipt-reply {
+  padding: 12px 14px; background: var(--surface-2); border-radius: 10px;
+  font-size: 13.5px; line-height: 1.6; color: var(--text-2); white-space: pre-wrap;
+}
+
+/* Inbox list when opened without ?id= */
+.inbox-item {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  padding: 16px 18px; display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; cursor: pointer; transition: border-color 0.14s ease;
+}
+.inbox-item:hover { border-color: var(--primary); }
+
+.drawer { position: fixed; top: 54px; right: 0; bottom: 0; width: 350px; max-width: 100vw; background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); z-index: 45; display: flex; flex-direction: column; }
+.modal-head { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; font-weight: 700; }
+.drawer-body { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.d-card { border: 1px solid var(--border); border-radius: 10px; padding: 11px; font-size: 12.5px; background: #fafbfd; }
+
+@media (max-width: 768px) {
+  .owner-pill { display: none; }
+  .scroll-area { padding: 12px 12px 104px; }
+  .card { padding: 18px 16px; border-radius: 12px; }
+  .form-h1 { font-size: 19px; }
+  .inp, .sel, .txt { font-size: 16px; }
+  .submit-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; margin: 0;
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); z-index: 30;
+  }
+  .submit-bar .btn-primary { width: 100%; padding: 13px; font-size: 15px; }
+}
+</style>
+</head>
+<body>
+<div id="app" class="shell"></div>
+<script>
+(() => {
+  const rt = window.appRuntime;
+
+  const I18N = {
+    en: {
+      appTitle: "Interactive Form",
+      allForms: "← All Forms",
+      pending: "Awaiting Input",
+      submitted: "Submitted",
+      requiredErr: "This field is required",
+      selectPh: "Select an option...",
+      submitDefault: "✦ Submit & Send to Lawrence",
+      submitting: "Sending to Lawrence…",
+      receiptTitle: "Submitted to Lawrence Session",
+      receiptRunning: "Lawrence is processing your submission…",
+      receiptDone: "Lawrence received and processed your answers.",
+      editAnswers: "Modify & Resubmit",
+      emptyTitle: "No forms yet",
+      emptyDesc: "When Lawrence needs structured information, options, or approvals from you, the interactive form will appear here.",
+      drawerTitle: "Lawrence Activity",
+      noDispatches: "No form submissions dispatched yet."
+    },
+    zh: {
+      appTitle: "交互表单",
+      allForms: "← 全部表单",
+      pending: "待填写",
+      submitted: "已提交",
+      requiredErr: "此项为必填项",
+      selectPh: "请选择…",
+      submitDefault: "✦ 提交并发送给 Lawrence",
+      submitting: "正在发送给 Lawrence…",
+      receiptTitle: "已发送至 Lawrence 会话",
+      receiptRunning: "Lawrence 正在处理你提交的内容…",
+      receiptDone: "Lawrence 已接收并处理本次提交。",
+      editAnswers: "修改并重新提交",
+      emptyTitle: "暂无交互表单",
+      emptyDesc: "当 Lawrence 需要向你采集结构化信息或确认多选方案时，生成的表单会显示在这里。",
+      drawerTitle: "Lawrence 会话记录",
+      noDispatches: "暂无表单提交记录。"
+    }
+  };
+
+  const esc = s => String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  function t(k) { const l = rt.getLang(); return (I18N[l] && I18N[l][k]) || I18N.en[k] || k; }
+
+  const state = {
+    forms: [],
+    activeId: rt.instanceId || "",
+    values: {},
+    errors: {},
+    editingSubmitted: false,
+    submitting: false,
+    lastDispatchId: "",
+    drawer: false
+  };
+
+  async function load() {
+    const forms = await rt.storage.listCollection("forms");
+    forms.sort((a, b) => (b.created_at_ms || 0) - (a.created_at_ms || 0));
+    state.forms = forms;
+    if (!state.activeId && forms.length === 1) state.activeId = forms[0].id;
+    initValuesForActive();
+    render();
+  }
+
+  function activeForm() {
+    return state.forms.find(f => f.id === state.activeId) || null;
+  }
+
+  function initValuesForActive() {
+    const f = activeForm();
+    if (!f) return;
+    if (Object.keys(state.values).length > 0 && state.values.__formId === f.id) return;
+    const vals = { __formId: f.id };
+    const saved = f.last_values || {};
+    (f.fields || []).forEach(fd => {
+      if (saved[fd.id] !== undefined) vals[fd.id] = saved[fd.id];
+      else if (fd.default !== undefined) vals[fd.id] = fd.default;
+      else if (fd.type === "multiselect" || fd.type === "checkbox") vals[fd.id] = [];
+      else if (fd.type === "switch") vals[fd.id] = false;
+      else vals[fd.id] = "";
+    });
+    state.values = vals;
+    state.errors = {};
+  }
+
+  function normOptions(opts) {
+    return (opts || []).map(o => typeof o === "string" ? { value: o, label: o, description: "" } : { value: String(o.value ?? o.label), label: String(o.label ?? o.value), description: o.description || "" });
+  }
+
+  function syncDOMInputs() {
+    const f = activeForm();
+    if (!f) return;
+    (f.fields || []).forEach(fd => {
+      const el = document.getElementById("fld-" + fd.id);
+      if (el && (fd.type === "text" || fd.type === "textarea" || fd.type === "number" || fd.type === "date" || fd.type === "datetime" || fd.type === "select" || !fd.type)) {
+        state.values[fd.id] = fd.type === "number" && el.value !== "" ? Number(el.value) : el.value;
+      }
+    });
+  }
+
+  async function submitForm() {
+    syncDOMInputs();
+    const f = activeForm();
+    if (!f || state.submitting) return;
+
+    const errs = {};
+    const cleanAnswers = {};
+    const labeledSummary = [];
+    (f.fields || []).forEach(fd => {
+      const v = state.values[fd.id];
+      const empty = v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+      if (fd.required && empty) errs[fd.id] = t("requiredErr");
+      cleanAnswers[fd.id] = v;
+      labeledSummary.push(`- ${fd.label || fd.id}: ${Array.isArray(v) ? v.join(", ") : String(v ?? "")}`);
+    });
+    state.errors = errs;
+    if (Object.keys(errs).length > 0) {
+      render();
+      const firstErr = document.querySelector(".f-err");
+      if (firstErr) firstErr.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+
+    state.submitting = true;
+    render();
+    try {
+      const subId = "fsub_" + Math.random().toString(36).slice(2, 10);
+      const now = Date.now();
+      await rt.storage.upsertItem("submissions", {
+        id: subId,
+        form_id: f.id,
+        form_title: f.title,
+        answers: cleanAnswers,
+        submitted_at_ms: now
+      }, { prepend: true });
+      await rt.storage.patchItem("forms", f.id, {
+        status: "submitted",
+        last_values: cleanAnswers,
+        submitted_at_ms: now
+      });
+
+      const disp = await rt.sendToLawrence({
+        action: "form_submit",
+        instanceId: f.id,
+        targetId: f.id,
+        title: `Form submitted: "${f.title}"`,
+        prompt: `The user completed and submitted interactive form "${f.title}" (form_id: \`${f.id}\`, submission_id: \`${subId}\`, vault: \`${rt.owner.vault_key}\`).\n` +
+          (f.context_instruction ? `Follow-up Objective: ${f.context_instruction}\n` : "") +
+          `\nSubmitted Answers:\n${labeledSummary.join("\n")}`,
+        payload: { form_id: f.id, form_title: f.title, submission_id: subId, answers: cleanAnswers }
+      });
+      state.lastDispatchId = disp ? disp.id : "";
+      state.editingSubmitted = false;
+      await load();
+    } finally {
+      state.submitting = false;
+      render();
+    }
+  }
+
+  function renderField(fd) {
+    const val = state.values[fd.id];
+    const err = state.errors[fd.id];
+    const req = fd.required ? `<span class="req-star">*</span>` : "";
+    const help = fd.description ? `<div class="f-help">${esc(fd.description)}</div>` : "";
+    const errHTML = err ? `<div class="f-err">${esc(err)}</div>` : "";
+    let ctrl = "";
+
+    switch (fd.type) {
+      case "textarea":
+        ctrl = `<textarea class="txt ${err ? "invalid" : ""}" id="fld-${esc(fd.id)}" placeholder="${esc(fd.placeholder || "")}">${esc(val || "")}</textarea>`;
+        break;
+      case "number":
+        ctrl = `<input class="inp ${err ? "invalid" : ""}" type="number" id="fld-${esc(fd.id)}" value="${esc(val ?? "")}" placeholder="${esc(fd.placeholder || "")}" />`;
+        break;
+      case "date":
+        ctrl = `<input class="inp ${err ? "invalid" : ""}" type="date" id="fld-${esc(fd.id)}" value="${esc(val || "")}" />`;
+        break;
+      case "datetime":
+        ctrl = `<input class="inp ${err ? "invalid" : ""}" type="datetime-local" id="fld-${esc(fd.id)}" value="${esc(val || "")}" />`;
+        break;
+      case "select": {
+        const opts = normOptions(fd.options);
+        ctrl = `<select class="sel ${err ? "invalid" : ""}" id="fld-${esc(fd.id)}"><option value="">${esc(t("selectPh"))}</option>${opts.map(o => `<option value="${esc(o.value)}" ${String(val) === o.value ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select>`;
+        break;
+      }
+      case "radio": {
+        const opts = normOptions(fd.options);
+        ctrl = `<div class="opt-list">${opts.map(o => {
+          const on = String(val) === o.value;
+          return `<button type="button" class="opt-card ${on ? "selected" : ""}" data-act="radio" data-fid="${esc(fd.id)}" data-v="${esc(o.value)}"><span class="opt-indicator">${on ? "•" : ""}</span><div><div class="opt-title">${esc(o.label)}</div>${o.description ? `<div class="opt-desc">${esc(o.description)}</div>` : ""}</div></button>`;
+        }).join("")}</div>`;
+        break;
+      }
+      case "multiselect":
+      case "checkbox": {
+        const arr = Array.isArray(val) ? val : [];
+        const opts = normOptions(fd.options);
+        ctrl = `<div class="opt-list">${opts.map(o => {
+          const on = arr.includes(o.value);
+          return `<button type="button" class="opt-card multi ${on ? "selected" : ""}" data-act="multi" data-fid="${esc(fd.id)}" data-v="${esc(o.value)}"><span class="opt-indicator">${on ? "✓" : ""}</span><div><div class="opt-title">${esc(o.label)}</div>${o.description ? `<div class="opt-desc">${esc(o.description)}</div>` : ""}</div></button>`;
+        }).join("")}</div>`;
+        break;
+      }
+      case "switch": {
+        const on = !!val;
+        return `<div class="f-block"><div class="switch-row" data-act="sw" data-fid="${esc(fd.id)}"><div><div class="f-label">${esc(fd.label || fd.id)}</div>${fd.description ? `<div class="f-help" style="margin-top:2px">${esc(fd.description)}</div>` : ""}</div><div class="toggle-track ${on ? "on" : ""}"><div class="toggle-thumb"></div></div></div></div>`;
+      }
+      default:
+        ctrl = `<input class="inp ${err ? "invalid" : ""}" type="text" id="fld-${esc(fd.id)}" value="${esc(val || "")}" placeholder="${esc(fd.placeholder || "")}" />`;
+    }
+    return `<div class="f-block"><label class="f-label" for="fld-${esc(fd.id)}"><span>${esc(fd.label || fd.id)}</span>${req}</label>${help}${ctrl}${errHTML}</div>`;
+  }
+
+  function render() {
+    const lang = rt.getLang();
+    const dispatches = rt.getDispatches();
+    const busy = dispatches.filter(d => d.status === "running" || d.status === "queued").length;
+    const ownerText = rt.owner.owner_name ? `Owner: ${rt.owner.owner_name}` : (rt.owner.display_name || "Personal");
+    const f = activeForm();
+
+    let content = "";
+    if (!f) {
+      if (!state.forms.length) {
+        content = `<div class="card" style="text-align:center;padding:48px 20px"><div style="font-size:38px;margin-bottom:10px">📋</div><div style="font-size:16px;font-weight:700;margin-bottom:6px">${esc(t("emptyTitle"))}</div><div style="font-size:13.5px;color:var(--text-3);max-width:380px;margin:0 auto">${esc(t("emptyDesc"))}</div></div>`;
+      } else {
+        content = state.forms.map(item => `
+          <div class="inbox-item" data-act="pick-form" data-id="${esc(item.id)}">
+            <div>
+              <div style="font-size:15.5px;font-weight:700">${esc((item.icon || "📋") + " " + item.title)}</div>
+              ${item.description ? `<div style="font-size:13px;color:var(--text-2);margin-top:3px">${esc(item.description)}</div>` : ""}
+            </div>
+            <span class="form-badge ${item.status === "submitted" ? "done" : ""}">${esc(item.status === "submitted" ? t("submitted") : t("pending"))}</span>
+          </div>
+        `).join("");
+      }
+    } else if (f.status === "submitted" && !state.editingSubmitted) {
+      const disp = dispatches.find(d => d.id === state.lastDispatchId || d.target_id === f.id);
+      const isRun = disp && (disp.status === "running" || disp.status === "queued");
+      const summaryRows = (f.fields || []).map(fd => {
+        const v = (f.last_values || {})[fd.id];
+        const dispVal = Array.isArray(v) ? v.join(", ") : (typeof v === "boolean" ? (v ? "Yes" : "No") : String(v ?? "—"));
+        return `<div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13.5px"><span style="color:var(--text-3)">${esc(fd.label || fd.id)}</span><strong style="text-align:right">${esc(dispVal)}</strong></div>`;
+      }).join("");
+      content = `
+        ${state.forms.length > 1 ? `<div><button class="btn btn-sm" data-act="back-list">${esc(t("allForms"))}</button></div>` : ""}
+        <div class="receipt-box">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <div style="font-size:17px;font-weight:800;color:var(--success)">✓ ${esc(t("receiptTitle"))}</div>
+            <button class="btn btn-sm" data-act="edit-again">${esc(t("editAnswers"))}</button>
+          </div>
+          <div style="font-size:15px;font-weight:700">${esc(f.title)}</div>
+          <div>${summaryRows}</div>
+          <div class="receipt-reply">${esc(isRun ? ("⏳ " + t("receiptRunning")) : ((disp && disp.reply) ? disp.reply : t("receiptDone")))}</div>
+        </div>
+      `;
+    } else {
+      const submitText = state.submitting ? t("submitting") : (f.submit_label ? ("✦ " + f.submit_label) : t("submitDefault"));
+      content = `
+        ${state.forms.length > 1 ? `<div><button class="btn btn-sm" data-act="back-list">${esc(t("allForms"))}</button></div>` : ""}
+        <div class="card">
+          <span class="form-badge">${esc((f.icon || "📋") + " " + (f.status === "submitted" ? t("submitted") : t("pending")))}</span>
+          <h1 class="form-h1">${esc(f.title)}</h1>
+          ${f.description ? `<p class="form-desc">${esc(f.description)}</p>` : ""}
+          <div class="fields">${(f.fields || []).map(renderField).join("")}</div>
+          <div class="submit-bar">
+            <button class="btn btn-primary" data-act="submit" ${state.submitting ? "disabled" : ""}>${esc(submitText)}</button>
+          </div>
+        </div>
+      `;
+    }
+
+    let drawerHTML = "";
+    if (state.drawer) {
+      const cards = dispatches.length ? dispatches.map(d => `<div class="d-card"><div style="display:flex;justify-content:space-between;gap:8px"><strong>${esc(d.title)}</strong><span style="font-size:11px;font-weight:700;color:var(--primary)">${esc(d.status)}</span></div>${d.reply ? `<div style="margin-top:7px;font-size:12px;color:var(--text-2);white-space:pre-wrap">${esc(d.reply)}</div>` : ""}</div>`).join("") : `<div style="text-align:center;color:var(--text-3);padding:24px;font-size:13px">${esc(t("noDispatches"))}</div>`;
+      drawerHTML = `<aside class="drawer"><div class="modal-head"><span>✦ ${esc(t("drawerTitle"))}</span><button class="btn btn-sm" data-act="drawer">✕</button></div><div class="drawer-body">${cards}</div></aside>`;
+    }
+
+    document.title = f ? f.title : t("appTitle");
+    document.getElementById("app").innerHTML = `
+      <header class="topbar">
+        <div class="brand" data-act="back-list"><span class="brand-icon">📋</span><span>${esc(t("appTitle"))}</span></div>
+        <div class="top-actions">
+          <div class="owner-pill"><span class="owner-dot"></span><span>${esc(ownerText)}</span></div>
+          <button class="agent-pill ${busy ? "busy" : ""}" data-act="drawer"><span class="pulse"></span><span>✦ Lawrence${busy ? ` (${busy})` : ""}</span></button>
+          <div class="lang-toggle">
+            <button class="lang-btn ${lang === "en" ? "active" : ""}" data-act="lang" data-v="en">EN</button>
+            <button class="lang-btn ${lang === "zh" ? "active" : ""}" data-act="lang" data-v="zh">中文</button>
+          </div>
+        </div>
+      </header>
+      <main class="scroll-area"><div class="center-wrap">${content}</div></main>
+      ${drawerHTML}
+    `;
+  }
+
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    syncDOMInputs();
+    const act = b.dataset.act;
+    switch (act) {
+      case "lang": rt.setLang(b.dataset.v); break;
+      case "drawer": state.drawer = !state.drawer; render(); break;
+      case "pick-form":
+        state.activeId = b.dataset.id;
+        state.values = {};
+        state.editingSubmitted = false;
+        history.replaceState({}, "", location.pathname + "?id=" + encodeURIComponent(state.activeId));
+        initValuesForActive();
+        render();
+        break;
+      case "back-list":
+        if (state.forms.length > 1) {
+          state.activeId = "";
+          history.replaceState({}, "", location.pathname);
+          render();
+        }
+        break;
+      case "radio":
+        state.values[b.dataset.fid] = b.dataset.v;
+        delete state.errors[b.dataset.fid];
+        render();
+        break;
+      case "multi": {
+        const cur = Array.isArray(state.values[b.dataset.fid]) ? state.values[b.dataset.fid].slice() : [];
+        const idx = cur.indexOf(b.dataset.v);
+        if (idx >= 0) cur.splice(idx, 1); else cur.push(b.dataset.v);
+        state.values[b.dataset.fid] = cur;
+        delete state.errors[b.dataset.fid];
+        render();
+        break;
+      }
+      case "sw":
+        state.values[b.dataset.fid] = !state.values[b.dataset.fid];
+        render();
+        break;
+      case "edit-again":
+        state.editingSubmitted = true;
+        initValuesForActive();
+        render();
+        break;
+      case "submit":
+        await submitForm();
+        break;
+    }
+  });
+
+  rt.onLangChange(() => render());
+  rt.onEvent((msg) => {
+    if (msg.type === "collection_updated" || msg.type === "storage_updated") load();
+    else if (msg.type === "dispatch_updated") render();
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

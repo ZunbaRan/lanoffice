@@ -1,0 +1,11 @@
+{
+  "id": "calendar",
+  "skill_id": "app-calendar",
+  "title_en": "Calendar",
+  "title_zh": "日程管理",
+  "description_en": "Personal visual schedule manager (Week, Day, Month, Agenda) with conflict detection.",
+  "description_zh": "个人可视化日程管理（周/日/月/列表视图）与时间冲突检测。",
+  "icon": "📅",
+  "accent": "#2563eb",
+  "ui_file": "ui/index.html"
+}

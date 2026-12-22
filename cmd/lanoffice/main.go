@@ -29,7 +29,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.4.0"
+const Version = "0.5.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -389,14 +389,18 @@ func runServe(args []string) {
 	officeSvc.RegisterRoutes(mux)
 	agentBridge.RegisterRoutes(mux)
 
-	// 3b. Personal Artifacts App Service (per-Owner Vaults: Calendar & Subscriptions)
+	// 3b. Personal Artifacts App Runtime Base (per-Owner Vaults + dynamic App Skill Registry)
 	ownersRoot := filepath.Join(daemon.HomeDir(), "owners")
 	appsStore, err := apps.NewStore(ownersRoot)
 	if err != nil {
 		log.Fatalf("init owner apps store: %v", err)
 	}
+	appsRegistry, err := apps.NewRegistry(daemon.HomeDir())
+	if err != nil {
+		log.Fatalf("init apps registry: %v", err)
+	}
 	appsResolver := apps.NewOwnerResolver("", "", *opencodeURL)
-	appsSvc := apps.NewService(appsStore, appsResolver, localBase, lanBase)
+	appsSvc := apps.NewService(appsStore, appsRegistry, appsResolver, localBase, lanBase)
 	appsSvc.RegisterRoutes(mux)
 
 	// 4. Unified Workspace Control API (/api/v1/...) with Option B Case-Level LAN Isolation

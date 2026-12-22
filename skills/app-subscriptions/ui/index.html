@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<title>Subscriptions</title>
+<style>
+:root {
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --surface-2: #f1f5f9;
+  --surface-hover: #f8fafc;
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --text-2: #475569;
+  --text-3: #64748b;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-soft: #eff6ff;
+  --accent: #4f46e5;
+  --accent-soft: #eef2ff;
+  --danger: #e11d48;
+  --danger-soft: #fff1f2;
+  --success: #059669;
+  --warn: #d97706;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 20px 44px rgba(15, 23, 42, 0.16);
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "PingFang SC", "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  font-family: var(--font); background: var(--bg); color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font-family: inherit; }
+a { color: var(--primary); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.shell { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+.topbar {
+  height: 54px; min-height: 54px; background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 16px; gap: 10px; z-index: 20;
+}
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 16px; white-space: nowrap; }
+.brand-icon {
+  width: 30px; height: 30px; border-radius: 8px;
+  background: var(--primary-soft); display: inline-flex;
+  align-items: center; justify-content: center; font-size: 16px;
+}
+.top-actions { display: flex; align-items: center; gap: 8px; }
+.owner-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  font-size: 12px; color: var(--text-2); font-weight: 500;
+}
+.owner-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+.agent-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 11px; border-radius: 999px;
+  border: 1px solid #c7d2fe; background: var(--accent-soft);
+  color: var(--accent); font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.agent-pill.busy .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+.lang-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.lang-btn { border: none; background: transparent; padding: 5px 8px; font-size: 12px; font-weight: 600; color: var(--text-3); cursor: pointer; white-space: nowrap; }
+.lang-btn.active { background: var(--text); color: #fff; }
+
+.body-wrap { flex: 1; display: flex; overflow: hidden; min-height: 0; }
+.sidebar {
+  width: 274px; min-width: 274px; background: var(--surface);
+  border-right: 1px solid var(--border); padding: 16px;
+  display: flex; flex-direction: column; gap: 16px; overflow-y: auto;
+}
+.main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+
+.btn {
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font-size: 13px; font-weight: 600; padding: 8px 13px; border-radius: var(--radius-sm);
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+.btn:hover { background: var(--surface-hover); }
+.btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn-accent { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-danger { background: var(--danger-soft); border-color: #fecdd3; color: var(--danger); }
+.btn-sm { padding: 5px 10px; font-size: 12px; }
+.btn-block { width: 100%; padding: 10px 14px; font-size: 13.5px; }
+
+.nav-list { display: flex; flex-direction: column; gap: 3px; }
+.nav-item {
+  border: none; background: transparent; width: 100%; text-align: left;
+  padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  display: flex; align-items: center; gap: 10px; color: var(--text-2);
+}
+.nav-item:hover { background: var(--surface-2); color: var(--text); }
+.nav-item.active { background: var(--primary-soft); color: var(--primary); font-weight: 650; }
+.nav-icon {
+  width: 28px; height: 28px; border-radius: 7px; background: var(--surface-2);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 15px; flex-shrink: 0;
+}
+.nav-text { flex: 1; min-width: 0; }
+.nav-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-sub { font-size: 11px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badge { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--primary); color: #fff; }
+.s-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.s-dot.active { background: var(--success); }
+.s-dot.provisioning { background: var(--accent); animation: pulse 1.2s infinite; }
+.s-dot.paused { background: var(--warn); }
+.sec-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); margin-bottom: 6px; }
+
+/* Mobile Horizontally Scrollable Filter Chips */
+.mobile-chips {
+  display: none; background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 9px 12px; gap: 7px; overflow-x: auto; white-space: nowrap;
+}
+.mobile-chips::-webkit-scrollbar { display: none; }
+.chip {
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2);
+  padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+}
+.chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.chip.add-chip { background: var(--primary-soft); border-color: #bfdbfe; color: var(--primary); }
+
+.feed-head {
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.search-inp {
+  border: 1px solid var(--border); background: var(--surface-2);
+  border-radius: 8px; padding: 7px 12px; font-size: 13.5px; width: 250px; outline: none;
+}
+.search-inp:focus { border-color: var(--primary); background: var(--surface); }
+
+.sub-banner {
+  margin: 14px 20px 0; padding: 14px 16px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+}
+.feed-scroll { flex: 1; overflow-y: auto; padding: 16px 20px 40px; }
+.feed-list { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+
+/* RSS Card (Left Icon + Right Headline & Summary) */
+.rss-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 15px 16px; display: flex; align-items: flex-start; gap: 14px;
+  cursor: pointer; transition: all 0.15s ease; box-shadow: var(--shadow-sm);
+}
+.rss-card:hover { border-color: #93c5fd; box-shadow: var(--shadow-md); }
+.rss-icon {
+  width: 48px; height: 48px; min-width: 48px; border-radius: 12px;
+  background: var(--primary-soft); display: flex; align-items: center; justify-content: center;
+  font-size: 23px; position: relative;
+}
+.u-dot {
+  position: absolute; top: -3px; right: -3px; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--primary); border: 2px solid var(--surface);
+}
+.rss-body { flex: 1; min-width: 0; }
+.rss-meta { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-3); margin-bottom: 5px; flex-wrap: wrap; }
+.tag { font-weight: 600; color: var(--primary); background: var(--primary-soft); padding: 2px 8px; border-radius: 999px; font-size: 11.5px; }
+.rss-title { font-size: 16.5px; font-weight: 700; color: var(--text); line-height: 1.35; margin: 0 0 5px; }
+.rss-card.read .rss-title { color: #334155; font-weight: 650; }
+.rss-sum {
+  font-size: 13.5px; color: var(--text-2); line-height: 1.55; margin: 0;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.star-btn { border: none; background: transparent; font-size: 18px; cursor: pointer; color: #cbd5e1; padding: 4px; }
+.star-btn.on { color: #f59e0b; }
+
+/* Article Reader Detail */
+.reader {
+  max-width: 820px; margin: 0 auto; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 14px; padding: 24px 32px 34px;
+}
+.reader-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--border); gap: 8px;
+}
+.reader-h1 { font-size: 24px; font-weight: 800; line-height: 1.32; margin: 10px 0 12px; }
+.reader-lead {
+  font-size: 15px; color: var(--text-2); line-height: 1.65;
+  padding: 12px 15px; background: var(--surface-2); border-left: 4px solid var(--primary);
+  border-radius: 6px; margin-bottom: 20px;
+}
+.takeaways { background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 13px 16px; margin-bottom: 22px; }
+.takeaways ul { margin: 7px 0 0; padding-left: 19px; }
+.takeaways li { font-size: 14px; line-height: 1.6; margin-bottom: 4px; }
+.md { font-size: 15.5px; line-height: 1.75; color: #1e293b; overflow-wrap: break-word; }
+.md h2 { font-size: 19px; border-bottom: 1px solid var(--border); padding-bottom: 5px; margin-top: 1.4em; }
+.md h3 { font-size: 16.5px; margin-top: 1.2em; }
+.md blockquote { margin: 1em 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0; }
+.md pre { background: #0f172a; color: #f8fafc; padding: 13px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
+.md code { background: var(--surface-2); padding: 2px 5px; border-radius: 4px; font-size: 0.9em; }
+.md pre code { background: transparent; padding: 0; }
+.table-wrap { width: 100%; overflow-x: auto; margin: 1.1em 0; }
+.md table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 460px; }
+.md th, .md td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
+.md th { background: var(--surface-2); font-weight: 700; }
+.sources-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 12px; }
+.src-card { border: 1px solid var(--border); border-radius: 10px; padding: 11px 13px; background: #fafbfd; display: flex; flex-direction: column; gap: 4px; }
+
+/* Modals & Drawer */
+.backdrop {
+  position: fixed; inset: 0; background: rgba(15, 23, 42, 0.44);
+  backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center;
+  z-index: 50; padding: 16px;
+}
+.modal {
+  background: var(--surface); border-radius: 14px; width: 100%; max-width: 520px;
+  max-height: 90dvh; overflow-y: auto; box-shadow: var(--shadow-lg); border: 1px solid var(--border);
+}
+.modal-head { padding: 15px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; font-size: 15.5px; font-weight: 700; }
+.modal-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 13px; }
+.modal-foot { padding: 13px 18px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.field { display: flex; flex-direction: column; gap: 5px; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lbl { font-size: 12.5px; font-weight: 650; color: var(--text-2); }
+.inp, .sel, .txt { border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; font-size: 14px; color: var(--text); background: var(--surface); outline: none; width: 100%; }
+.txt { min-height: 84px; resize: vertical; line-height: 1.5; }
+.icons { display: flex; gap: 6px; flex-wrap: wrap; }
+.ic-btn { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-size: 17px; cursor: pointer; }
+.ic-btn.on { border-color: var(--primary); background: var(--primary-soft); }
+.drawer { position: fixed; top: 54px; right: 0; bottom: 0; width: 350px; max-width: 100vw; background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); z-index: 45; display: flex; flex-direction: column; }
+.drawer-body { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.d-card { border: 1px solid var(--border); border-radius: 10px; padding: 11px; font-size: 12.5px; background: #fafbfd; }
+.d-reply { margin-top: 7px; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; max-height: 180px; overflow-y: auto; }
+.toast { position: fixed; bottom: 20px; right: 18px; background: #0f172a; color: #fff; padding: 10px 15px; border-radius: 10px; font-size: 13px; z-index: 80; }
+
+@media (max-width: 768px) {
+  .sidebar { display: none; }
+  .owner-pill { display: none; }
+  .mobile-chips { display: flex; }
+  .feed-head { padding: 10px 14px; }
+  .search-inp { width: 100%; font-size: 16px; }
+  .sub-banner { margin: 12px 12px 0; padding: 12px; }
+  .feed-scroll { padding: 12px 12px 32px; }
+  .rss-card { padding: 13px; gap: 12px; }
+  .rss-icon { width: 44px; height: 44px; min-width: 44px; font-size: 20px; }
+  .rss-title { font-size: 15.5px; }
+  .reader { padding: 16px; border-radius: 12px; }
+  .reader-h1 { font-size: 20px; }
+  .grid-2 { grid-template-columns: 1fr; }
+  .inp, .sel, .txt { font-size: 16px; }
+  .backdrop { padding: 0; align-items: flex-end; }
+  .modal { max-width: 100%; border-radius: 18px 18px 0 0; max-height: 88dvh; padding-bottom: env(safe-area-inset-bottom); }
+}
+</style>
+</head>
+<body>
+<div id="app" class="shell"></div>
+<script>
+(() => {
+  const rt = window.appRuntime;
+  const ICONS = ["📡", "⚖️", "📈", "🌐", "🔬", "🏛️", "🛡️", "🤖"];
+
+  const I18N = {
+    en: {
+      appTitle: "Subscriptions",
+      newSub: "+ New Subscription",
+      addShort: "+ Add",
+      all: "All Feeds",
+      unread: "Unread",
+      starred: "Starred",
+      topics: "Monitored Topics",
+      searchPh: "Search articles & evidence...",
+      runNow: "✦ Run Now",
+      edit: "Edit",
+      pause: "Pause",
+      resume: "Resume",
+      delete: "Delete",
+      sources: "sources",
+      emptyTitle: "No intelligence articles yet",
+      emptyDesc: "Add a monitoring topic, prompt, or target URL — Lawrence will create a scheduled task and synthesize evidence-backed articles here.",
+      back: "← Back",
+      copy: "Copy MD",
+      takeaways: "Key Takeaways",
+      evidence: "Collected Evidence & Citations",
+      modalNew: "New Scheduled Subscription",
+      modalEdit: "Edit Subscription",
+      iconLbl: "Icon",
+      titleLbl: "Topic / Feed Name",
+      titlePh: "e.g. Semiconductor Export Control Watch",
+      promptLbl: "Monitoring Prompt (What Lawrence tracks & synthesizes)",
+      promptPh: "Describe the domain, questions, or signals for Lawrence to track and compile into evidence-backed articles...",
+      srcLbl: "Target Websites / URLs (optional, newline or comma separated)",
+      srcPh: "https://modelcontextprotocol.io\nhttps://...",
+      freqLbl: "Schedule Frequency",
+      f_daily: "Daily",
+      f_weekdays: "Weekdays (Mon–Fri)",
+      f_weekly: "Weekly",
+      f_every_6h: "Every 6 Hours",
+      f_every_12h: "Every 12 Hours",
+      f_cron: "Custom Cron",
+      timeLbl: "Run Time",
+      dowLbl: "Day of Week",
+      cronLbl: "5-Field Cron",
+      tzLbl: "Timezone",
+      cancel: "Cancel",
+      submitBtn: "✦ Submit & Track with Lawrence",
+      st_active: "Active",
+      st_provisioning: "Setting up with Lawrence…",
+      st_paused: "Paused",
+      drawerTitle: "Lawrence Activity",
+      noDispatches: "No subscription tasks dispatched yet.",
+      sentToast: "Sent to Lawrence session",
+      copiedToast: "Markdown copied",
+      dows: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    },
+    zh: {
+      appTitle: "订阅中心",
+      newSub: "+ 添加订阅监控",
+      addShort: "+ 订阅",
+      all: "全部订阅",
+      unread: "未读",
+      starred: "收藏",
+      topics: "监控目标",
+      searchPh: "搜索文章与证据源…",
+      runNow: "✦ 立即采集",
+      edit: "编辑",
+      pause: "暂停",
+      resume: "恢复",
+      delete: "删除",
+      sources: "条证据",
+      emptyTitle: "暂无汇总文章",
+      emptyDesc: "添加关心的领域、Prompt 或网址与定时时间，提交后自动交由 Lawrence 建立定时任务并在此生成带证据链的文章。",
+      back: "← 返回",
+      copy: "复制 MD",
+      takeaways: "核心要点",
+      evidence: "采集证据与引用来源",
+      modalNew: "添加订阅监控目标",
+      modalEdit: "编辑订阅监控",
+      iconLbl: "图标",
+      titleLbl: "订阅名称 / 主题",
+      titlePh: "例如：跨境并购与出口管制动态",
+      promptLbl: "监控 Prompt（追踪领域与汇总要求）",
+      promptPh: "输入希望 Lawrence 持续跟踪的领域、问题或网页信号…",
+      srcLbl: "指定监控网址（可选，换行或逗号分隔）",
+      srcPh: "https://modelcontextprotocol.io\nhttps://...",
+      freqLbl: "定时频率",
+      f_daily: "每天",
+      f_weekdays: "工作日（周一至周五）",
+      f_weekly: "每周",
+      f_every_6h: "每 6 小时",
+      f_every_12h: "每 12 小时",
+      f_cron: "自定义 Cron",
+      timeLbl: "定时时间",
+      dowLbl: "星期",
+      cronLbl: "五段式 Cron",
+      tzLbl: "时区",
+      cancel: "取消",
+      submitBtn: "✦ 提交并交由 Lawrence 跟踪",
+      st_active: "运行中",
+      st_provisioning: "正在交由 Lawrence 创建定时任务…",
+      st_paused: "已暂停",
+      drawerTitle: "Lawrence 会话记录",
+      noDispatches: "暂无订阅联动记录。",
+      sentToast: "已发送至 Lawrence 会话",
+      copiedToast: "已复制 Markdown",
+      dows: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+    }
+  };
+
+  const esc = s => String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  const pad2 = n => (n < 10 ? "0" + n : "" + n);
+  function fmtDate(ms) {
+    const d = new Date(ms || Date.now());
+    return `${d.getMonth()+1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function compileCron(freq, tod, dow, rawCron, tz) {
+    if (freq === "cron") return { cron: (rawCron || "30 8 * * *").trim(), human: `Cron (${rawCron} · ${tz})` };
+    if (freq === "every_6h") return { cron: "0 */6 * * *", human: `Every 6h (${tz})` };
+    if (freq === "every_12h") return { cron: "0 */12 * * *", human: `Every 12h (${tz})` };
+    const [hh, mm] = (tod || "08:30").split(":").map(x => parseInt(x, 10) || 0);
+    const tStr = `${pad2(hh)}:${pad2(mm)}`;
+    if (freq === "weekdays") return { cron: `${mm} ${hh} * * 1-5`, human: `Weekdays ${tStr} (${tz})` };
+    if (freq === "weekly") {
+      const names = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+      return { cron: `${mm} ${hh} * * ${dow}`, human: `Weekly ${names[dow] || "Mon"} ${tStr} (${tz})` };
+    }
+    return { cron: `${mm} ${hh} * * *`, human: `Daily ${tStr} (${tz})` };
+  }
+
+  const state = {
+    subs: [],
+    articles: [],
+    filter: "all", // "all" | "unread" | "starred" | "sub:<id>"
+    q: "",
+    articleId: null,
+    modal: null,
+    drawer: false,
+    toast: ""
+  };
+
+  function t(k) { const l = rt.getLang(); return (I18N[l] && I18N[l][k]) || I18N.en[k] || k; }
+  let toastT = null;
+  function toast(m) { state.toast = m; render(); clearTimeout(toastT); toastT = setTimeout(() => { state.toast = ""; render(); }, 2500); }
+
+  async function load() {
+    const [subs, arts] = await Promise.all([
+      rt.storage.listCollection("subscriptions"),
+      rt.storage.listCollection("articles")
+    ]);
+    arts.sort((a, b) => (b.published_at_ms || b.created_at_ms || 0) - (a.published_at_ms || a.created_at_ms || 0));
+    state.subs = subs;
+    state.articles = arts;
+    render();
+  }
+
+  function renderMD(md) {
+    if (!md) return "";
+    const lines = String(md).replace(/\r\n/g, "\n").split("\n");
+    let html = "", inCode = false, code = [], ul = false, ol = false, tbl = [];
+    const flushL = () => { if (ul) { html += "</ul>"; ul = false; } if (ol) { html += "</ol>"; ol = false; } };
+    const inl = s => esc(s)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    const flushT = () => {
+      if (!tbl.length) return;
+      html += '<div class="table-wrap"><table>';
+      tbl.forEach((r, i) => {
+        if (i === 1 && r.every(c => /^[-:\s]+$/.test(c))) return;
+        const tag = i === 0 ? "th" : "td";
+        html += "<tr>" + r.map(c => `<${tag}>${inl(c.trim())}</${tag}>`).join("") + "</tr>";
+      });
+      html += "</table></div>";
+      tbl = [];
+    };
+    for (const raw of lines) {
+      const tr = raw.trim();
+      if (tr.startsWith("```")) {
+        flushL(); flushT();
+        if (!inCode) { inCode = true; code = []; } else { html += `<pre><code>${esc(code.join("\n"))}</code></pre>`; inCode = false; }
+        continue;
+      }
+      if (inCode) { code.push(raw); continue; }
+      if (tr.startsWith("|") && tr.endsWith("|") && tr.length > 2) { flushL(); tbl.push(tr.slice(1, -1).split("|")); continue; }
+      else flushT();
+      if (!tr) { flushL(); continue; }
+      const hm = tr.match(/^(#{1,4})\s+(.+)$/);
+      if (hm) { flushL(); html += `<h${hm[1].length}>${inl(hm[2])}</h${hm[1].length}>`; continue; }
+      if (tr.startsWith("> ")) { flushL(); html += `<blockquote>${inl(tr.slice(2))}</blockquote>`; continue; }
+      const um = tr.match(/^[-*+]\s+(.+)$/);
+      if (um) { if (ol) { html += "</ol>"; ol = false; } if (!ul) { html += "<ul>"; ul = true; } html += `<li>${inl(um[1])}</li>`; continue; }
+      const om = tr.match(/^\d+\.\s+(.+)$/);
+      if (om) { if (ul) { html += "</ul>"; ul = false; } if (!ol) { html += "<ol>"; ol = true; } html += `<li>${inl(om[1])}</li>`; continue; }
+      flushL(); html += `<p>${inl(tr)}</p>`;
+    }
+    flushL(); flushT();
+    return html;
+  }
+
+  function openModal(sub) {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai";
+    state.modal = sub ? {
+      id: sub.id, title: sub.title, icon: sub.icon || "📡", prompt: sub.prompt || "",
+      sourcesText: (sub.sources || []).join("\n"), frequency: sub.frequency || "daily",
+      time_of_day: sub.time_of_day || "08:30", weekday: sub.weekday ?? 1,
+      cron_expr: sub.cron_expr || "30 8 * * *", timezone: sub.timezone || tz,
+      lawrence_schedule_id: sub.lawrence_schedule_id || ""
+    } : {
+      id: "", title: "", icon: "📡", prompt: "", sourcesText: "",
+      frequency: "daily", time_of_day: "08:30", weekday: 1, cron_expr: "30 8 * * *", timezone: tz, lawrence_schedule_id: ""
+    };
+    render();
+  }
+
+  async function submitModal() {
+    const m = state.modal;
+    if (!m || (!m.title.trim() && !m.prompt.trim())) return;
+    const title = m.title.trim() || m.prompt.trim().slice(0, 36);
+    const prompt = m.prompt.trim() || title;
+    const sources = m.sourcesText.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+    const compiled = compileCron(m.frequency, m.time_of_day, Number(m.weekday) || 1, m.cron_expr, m.timezone);
+    const subId = m.id || ("sub_" + Math.random().toString(36).slice(2, 10));
+    const saved = await rt.storage.upsertItem("subscriptions", {
+      id: subId, title, icon: m.icon, prompt, sources,
+      frequency: m.frequency, time_of_day: m.time_of_day, weekday: Number(m.weekday) || 1,
+      cron_expr: compiled.cron, timezone: m.timezone, human_schedule: compiled.human,
+      lawrence_schedule_id: m.lawrence_schedule_id || "", status: "provisioning"
+    }, { prepend: true });
+
+    state.modal = null;
+    state.filter = "sub:" + subId;
+    state.articleId = null;
+    await load();
+
+    await rt.sendToLawrence({
+      action: "subscription_track",
+      targetId: subId,
+      title: `Track "${title}" (${compiled.human})`,
+      prompt: `Track "${title}" in the Subscriptions App (subscription_id: \`${subId}\`, vault: \`${rt.owner.vault_key}\`).\n` +
+        `1. Create/update a recurring \`lawrence schedule\` recipe with \`--cron "${compiled.cron}" --cron-timezone "${m.timezone}"\` whose per-fire body collects verified evidence and runs \`artifacts-app col upsert --app subscriptions --col articles --prepend --vault ${rt.owner.vault_key} --file <article.json>\`.\n` +
+        `2. Patch this subscription with the schedule ID and active status: \`artifacts-app col patch --app subscriptions --col subscriptions --id ${subId} --vault ${rt.owner.vault_key} --json '{"lawrence_schedule_id":"<id>","status":"active"}'\`.\n` +
+        `3. Immediately research and publish the inaugural evidence-backed article into \`articles\` now so it appears in the RSS feed right away.`,
+      payload: saved
+    });
+    toast(t("sentToast"));
+  }
+
+  async function runNow(sub) {
+    await rt.sendToLawrence({
+      action: "subscription_run_now",
+      targetId: sub.id,
+      title: `Collect latest issue for "${sub.title}"`,
+      prompt: `Run an immediate evidence collection & synthesis for subscription "${sub.title}" (\`${sub.id}\`, vault \`${rt.owner.vault_key}\`), and publish the new article via \`artifacts-app col upsert --app subscriptions --col articles --prepend --vault ${rt.owner.vault_key} --file <article.json>\`.`,
+      payload: sub
+    });
+    state.drawer = true;
+    render();
+    toast(t("sentToast"));
+  }
+
+  function render() {
+    const activeInp = document.activeElement && document.activeElement.id === "q-inp";
+    const pos = activeInp ? document.activeElement.selectionStart : null;
+    const lang = rt.getLang();
+    const dispatches = rt.getDispatches();
+    const busy = dispatches.filter(d => d.status === "running" || d.status === "queued").length;
+    const unreadTotal = state.articles.filter(a => !a.read).length;
+    const ownerText = rt.owner.owner_name ? `Owner: ${rt.owner.owner_name}` : (rt.owner.display_name || "Personal");
+
+    const activeSub = state.filter.startsWith("sub:") ? state.subs.find(s => s.id === state.filter.slice(4)) : null;
+    const activeArt = state.articleId ? state.articles.find(a => a.id === state.articleId) : null;
+
+    // Mobile chips
+    const chipsHTML = `
+      <button class="chip add-chip" data-act="new">${esc(t("addShort"))}</button>
+      <button class="chip ${state.filter === "all" ? "active" : ""}" data-act="flt" data-v="all">${esc(t("all"))}${unreadTotal ? ` (${unreadTotal})` : ""}</button>
+      <button class="chip ${state.filter === "unread" ? "active" : ""}" data-act="flt" data-v="unread">${esc(t("unread"))}</button>
+      <button class="chip ${state.filter === "starred" ? "active" : ""}" data-act="flt" data-v="starred">★ ${esc(t("starred"))}</button>
+      ${state.subs.map(s => `<button class="chip ${state.filter === "sub:" + s.id ? "active" : ""}" data-act="flt" data-v="sub:${esc(s.id)}">${esc(s.icon || "📡")} ${esc(s.title)}</button>`).join("")}
+    `;
+
+    let mainPane = "";
+    if (activeArt) {
+      const srcs = activeArt.sources || [];
+      const takes = activeArt.key_takeaways || [];
+      mainPane = `
+        <div class="feed-scroll">
+          <div class="reader">
+            <div class="reader-bar">
+              <button class="btn btn-sm" data-act="back">${esc(t("back"))}</button>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-sm" data-act="copy" data-id="${esc(activeArt.id)}">${esc(t("copy"))}</button>
+                <button class="btn btn-sm" data-act="star" data-id="${esc(activeArt.id)}">${activeArt.starred ? "★" : "☆"}</button>
+              </div>
+            </div>
+            <div class="rss-meta">
+              <span class="tag">${esc((activeArt.subscription_icon || "📡") + " " + (activeArt.subscription_title || "Feed"))}</span>
+              <span>${esc(fmtDate(activeArt.published_at_ms || activeArt.created_at_ms))}</span>
+            </div>
+            <h1 class="reader-h1">${esc(activeArt.title)}</h1>
+            ${activeArt.summary ? `<div class="reader-lead">${esc(activeArt.summary)}</div>` : ""}
+            ${takes.length ? `<div class="takeaways"><div class="sec-label">✦ ${esc(t("takeaways"))}</div><ul>${takes.map(k => `<li>${esc(k)}</li>`).join("")}</ul></div>` : ""}
+            <div class="md">${renderMD(activeArt.content_markdown)}</div>
+            ${srcs.length ? `<div style="margin-top:28px;padding-top:18px;border-top:1px solid var(--border)"><div class="sec-label">📎 ${esc(t("evidence"))} (${srcs.length})</div><div class="sources-grid">${srcs.map((s, i) => `<div class="src-card"><div style="font-size:11px;color:var(--text-3)">[${i+1}] ${esc(s.domain || "Source")}</div>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" style="font-size:13.5px;font-weight:650">${esc(s.title || s.url)}</a>` : `<strong style="font-size:13.5px">${esc(s.title || "Reference")}</strong>`}${s.snippet ? `<div style="font-size:12px;color:var(--text-2);line-height:1.45">${esc(s.snippet)}</div>` : ""}</div>`).join("")}</div></div>` : ""}
+          </div>
+        </div>
+      `;
+    } else {
+      const q = state.q.trim().toLowerCase();
+      const filtered = state.articles.filter(a => {
+        if (activeSub && a.subscription_id !== activeSub.id) return false;
+        if (state.filter === "unread" && a.read) return false;
+        if (state.filter === "starred" && !a.starred) return false;
+        if (q && !(a.title + " " + a.summary + " " + a.content_markdown).toLowerCase().includes(q)) return false;
+        return true;
+      });
+      const banner = activeSub ? `
+        <div class="sub-banner">
+          <div style="flex:1;min-width:220px">
+            <div style="font-size:15.5px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span>${esc(activeSub.icon || "📡")} ${esc(activeSub.title)}</span>
+              <span class="tag">${esc(t("st_" + (activeSub.status || "active")))}</span>
+            </div>
+            <div style="font-size:13px;color:var(--text-2);margin-top:4px">${esc(activeSub.prompt)}</div>
+            <div style="font-size:11.5px;color:var(--text-3);margin-top:5px">⏰ ${esc(activeSub.human_schedule || activeSub.cron_expr)}${activeSub.lawrence_schedule_id ? ` · 🔗 <code>${esc(activeSub.lawrence_schedule_id)}</code>` : ""}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-accent btn-sm" data-act="run" data-id="${esc(activeSub.id)}">${esc(t("runNow"))}</button>
+            <button class="btn btn-sm" data-act="edit" data-id="${esc(activeSub.id)}">${esc(t("edit"))}</button>
+            <button class="btn btn-sm" data-act="pause" data-id="${esc(activeSub.id)}">${esc(activeSub.status === "paused" ? t("resume") : t("pause"))}</button>
+            <button class="btn btn-danger btn-sm" data-act="del" data-id="${esc(activeSub.id)}">${esc(t("delete"))}</button>
+          </div>
+        </div>
+      ` : "";
+
+      const cards = filtered.length ? filtered.map(a => {
+        const sub = state.subs.find(s => s.id === a.subscription_id);
+        const icon = a.subscription_icon || (sub && sub.icon) || "📡";
+        const sTitle = a.subscription_title || (sub && sub.title) || "Feed";
+        const sc = (a.sources && a.sources.length) || 0;
+        return `
+          <article class="rss-card ${a.read ? "read" : ""}" data-act="open" data-id="${esc(a.id)}">
+            <div class="rss-icon"><span>${esc(icon)}</span>${!a.read ? '<span class="u-dot"></span>' : ""}</div>
+            <div class="rss-body">
+              <div class="rss-meta">
+                <span class="tag">${esc(sTitle)}</span>
+                <span>${esc(fmtDate(a.published_at_ms || a.created_at_ms))}</span>
+                ${sc ? `<span>· 📎 ${sc} ${esc(t("sources"))}</span>` : ""}
+              </div>
+              <h3 class="rss-title">${esc(a.title)}</h3>
+              <p class="rss-sum">${esc(a.summary || "")}</p>
+            </div>
+            <button class="star-btn ${a.starred ? "on" : ""}" data-act="star" data-id="${esc(a.id)}">★</button>
+          </article>
+        `;
+      }).join("") : `<div style="text-align:center;padding:56px 20px;color:var(--text-3)"><div style="font-size:38px;margin-bottom:10px">📡</div><div style="font-size:16px;font-weight:700;color:var(--text-2);margin-bottom:6px">${esc(t("emptyTitle"))}</div><div style="font-size:13.5px;max-width:400px;margin:0 auto 18px;line-height:1.55">${esc(t("emptyDesc"))}</div><button class="btn btn-primary" data-act="new">${esc(t("newSub"))}</button></div>`;
+
+      mainPane = `
+        <div class="feed-head">
+          <div style="font-size:16.5px;font-weight:700">${esc(activeSub ? activeSub.title : (state.filter === "unread" ? t("unread") : (state.filter === "starred" ? t("starred") : t("all"))))}</div>
+          <input class="search-inp" id="q-inp" type="search" value="${esc(state.q)}" placeholder="${esc(t("searchPh"))}" />
+        </div>
+        ${banner}
+        <div class="feed-scroll"><div class="feed-list">${cards}</div></div>
+      `;
+    }
+
+    let modals = "";
+    if (state.modal) {
+      const m = state.modal;
+      const freqs = ["daily", "weekdays", "weekly", "every_6h", "every_12h", "cron"];
+      const showTime = m.frequency === "daily" || m.frequency === "weekdays" || m.frequency === "weekly";
+      modals += `<div class="backdrop" data-act="close"><div class="modal"><div class="modal-head"><span>${esc(m.id ? t("modalEdit") : t("modalNew"))}</span><button class="btn btn-sm" data-act="close">✕</button></div><div class="modal-body"><div class="field"><label class="lbl">${esc(t("iconLbl"))}</label><div class="icons">${ICONS.map(ic => `<button type="button" class="ic-btn ${m.icon === ic ? "on" : ""}" data-act="ic" data-v="${ic}">${ic}</button>`).join("")}</div></div><div class="field"><label class="lbl">${esc(t("titleLbl"))}</label><input class="inp" id="s-title" value="${esc(m.title)}" placeholder="${esc(t("titlePh"))}" /></div><div class="field"><label class="lbl">${esc(t("promptLbl"))}</label><textarea class="txt" id="s-prompt" placeholder="${esc(t("promptPh"))}">${esc(m.prompt)}</textarea></div><div class="field"><label class="lbl">${esc(t("srcLbl"))}</label><textarea class="txt" id="s-src" style="min-height:60px" placeholder="${esc(t("srcPh"))}">${esc(m.sourcesText)}</textarea></div><div class="grid-2"><div class="field"><label class="lbl">${esc(t("freqLbl"))}</label><select class="sel" id="s-freq">${freqs.map(f => `<option value="${f}" ${m.frequency === f ? "selected" : ""}>${esc(t("f_" + f))}</option>`).join("")}</select></div>${showTime ? `<div class="field"><label class="lbl">${esc(t("timeLbl"))}</label><input class="inp" type="time" id="s-time" value="${esc(m.time_of_day)}" /></div>` : (m.frequency === "cron" ? `<div class="field"><label class="lbl">${esc(t("cronLbl"))}</label><input class="inp" id="s-cron" value="${esc(m.cron_expr)}" /></div>` : `<div></div>`)}</div><div class="grid-2">${m.frequency === "weekly" ? `<div class="field"><label class="lbl">${esc(t("dowLbl"))}</label><select class="sel" id="s-dow">${I18N[lang].dows.map((w, i) => `<option value="${i}" ${Number(m.weekday) === i ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></div>` : ""}<div class="field"><label class="lbl">${esc(t("tzLbl"))}</label><input class="inp" id="s-tz" value="${esc(m.timezone)}" /></div></div></div><div class="modal-foot"><button class="btn" data-act="close">${esc(t("cancel"))}</button><button class="btn btn-primary" data-act="save">${esc(t("submitBtn"))}</button></div></div></div>`;
+    }
+    if (state.drawer) {
+      const cards = dispatches.length ? dispatches.map(d => `<div class="d-card"><div style="display:flex;justify-content:space-between;gap:8px"><strong>${esc(d.title)}</strong><span style="font-size:11px;font-weight:700;color:var(--accent)">${esc(d.status)}</span></div>${d.reply ? `<div class="d-reply">${esc(d.reply)}</div>` : ""}${d.error ? `<div class="d-reply" style="color:var(--danger)">${esc(d.error)}</div>` : ""}</div>`).join("") : `<div style="text-align:center;color:var(--text-3);padding:24px;font-size:13px">${esc(t("noDispatches"))}</div>`;
+      modals += `<aside class="drawer"><div class="modal-head"><span>✦ ${esc(t("drawerTitle"))}</span><button class="btn btn-sm" data-act="drawer">✕</button></div><div class="drawer-body">${cards}</div></aside>`;
+    }
+
+    document.title = t("appTitle");
+    document.getElementById("app").innerHTML = `
+      <header class="topbar">
+        <div class="brand"><span class="brand-icon">📡</span><span>${esc(t("appTitle"))}</span></div>
+        <div class="top-actions">
+          <div class="owner-pill"><span class="owner-dot"></span><span>${esc(ownerText)}</span></div>
+          <button class="agent-pill ${busy ? "busy" : ""}" data-act="drawer"><span class="pulse"></span><span>✦ Lawrence${busy ? ` (${busy})` : ""}</span></button>
+          <div class="lang-toggle">
+            <button class="lang-btn ${lang === "en" ? "active" : ""}" data-act="lang" data-v="en">EN</button>
+            <button class="lang-btn ${lang === "zh" ? "active" : ""}" data-act="lang" data-v="zh">中文</button>
+          </div>
+        </div>
+      </header>
+      <div class="mobile-chips">${chipsHTML}</div>
+      <div class="body-wrap">
+        <aside class="sidebar">
+          <button class="btn btn-primary btn-block" data-act="new">${esc(t("newSub"))}</button>
+          <div class="nav-list">
+            <button class="nav-item ${state.filter === "all" ? "active" : ""}" data-act="flt" data-v="all"><span class="nav-icon">🗞️</span><div class="nav-text"><div class="nav-title">${esc(t("all"))}</div></div>${unreadTotal ? `<span class="badge">${unreadTotal}</span>` : ""}</button>
+            <button class="nav-item ${state.filter === "unread" ? "active" : ""}" data-act="flt" data-v="unread"><span class="nav-icon">🔵</span><div class="nav-text"><div class="nav-title">${esc(t("unread"))}</div></div></button>
+            <button class="nav-item ${state.filter === "starred" ? "active" : ""}" data-act="flt" data-v="starred"><span class="nav-icon">⭐</span><div class="nav-text"><div class="nav-title">${esc(t("starred"))}</div></div></button>
+          </div>
+          <div>
+            <div class="sec-label">${esc(t("topics"))} (${state.subs.length})</div>
+            <div class="nav-list">
+              ${state.subs.map(s => {
+                const u = state.articles.filter(a => a.subscription_id === s.id && !a.read).length;
+                return `<button class="nav-item ${state.filter === "sub:" + s.id ? "active" : ""}" data-act="flt" data-v="sub:${esc(s.id)}"><span class="nav-icon">${esc(s.icon || "📡")}</span><div class="nav-text"><div class="nav-title">${esc(s.title)}</div><div class="nav-sub">${esc(s.human_schedule || s.cron_expr)}</div></div>${u ? `<span class="badge">${u}</span>` : `<span class="s-dot ${esc(s.status || "active")}"></span>`}</button>`;
+              }).join("")}
+            </div>
+          </div>
+        </aside>
+        <main class="main">${mainPane}</main>
+      </div>
+      ${modals}
+      ${state.toast ? `<div class="toast">${esc(state.toast)}</div>` : ""}
+    `;
+    if (activeInp && document.getElementById("q-inp")) {
+      const el = document.getElementById("q-inp");
+      el.focus();
+      if (pos != null) el.setSelectionRange(pos, pos);
+    }
+  }
+
+  function syncDraft() {
+    const g = id => document.getElementById(id);
+    if (state.modal && g("s-title")) {
+      state.modal.title = g("s-title").value;
+      state.modal.prompt = g("s-prompt").value;
+      state.modal.sourcesText = g("s-src").value;
+      state.modal.frequency = g("s-freq").value;
+      if (g("s-time")) state.modal.time_of_day = g("s-time").value;
+      if (g("s-dow")) state.modal.weekday = Number(g("s-dow").value);
+      if (g("s-cron")) state.modal.cron_expr = g("s-cron").value;
+      if (g("s-tz")) state.modal.timezone = g("s-tz").value;
+    }
+  }
+
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === "close" && b.classList.contains("backdrop") && e.target !== b) return;
+    if (act !== "close") syncDraft();
+
+    switch (act) {
+      case "lang": rt.setLang(b.dataset.v); break;
+      case "drawer": state.drawer = !state.drawer; render(); break;
+      case "flt": state.filter = b.dataset.v; state.articleId = null; render(); break;
+      case "new": openModal(null); break;
+      case "edit": { const s = state.subs.find(x => x.id === b.dataset.id); if (s) openModal(s); break; }
+      case "ic": if (state.modal) { state.modal.icon = b.dataset.v; render(); } break;
+      case "save": await submitModal(); break;
+      case "run": { const s = state.subs.find(x => x.id === b.dataset.id); if (s) await runNow(s); break; }
+      case "pause": {
+        const s = state.subs.find(x => x.id === b.dataset.id);
+        if (s) {
+          const next = s.status === "paused" ? "active" : "paused";
+          await rt.storage.patchItem("subscriptions", s.id, { status: next });
+          if (s.lawrence_schedule_id) {
+            await rt.sendToLawrence({
+              action: "subscription_toggle",
+              targetId: s.id,
+              title: `${next === "paused" ? "Pause" : "Enable"} schedule for "${s.title}"`,
+              prompt: `Run \`lawrence schedule ${next === "paused" ? "disable" : "enable"} ${s.lawrence_schedule_id}\` to keep subscription "${s.title}" in sync.`
+            });
+          }
+          await load();
+        }
+        break;
+      }
+      case "del": {
+        const s = state.subs.find(x => x.id === b.dataset.id);
+        if (s) {
+          await rt.storage.removeItem("subscriptions", s.id);
+          if (s.lawrence_schedule_id) {
+            await rt.sendToLawrence({
+              action: "subscription_remove",
+              targetId: s.id,
+              title: `Remove schedule for "${s.title}"`,
+              prompt: `Run \`lawrence schedule remove ${s.lawrence_schedule_id}\` because the user deleted subscription "${s.title}".`
+            });
+          }
+          state.filter = "all"; state.articleId = null;
+          await load();
+        }
+        break;
+      }
+      case "open": {
+        const a = state.articles.find(x => x.id === b.dataset.id);
+        if (a) {
+          state.articleId = a.id;
+          if (!a.read) { a.read = true; rt.storage.patchItem("articles", a.id, { read: true }).then(() => load()); }
+          render();
+        }
+        break;
+      }
+      case "back": state.articleId = null; render(); break;
+      case "star": {
+        e.stopPropagation();
+        const a = state.articles.find(x => x.id === b.dataset.id);
+        if (a) { await rt.storage.patchItem("articles", a.id, { starred: !a.starred }); await load(); }
+        break;
+      }
+      case "copy": {
+        const a = state.articles.find(x => x.id === b.dataset.id);
+        if (a && navigator.clipboard) { navigator.clipboard.writeText(`# ${a.title}\n\n${a.content_markdown}`); toast(t("copiedToast")); }
+        break;
+      }
+      case "close": state.modal = null; render(); break;
+    }
+  });
+
+  document.addEventListener("change", (e) => { if (e.target && e.target.id === "s-freq" && state.modal) { syncDraft(); render(); } });
+  document.addEventListener("input", (e) => { if (e.target && e.target.id === "q-inp") { state.q = e.target.value; render(); } });
+  rt.onLangChange(() => render());
+  rt.onEvent((msg) => {
+    if (msg.type === "collection_updated" || msg.type === "storage_updated") load();
+    else if (msg.type === "dispatch_updated") render();
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

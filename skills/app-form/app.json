@@ -1,0 +1,11 @@
+{
+  "id": "form",
+  "skill_id": "app-form",
+  "title_en": "Interactive Form",
+  "title_zh": "交互表单",
+  "description_en": "Schema-driven interactive forms & decision cards that submit structured answers directly back to Lawrence.",
+  "description_zh": "结构化交互表单与方案决策卡，填写后点击发送直达当前 Lawrence 会话。",
+  "icon": "📋",
+  "accent": "#4f46e5",
+  "ui_file": "ui/index.html"
+}

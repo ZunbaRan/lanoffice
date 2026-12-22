@@ -1,15 +1,23 @@
-# LanOffice & Artifacts App
+# LanOffice & Personal App Skills Suite
 
 **Zero-cloud, Apache-2.0 Local & LAN Workspace Suite for AI Agents — structured as a multi-skill repository.**
 
-This repository provides two independent AI Agent Skills powered by a single pure-Go host daemon (~10 MB, zero cloud, zero Docker, zero Electron):
+This repository combines **LAN collaborative document & canvas tools (`lanoffice`)** with a **business-agnostic personal App runtime base (`artifacts-app`)** and **independent mobile- & desktop-ready App Skills (`app-calendar`, `app-subscriptions`, `app-form`)** — all powered by a single pure-Go host daemon (~11 MB, zero cloud, zero Docker, zero Electron).
+
+---
+
+## Independent Skills in This Repository
+
+Every skill under `skills/` is **completely self-contained and optional**. Install only the skills you want; your AI Agent loads only the single matching skill on each turn.
 
 | Skill ID | Skill Path | CLI Binary | Purpose |
 | :--- | :--- | :--- | :--- |
-| **`lanoffice`** | [`skills/lanoffice/SKILL.md`](skills/lanoffice/SKILL.md) | `lanoffice` | **LAN Collaborative Office & Visual Artifacts**: Strict `.docx`/`.pdf`/`.pptx`/`.xlsx` via GenOffice pure-web renderers + 7 lightweight pure-Go Studio editors (`doc`, `sheet`, `slide`, `design`, `whiteboard`, `design-system`, `verify`) with 30Hz named LAN cursors, `@Lawrence` comments, progressive delta sync, and Retina PNG capture. |
-| **`artifacts-app`** | [`skills/artifacts-app/SKILL.md`](skills/artifacts-app/SKILL.md) | `artifacts-app` | **Personal Owner-Scoped Interactive Web Apps**: Two immutable built-in personal apps (**Calendar** & **Subscriptions RSS Reader**) unified per Lawrence whitelist `owner` across channels, with direct browser-to-session callbacks into the user's active Lawrence conversation. |
+| **`lanoffice`** | [`skills/lanoffice/SKILL.md`](skills/lanoffice/SKILL.md) | `lanoffice` | **LAN Collaborative Office & Visual Artifacts**: Strict `.docx`/`.pdf`/`.pptx`/`.xlsx` via GenOffice pure-web renderers + 7 lightweight pure-Go Studio editors (`doc`, `sheet`, `slide`, `design`, `whiteboard`, `design-system`, `verify`) with 30Hz named cursors, `@Lawrence` comments, progressive delta sync, and Retina PNG capture. |
+| **`app-calendar`** | [`skills/app-calendar/SKILL.md`](skills/app-calendar/SKILL.md) | `artifacts-app` | **Standalone Visual Calendar App**: Mobile-first Day view + Desktop 7-column Week, Month, and Agenda views, silent real-time Owner persistence, conflict detection, and explicit **"Sync & Check with Lawrence"** callback. |
+| **`app-subscriptions`** | [`skills/app-subscriptions/SKILL.md`](skills/app-subscriptions/SKILL.md) | `artifacts-app` | **Standalone Scheduled Subscriptions & RSS Reader App**: Prompt- & URL-driven recurring monitors backed by native `lawrence schedule` cron recipes, rendered as an RSS card feed opening into cited Markdown synthesis articles. |
+| **`app-form`** | [`skills/app-form/SKILL.md`](skills/app-form/SKILL.md) | `artifacts-app` | **Standalone Interactive Form & Decision Card App**: Mobile-friendly schema-driven questionnaires, intake forms, and multi-option approval cards that submit structured JSON directly back into the bound Lawrence session. |
 
-> **Bilingual Web UI**: All repository documentation, `SKILL.md` specifications, CLI interfaces, and architecture notes are written in English. The interactive Web UIs support English by default with an instant `EN | 中文` toggle.
+> **Pure Background App Runtime Base**: `artifacts-app` (`pkg/apps` + `cmd/artifacts-app`) is a pure background container (not installed as a skill itself). It provides per-Owner storage (`window.appRuntime.storage` / `window.storage`), dynamic `app.json` + `ui/index.html` discovery, SSE live sync, Retina mobile/desktop screenshots, and targeted single-skill Lawrence session callbacks. Adding a new App Skill requires **zero Go code changes and zero binary recompilation**.
 
 ---
 
@@ -18,59 +26,62 @@ This repository provides two independent AI Agent Skills powered by a single pur
 ```text
 .
 ├── cmd/
-│   ├── lanoffice/        # CLI & shared host-level singleton daemon (:7890)
-│   └── artifacts-app/    # Standalone CLI for Owner-scoped personal Apps
+│   ├── lanoffice/            # CLI & shared host-level singleton daemon (:7890)
+│   └── artifacts-app/        # Generic background App Runtime CLI (open, store, col, app, capture)
 ├── pkg/
-│   ├── apps/             # Per-Owner Vault store, Lawrence whitelist resolver, session bridge & bilingual Calendar/Subscriptions SPA
-│   ├── office/           # Strict Office file store, OOXML delta sync, CDP Retina PNG capture & OpenCode/Lawrence comment bridge
-│   ├── artifacts/        # 7 pure-Go lightweight Studio editors & collaborative theme bridge
-│   ├── lanhub/           # 30Hz LAN WebSocket room hub, cursor presence & UDP discovery
-│   └── daemon/           # OS flock singleton lock (~/.lanoffice/daemon.lock) & discovery manifest
+│   ├── apps/                 # Pure generic Owner Vault store, dynamic App Registry, runtime.js SDK & session bridge
+│   ├── office/               # Strict Office store, OOXML delta sync, CDP Retina capture & comment bridge
+│   ├── artifacts/            # 7 pure-Go lightweight Studio editors & collaborative theme bridge
+│   ├── lanhub/               # 30Hz LAN WebSocket room hub, cursor presence & UDP discovery
+│   └── daemon/               # OS flock singleton lock (~/.lanoffice/daemon.lock) & discovery manifest
 ├── skills/
-│   ├── lanoffice/        # Independent Skill 1: LAN Collaborative Office & Visual Artifacts
-│   └── artifacts-app/    # Independent Skill 2: Personal Owner-Scoped Interactive Apps
-├── web/                  # Hub landing page, collab overlay SDK & static GenOffice dist
-└── docs/                 # Architecture, roadmap & strict Office engine benchmark records
+│   ├── lanoffice/            # Independent Skill: LAN Collaborative Office & Visual Artifacts
+│   ├── app-calendar/         # Independent App Skill: Standalone Calendar (SKILL.md + app.json + ui/index.html)
+│   ├── app-subscriptions/    # Independent App Skill: Standalone Subscriptions RSS Reader
+│   └── app-form/             # Independent App Skill: Standalone Interactive Form & Decision Card
+├── web/                      # Hub landing page, collab overlay SDK & static GenOffice dist
+└── docs/                     # Architecture, roadmap & strict Office engine benchmark records
 ```
 
 ---
 
 ## Installing Skills
 
-### 1. Lawrence Skill Manager (Install Either or Both Independently)
+### 1. Lawrence Skill Manager (Install Any Subset Independently)
 
 ```bash
-# Install Skill 1: LAN Collaborative Office & Visual Artifacts
+# Collaborative Office & Visual Studio Artifacts
 lawrence skill install ZunbaRan/lanoffice --skillId lanoffice --scope global --force
 lawrence skill global enable lanoffice
 
-# Install Skill 2: Personal Owner-Scoped Interactive Apps (Calendar & Subscriptions)
-lawrence skill install ZunbaRan/lanoffice --skillId artifacts-app --scope global --force
-lawrence skill global enable artifacts-app
+# Standalone Personal App Skills (enable only the ones you want!)
+lawrence skill install ZunbaRan/lanoffice --skillId app-calendar --scope global --force
+lawrence skill global enable app-calendar
+
+lawrence skill install ZunbaRan/lanoffice --skillId app-subscriptions --scope global --force
+lawrence skill global enable app-subscriptions
+
+lawrence skill install ZunbaRan/lanoffice --skillId app-form --scope global --force
+lawrence skill global enable app-form
 ```
 
 ### 2. Generic Skills CLI (`Claude Code`, `Codex`, `OpenCode`, `Antigravity`, `Agent Lite`)
 
 ```bash
 npx skills add ZunbaRan/lanoffice --skill lanoffice
-npx skills add ZunbaRan/lanoffice --skill artifacts-app
+npx skills add ZunbaRan/lanoffice --skill app-calendar
+npx skills add ZunbaRan/lanoffice --skill app-subscriptions
+npx skills add ZunbaRan/lanoffice --skill app-form
 ```
 
-### 3. Build Local Binaries From Source (macOS / Linux)
-
-> **Prerequisites**: `git`, `go >= 1.25`, and `node >= 22` (Node is required only once at build time to bundle the static GenOffice web renderers; the runtime server requires **zero Node, zero Electron, and zero Docker**).
+### 3. Build Local Runtime Binaries From Source (macOS / Linux)
 
 ```bash
 git clone https://github.com/ZunbaRan/lanoffice.git ~/.lanoffice-src
 cd ~/.lanoffice-src
-
-# 1. Run Go tests and compile both single-binary CLIs (bin/lanoffice & bin/artifacts-app)
 ./scripts/build.sh
-
-# 2. Bundle static GenOffice web renderers (only needed for lanoffice strict Office rendering)
 ./scripts/build-office.sh
 
-# 3. Link binaries into PATH
 mkdir -p ~/.local/bin ~/.lanoffice
 ln -sf ~/.lanoffice-src/bin/lanoffice ~/.local/bin/lanoffice
 ln -sf ~/.lanoffice-src/bin/artifacts-app ~/.local/bin/artifacts-app
@@ -79,83 +90,26 @@ rm -rf ~/.lanoffice/office-dist && ln -sf ~/.lanoffice-src/web/office-dist ~/.la
 
 ---
 
-## Skill 1: `lanoffice` Quick Reference
+## Authoring a Custom App Skill (Zero Go Recompilation)
 
-```bash
-# Idempotently ensure the host singleton server is running (~5ms reuse if already up)
-lanoffice ensure
+Any developer or agent can create a new personal App Skill in 3 files:
 
-# Mount an existing Office file in-place inside its case workspace
-lanoffice open /path/to/contract.docx --dir "$(pwd)" --author "Lawrence"
-
-# Create a new strict Office document or lightweight visual Artifact
-lanoffice new docx "Master Supply Agreement" --dir "$(pwd)"
-lanoffice new design "Cross-Border M&A Timeline" --dir "$(pwd)"
-lanoffice new whiteboard "Case Entity Relationship Map" --dir "$(pwd)"
-
-# Progressive 3-layer change sync (avoids re-reading full documents into LLM context)
-lanoffice check /path/to/contract.docx --reader main
-lanoffice delta /path/to/contract.docx --reader main --scope all --mark-read
-lanoffice inspect /path/to/contract.docx --query "1.2"
-
-# Capture a crisp Retina 2x PNG preview for off-LAN chat channels
-lanoffice capture <id-or-file> --out "$(pwd)/preview.png"
+```text
+my-custom-app/
+├── SKILL.md          # Instructions teaching the Agent how to read/write collections & handle callbacks
+├── app.json          # {"id":"kanban","skill_id":"app-kanban","title_en":"Kanban","title_zh":"看板","icon":"🗂️"}
+└── ui/
+    └── index.html    # Responsive single-page HTML calling window.appRuntime.storage & sendToLawrence()
 ```
 
----
-
-## Skill 2: `artifacts-app` Quick Reference
-
-`artifacts-app` provisions **two fixed, immutable personal apps** per Owner Vault (`~/.lanoffice/owners/<vault_key>/`):
-
-1. **Calendar (`/app/<token>/calendar`)**:
-   - Month, Week (24-hour time grid with overlap layout & live current-time line), and Agenda views.
-   - Manual event creation/editing saves silently in real time without consuming LLM tokens.
-   - Clicking **"Sync & Check with Lawrence"** sends the upcoming schedule and detected overlaps directly to the user's bound Lawrence session.
-2. **Subscriptions (`/app/<token>/subscriptions`)**:
-   - Users add monitoring targets (topic title, monitoring prompt, optional target URLs, and reminder schedule).
-   - Submitting a target dispatches `"Track <Title> in the Subscriptions App"` into the bound Lawrence session so Lawrence creates a native `lawrence schedule` recipe and collects an inaugural digest.
-   - Feed view renders an **RSS-style card list** (left icon badge, headline, concise digest, source count). Clicking any card opens the **Reader Detail View** containing Lawrence's synthesized Markdown report, key takeaways, and verified evidence citations.
-
-### Per-Owner Storage Unification
-When invoked from a Lawrence channel turn (`$LAWRENCE_CONTACT_ID` / `$LAWRENCE_THREAD_ID`), the daemon queries the local Lawrence whitelist API (`127.0.0.1:19000/api/whitelist/contacts/<id>`) over loopback:
-- Multiple channel contacts (e.g., Feishu + WhatsApp + Email) assigned the **same `lawrence_owner`** automatically read and write the **same Owner Vault** (`owner-<name>`).
-- Unassigned 1:1 contacts remain isolated under `contact-<id>` (and seamlessly auto-merge if an `owner` label is assigned later).
-
-```bash
-# Ensure singleton daemon is up and print personal Calendar & Subscriptions URLs
-artifacts-app ensure
-artifacts-app open
-
-# Inspect resolved Owner Vault & active Lawrence session binding
-artifacts-app owner
-
-# Manage Calendar events from CLI
-artifacts-app calendar list
-artifacts-app calendar add --title "Merger Filing Deadline" --start "2026-12-24T17:00:00+08:00" --category deadline
-artifacts-app calendar conflicts
-
-# Manage Subscriptions & publish synthesized RSS evidence articles
-artifacts-app sub list
-artifacts-app sub publish \
-  --vault owner-alice \
-  --sub sub_xxxxxx \
-  --title "Weekly Export Control Digest" \
-  --summary "Two new regulatory notices published this week affecting dual-use items." \
-  --content-file ./digest.md \
-  --sources '[{"title":"Notice #12","url":"https://example.com/notice-12","snippet":"Effective January 1..."}]'
-
-# Capture Retina 2x PNG previews of Calendar or Subscriptions feed
-artifacts-app capture calendar --out "$(pwd)/calendar.png"
-artifacts-app capture subscriptions --out "$(pwd)/subscriptions.png"
-```
+Once installed into `~/.lawrence/user-skills/` or `~/.agents/skills/` (or registered via `artifacts-app app register --dir ./my-custom-app`), the running daemon automatically serves `/app/<owner_token>/kanban` with isolated Owner Vault storage, live SSE updates, mobile/desktop Retina capture, and targeted `app-kanban` session callbacks.
 
 ---
 
 ## Documentation
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Multi-skill architecture, singleton daemon lock, Owner Vault resolution, and Lawrence session callback protocol.
-- [`docs/ENGINE_BENCHMARK.md`](docs/ENGINE_BENCHMARK.md) — Strict `.docx` open-source rendering engine evaluation matrix and periodic re-testing rubric.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Generic App Runtime Base, Owner Vault unification, dynamic App Skill discovery, and Lawrence session callback protocol.
+- [`docs/ENGINE_BENCHMARK.md`](docs/ENGINE_BENCHMARK.md) — Strict `.docx` open-source rendering engine evaluation matrix.
 - [`docs/TODO.md`](docs/TODO.md) — Engineering roadmap.
 
 ## License

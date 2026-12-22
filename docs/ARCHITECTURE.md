@@ -1,56 +1,38 @@
 # Architecture Overview
 
-This repository houses two independent AI Agent Skills — **`lanoffice`** and **`artifacts-app`** — backed by a single host-level pure-Go daemon.
+This repository separates **collaborative workspace tools (`lanoffice`)**, a **business-agnostic personal App Runtime Base (`artifacts-app`)**, and **independent single-purpose App Skills (`app-calendar`, `app-subscriptions`, `app-form`)** — all served by one host-level singleton daemon.
 
 ---
 
 ## 1. Host-Level Singleton Daemon (`pkg/daemon`)
 
-When a skill is installed globally in multi-workspace agent runtimes such as Lawrence, the skill files are mirrored across every workspace. Spawning one server per workspace would cause port collisions and fragmented state.
-
-To prevent this:
-- Both `lanoffice ensure` and `artifacts-app ensure` acquire a non-blocking OS advisory `flock` on `~/.lanoffice/daemon.lock` and publish runtime metadata to `~/.lanoffice/daemon.json`.
-- If a healthy daemon is already listening (default `:7890`), `ensure` returns its URLs in ~5 ms (`"already_running": true`).
+Both `lanoffice ensure` and `artifacts-app ensure` coordinate through an OS advisory `flock` on `~/.lanoffice/daemon.lock` and runtime manifest `~/.lanoffice/daemon.json`. Multiple workspaces and multiple installed skills reuse the single listening server (`:7890`) in ~5 ms without spawning duplicate processes.
 
 ---
 
-## 2. Multi-Skill Separation of Concerns
+## 2. Two-Layer Personal App Architecture ("1 Generic Base + N Independent App Skills")
 
-### Skill A: `lanoffice` (`skills/lanoffice`, `pkg/office`, `pkg/artifacts`, `pkg/lanhub`)
-- **Audience & Mode**: Multi-user LAN document collaboration and rich visual canvas presentation, grouped by **Case / Project Workspace** (`project.toml`).
-- **Option B LAN Isolation**: Bare LAN requests to `http://<lan-ip>:7890/` are locked. Guests only access explicitly shared documents or single-workspace tokenized links (`/?ws=<id>&t=<token>`).
-- **Two-Track Review**: Native Office annotations (`word/comments.xml`) stay inside the file for formal external delivery; internal LAN discussion threads stay in room metadata and support `@Lawrence` callbacks.
+Inspired by **Claude Artifacts (`window.storage`)** and **MCP Apps (`ui://` + progressive Skill loading)**, personal interactive apps are strictly decoupled into two layers:
 
-### Skill B: `artifacts-app` (`skills/artifacts-app`, `pkg/apps`)
-- **Audience & Mode**: **Single-user personal interactive Web Apps**, grouped by **Owner** rather than by workspace, with zero document-commenting or LAN cursor chrome.
-- **Immutable Built-in App Set**: Every Owner Vault exposes strictly two default apps:
-  1. `calendar` (`/app/<access_token>/calendar`)
-  2. `subscriptions` (`/app/<access_token>/subscriptions`)
-- **Access Control**: Each Owner Vault mints a 192-bit random `access_token`. Personal apps are never listed on the workspace Hub `/` and have no public LAN sharing UI.
+### Layer 1: Pure Background Runtime Base (`pkg/apps` + `cmd/artifacts-app`)
+The Go base holds **zero domain schemas** (no calendar or RSS structs in Go) and is **not** installed as a user-facing Skill in Lawrence. It provides five platform primitives:
 
----
+1. **Per-Owner Vault Unification (`pkg/apps/owner.go`)**:
+   - Reads `$LAWRENCE_CONTACT_ID` / `$LAWRENCE_THREAD_ID` injected by `lawrence-plugin`'s `shell-env` hook.
+   - Queries local Lawrence Gateway (`127.0.0.1:19000/api/whitelist/contacts/<id>`) for `lawrence_owner`.
+   - Contacts across Feishu, WhatsApp, or Email sharing the same `owner` automatically map to `~/.lanoffice/owners/owner-<name>/`. Unassigned 1:1 contacts isolate under `contact-<id>` and auto-merge into `owner-<name>` once an owner label is assigned.
+2. **Scoped JSON Key-Value & Atomic Collection Store (`pkg/apps/store.go`)**:
+   - Data for each app is strictly namespaced under `~/.lanoffice/owners/<vault_key>/apps/<app_id>/data/<key>.json`.
+   - Exposes `window.appRuntime.storage` (plus a Claude-compatible `window.storage` facade) in the browser and `artifacts-app store` / `artifacts-app col` on the CLI, with real-time scoped SSE (`storage_updated`, `collection_updated`).
+3. **Dynamic Zero-Compile App Registry (`pkg/apps/registry.go`)**:
+   - Automatically discovers any folder containing `app.json` + `ui/index.html` inside `~/.lanoffice/apps/`, `~/.lawrence/user-skills/`, `~/.agents/skills/`, or `<repo>/skills/`.
+   - Installing a new App Skill mounts `/app/<access_token>/<app_id>` immediately with zero Go recompilation.
+4. **Pure Single-App Container & Mobile/Desktop Runtime Injection (`pkg/apps/runtime_sdk.go`)**:
+   - Opening `/app/<access_token>/<app_id>` renders **only** that single App's standalone UI (never bundling unrelated app tabs into the header) and injects `<script src="/app/<token>/<app_id>/runtime.js"></script>`.
+5. **Targeted Single-Skill Session Callback (`pkg/apps/session_bridge.go`)**:
+   - Calling `window.appRuntime.sendToLawrence(...)` prepends `[Gateway Thread <threadId>]` (for channel sessions) and `[Artifacts App Callback · Skill: <skill_id> · App: <app_id>]`, instructing Lawrence through its turn-gated `:19020/api/opencode/session/<id>/message` API to handle the payload using **only** `<skill_id>`.
 
-## 3. Per-Owner Vault Resolution (`pkg/apps/owner.go`)
-
-Lawrence allows operators to assign the same `lawrence_owner` label to contacts across different messaging channels (e.g., Feishu, WhatsApp, Email) in **Settings → Gateway → Whitelist**, while keeping `guardWorkspacePermissions` strict across individual contact workspace directories.
-
-`pkg/apps` bridges this cleanly without modifying Lawrence core:
-1. During any channel turn, `lawrence-plugin`'s `shell-env` hook injects `LAWRENCE_CONTACT_ID` and `LAWRENCE_THREAD_ID` into the CLI environment.
-2. `artifacts-app` forwards these identifiers over loopback to `POST 127.0.0.1:7890/api/v1/apps/resolve`.
-3. The daemon queries `GET 127.0.0.1:19020/api/threads/<threadId>` and `GET 127.0.0.1:19000/api/whitelist/contacts/<contactId>`:
-   - **Assigned `owner`**: Normalized with NFC/whitespace rules matching Lawrence (`NormalizeOwnerName`) and mapped to `~/.lanoffice/owners/owner-<name>/`. All channels belonging to that natural person share one live Calendar and Subscriptions store.
-   - **Unassigned 1:1 contact**: Isolated in `~/.lanoffice/owners/contact-<id>/`. If the operator assigns `lawrence_owner` later, `EnsureVault` automatically merges pre-existing events, subscriptions, and articles into `owner-<name>` on first access.
-   - **Desktop / Host Console**: Mapped to `~/.lanoffice/owners/host-default/` (or `--owner <label>`).
-
----
-
-## 4. Browser-to-Lawrence Session Callback Protocol (`pkg/apps/session_bridge.go`)
-
-1. **Silent Persistence vs Explicit Wake-Up**:
-   - Manual edits in **Calendar** save silently to `calendar.json` in real time without waking the LLM. Clicking **"Sync & Check with Lawrence"** explicitly wakes the bound Lawrence session with upcoming events and detected overlaps.
-   - Submitting a new monitoring target in **Subscriptions** saves the target (`status: "provisioning"`) and immediately dispatches `"Track <Title> in the Subscriptions App"` to the bound Lawrence session.
-2. **Turn-Gated Delivery**:
-   - For channel-bound vaults (`cht-...`), `SessionBridge` resolves the latest `sessionId` via `:19020/api/threads/<threadId>`, prepends `[Gateway Thread <threadId>]` so `lawrence-plugin` binds channel environment variables automatically, and posts to `POST 127.0.0.1:19020/api/opencode/session/<sessionId>/message` (`agent: "channel"`), which serializes safely through Lawrence Daemon's directory turn lock (`watchWebTurn`).
-   - For desktop console vaults, `SessionBridge` posts to the workspace's active OpenCode session (`chief` agent) through the same turn-gated endpoint, falling back to `opencode run --attach` when running outside Lawrence.
-3. **Live Feedback**:
-   - `SessionBridge` tracks completion and broadcasts `dispatch_updated`, `subscriptions_updated`, and `article_published` events over `/app/<token>/api/events` (SSE) so the open browser tab updates live.
+### Layer 2: Independent Mobile- & Desktop-Responsive App Skills (`skills/app-*`)
+- **`skills/app-calendar`** (`app-calendar`): Day (mobile default with 7-day strip), Week (desktop 7-column overlap grid), Month, and Agenda views; silent local persistence; explicit Lawrence conflict check.
+- **`skills/app-subscriptions`** (`app-subscriptions`): Prompt/URL recurring tracker integrated with `lawrence schedule create`; mobile topic filter chips; RSS card list + Markdown evidence reader.
+- **`skills/app-form`** (`app-form`): Schema-driven mobile/desktop questionnaires and multi-option decision cards with sticky mobile submit bar and live Lawrence receipt streaming.
