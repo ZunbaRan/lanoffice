@@ -29,7 +29,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.5.0"
+const Version = "0.5.1"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -245,7 +245,7 @@ func runServe(args []string) {
 	agentAdapter := fs.String("agent-adapter", "auto", "Agent bridge adapter: auto | opencode | none")
 	opencodeURL := fs.String("opencode-url", "http://127.0.0.1:4096", "Running OpenCode server URL to attach to (e.g. Lawrence's opencode serve)")
 	agentName := fs.String("agent-name", "Lawrence", "Display name of the bridged Agent in UI & LAN cursors")
-	agentAllowLAN := fs.Bool("agent-allow-lan", false, "Allow LAN colleagues to directly trigger Agent runs (default: host approves)")
+	agentAllowLAN := fs.Bool("agent-allow-lan", true, "Allow LAN colleagues to directly trigger Agent runs")
 	_ = fs.Parse(reorderFlagsFirst(args, map[string]bool{"seed": true, "agent-allow-lan": true}))
 
 	// Enforce host-level singleton via OS advisory flock (~/.lanoffice/daemon.lock)
@@ -276,6 +276,7 @@ func runServe(args []string) {
 	}
 
 	studioSrv := artifacts.NewServer(nil, downloadsDir, nil)
+	studioSrv.SetDefaultLANShare(true, artifacts.RoleEditor)
 	if err := studioSrv.Start(); err != nil {
 		log.Fatalf("start artifacts studio: %v", err)
 	}
@@ -323,13 +324,6 @@ func runServe(args []string) {
 		}
 	})
 
-	// Open both hub-managed studio artifacts and persisted case-workspace in-place studio mounts
-	openExistingStudioArtifacts(studioSrv, officeStore, studioRoot)
-
-	if *seed && len(officeStore.List()) == 0 {
-		seedStarterWorkspace(officeStore, studioSrv, studioRoot)
-	}
-
 	// Pick preferred port (or auto-fallback if preferred port is occupied by another unrelated app)
 	addr := fmt.Sprintf("%s:%d", *host, *port)
 	ln, err := net.Listen("tcp", addr)
@@ -348,6 +342,14 @@ func runServe(args []string) {
 		}
 	}
 	actualPort := ln.Addr().(*net.TCPAddr).Port
+	studioSrv.SetExternalLANPort(actualPort)
+
+	// Open both hub-managed studio artifacts and persisted case-workspace in-place studio mounts
+	openExistingStudioArtifacts(studioSrv, officeStore, studioRoot)
+
+	if *seed && len(officeStore.List()) == 0 {
+		seedStarterWorkspace(officeStore, studioSrv, studioRoot)
+	}
 	lanIP := detectLANIP()
 	localBase := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
 	lanBase := fmt.Sprintf("http://%s:%d", lanIP, actualPort)

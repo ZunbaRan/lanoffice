@@ -86,6 +86,16 @@ func FindBrowserBinary(override string) (string, error) {
 			"chromium-browser",
 			"microsoft-edge",
 			"brave-browser",
+			"/usr/bin/google-chrome",
+			"/usr/bin/google-chrome-stable",
+			"/usr/bin/chromium",
+			"/usr/bin/chromium-browser",
+			"/snap/bin/chromium",
+		}
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			if matches, _ := filepath.Glob(filepath.Join(home, ".cache", "ms-playwright", "chromium-*", "chrome-linux*", "chrome")); len(matches) > 0 {
+				candidates = append(candidates, matches...)
+			}
 		}
 	}
 	for _, c := range candidates {

@@ -12,7 +12,16 @@ LanOffice runs a local, zero-cloud HTTP + WebSocket workspace server (`lanoffice
 
 ## 1. Self-Install Procedure (For AI Agents)
 
-Check if `lanoffice` is already installed (`command -v lanoffice || test -x ~/.local/bin/lanoffice`). If not installed, run the following commands automatically (requires `git`, `go >= 1.25`, and `node >= 22` only once for building the static GenOffice web bundle):
+Check if `lanoffice` is already installed (`command -v lanoffice || test -x ~/.local/bin/lanoffice`). If not installed (or when upgrading to the latest release), run the fast prebuilt installer (works on macOS & Linux `amd64`/`arm64` in ~5s with zero Go/Node build dependencies, and automatically falls back to building from source if needed):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ZunbaRan/lanoffice/main/scripts/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"
+lanoffice version
+```
+
+<details>
+<summary>Manual source build (only if building offline or modifying Go/TS code; requires <code>go &gt;= 1.25</code> and <code>node &gt;= 22</code>)</summary>
 
 ```bash
 git clone https://github.com/ZunbaRan/lanoffice.git ~/.lanoffice-src
@@ -26,6 +35,7 @@ rm -rf ~/.lanoffice/office-dist && ln -sf ~/.lanoffice-src/web/office-dist ~/.la
 cp ~/.lanoffice-src/skills/lanoffice/SKILL.md ~/.agents/skills/lanoffice/SKILL.md
 ~/.local/bin/lanoffice version
 ```
+</details>
 
 > Note: `lanoffice` automatically discovers `~/.lanoffice/office-dist` (or `--office-dist <path>` / `LANOFFICE_OFFICE_DIST`), so it can be launched from any working directory.
 

@@ -232,42 +232,51 @@ html, body { margin: 0; height: 100%; background: var(--m3-surface); color: var(
 <body>
  <div class="app">
   <header class="topbar">
-   <div class="brand-left">
+   <div class="brand-left lo-tb-left">
     <span class="seed-dot" aria-hidden="true"></span>
-    <span class="module-label">演示文稿</span>
+    <span class="lo-type-label">幻灯片</span>
     <input id="deck-title-input" class="deck-title-input" type="text" value="季度战略汇报" aria-label="演示文稿标题" />
     <span class="badge" id="slide-counter-pill">1 / 1</span>
     <span class="badge pass" id="save-pill">已保存</span>
     <span class="badge" id="role-pill" style="display:none"></span>
    </div>
-   <div class="seg" id="mode-seg" data-al-seg>
-    <button type="button" data-mode="edit" class="active">直接编辑</button>
-    <button type="button" data-mode="annotate">点选·红笔批注</button>
-    <button type="button" data-mode="source">HTML 源码</button>
+   <div class="lo-tb-center">
+    <div class="seg" id="mode-seg" data-al-seg>
+     <button type="button" data-mode="edit" class="active">直接编辑</button>
+     <button type="button" data-mode="annotate">点选·红笔批注</button>
+     <button type="button" data-mode="source">HTML 源码</button>
+    </div>
    </div>
-   <div class="top-actions">
-    <button type="button" class="btn primary" id="present-btn">▷ 全屏放映</button>
-    <div class="dropdown" id="export-dropdown">
-     <button type="button" class="btn" id="export-menu-btn"><span id="export-btn-label">导出 ▾</span></button>
-     <div class="dropdown-menu" id="export-menu">
-      <button type="button" class="dropdown-item" data-export="pptx">
-       <span>导出 PowerPoint (.pptx)</span>
-       <span class="badge">原生 OOXML</span>
+   <div class="top-actions lo-tb-right">
+    <button type="button" class="lo-top-btn primary" id="present-btn">▷ 放映</button>
+    <button type="button" class="lo-top-btn" id="share-btn">
+     <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+     <span>共享</span>
+    </button>
+    <button type="button" class="lo-top-btn tonal" id="toggle-comments-btn">
+     <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+     <span>批注</span>
+     <span class="lo-cnt-badge" id="cmt-count">0</span>
+    </button>
+    <div class="dropdown lo-more-wrap" id="export-dropdown">
+     <button type="button" class="lo-icon-btn" id="export-menu-btn" title="更多操作" aria-label="更多操作">
+      <span id="export-btn-label" style="display:none">导出</span>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+     </button>
+     <div class="dropdown-menu lo-more-menu" id="export-menu">
+      <button type="button" class="lo-more-item" id="history-btn"><span>历史版本</span></button>
+      <div class="lo-more-sep"></div>
+      <button type="button" class="lo-more-item" data-export="pptx">
+       <span>导出 PowerPoint</span><small>.pptx</small>
       </button>
-      <button type="button" class="dropdown-item" data-export="pdf">
-       <span>打印 / 导出高清 PDF</span>
-       <span class="badge">16:9 矢量</span>
+      <button type="button" class="lo-more-item" data-export="pdf">
+       <span>打印 / 导出 PDF</span><small>.pdf</small>
       </button>
-      <div class="dropdown-sep"></div>
-      <button type="button" class="dropdown-item" data-export="html">
-       <span>导出单文件放映 HTML</span>
-       <span class="badge">离线可用</span>
+      <button type="button" class="lo-more-item" data-export="html">
+       <span>导出单文件放映网页</span><small>.html</small>
       </button>
      </div>
     </div>
-    <button type="button" class="btn" id="history-btn">历史版本</button>
-    <button type="button" class="btn" id="share-btn">局域网共享</button>
-    <button type="button" class="btn" id="toggle-comments-btn">批注讨论 (<span id="cmt-count">0</span>)</button>
    </div>
   </header>
   <div class="subbar">
@@ -372,7 +381,7 @@ html, body { margin: 0; height: 100%; background: var(--m3-surface); color: var(
     <aside class="right-rail collapsed" id="right-rail">
      <div class="rail-head">
       <span>批注讨论</span>
-      <button type="button" class="btn sm" id="close-rail-btn">收起</button>
+      <button type="button" class="lo-rail-x" id="close-rail-btn" title="关闭批注栏" aria-label="关闭批注栏"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
      </div>
      <div class="rail-tabs" id="rail-tabs" data-al-tabs>
       <button type="button" class="rail-tab active" data-cmt-tab="open">待处理 (<span id="rail-open-cnt">0</span>)</button>

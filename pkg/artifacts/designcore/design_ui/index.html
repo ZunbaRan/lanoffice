@@ -255,15 +255,17 @@ html:root[data-al-skin="softdark"] .al-sheen-fallback::after,html:root[data-al-s
 <body>
 <div class="app">
 <header class="topbar">
-<div class="top-left">
-<button type="button" class="icon-btn" id="toggle-left-btn" title="切换左侧画板导航栏">☰</button>
+<div class="top-left lo-tb-left">
+<button type="button" class="lo-icon-btn" id="toggle-left-btn" title="切换左侧画板导航栏" aria-label="切换侧栏">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+</button>
 <span class="seed-dot" aria-hidden="true"></span>
-<span class="brand-label">无限画板</span>
+<span class="lo-type-label">设计画布</span>
 <input type="text" class="canvas-title-input" id="canvas-title-input" value="产品交互原型画布" aria-label="画布标题" />
 <span class="badge pass" id="save-status-badge"><span id="save-status-text">已保存</span></span>
 <span class="badge accent" id="viewer-role-badge" style="display:none;"></span>
 </div>
-<div class="top-center">
+<div class="top-center lo-tb-center">
 <div class="mode-seg" id="mode-seg" data-al-seg role="tablist" aria-label="画布交互模式">
 <button type="button" class="mode-btn active" data-mode="inspect" title="悬停高亮任意 DOM 元素并打点批注 (快捷键 1)">
 <span>◎</span><span>点选元素批注</span>
@@ -275,9 +277,15 @@ html:root[data-al-skin="softdark"] .al-sheen-fallback::after,html:root[data-al-s
 <span>▷</span><span>交互试玩</span>
 </button>
 </div>
+<button type="button" class="lo-icon-btn" id="toggle-code-btn" title="源码编辑">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+</button>
+<button type="button" class="lo-icon-btn" id="fullscreen-play-btn" title="全屏试玩">
+<svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+</button>
 </div>
-<div class="top-right">
-<div class="dropdown" id="new-board-dropdown">
+<div class="top-right lo-tb-right">
+<div class="dropdown" id="new-board-dropdown" style="display:none;">
 <button type="button" class="btn primary" id="new-board-menu-btn">+ 新建画板 ▾</button>
 <div class="dropdown-menu align-left" id="new-board-menu">
 <button type="button" class="dropdown-item" data-preset="desktop-1440"><span>桌面端宽屏画板</span><small>1440×900</small></button>
@@ -290,23 +298,28 @@ html:root[data-al-skin="softdark"] .al-sheen-fallback::after,html:root[data-al-s
 <button type="button" class="dropdown-item" data-preset="sticky-note"><span>+ 添加画布便签贴</span><small>便签</small></button>
 </div>
 </div>
-<button type="button" class="btn" id="toggle-code-btn" title="打开/收起选中画板的 HTML/CSS/JS 实时源码编辑器">源码编辑</button>
-<button type="button" class="btn" id="fullscreen-play-btn" title="全屏沉浸式交互试玩">全屏试玩</button>
-<button type="button" class="btn" id="history-btn" title="查看历史版本时间线与一键回滚">历史版本</button>
-<button type="button" class="btn" id="share-btn" title="开启局域网多人彩标与评审批注共享">局域网共享</button>
-<div class="dropdown" id="export-dropdown">
-<button type="button" class="btn" id="export-menu-btn">导出 HTML ▾</button>
-<div class="dropdown-menu" id="export-menu">
-<button type="button" class="dropdown-item" data-export="current"><span>导出当前选中画板</span><small>.html</small></button>
-<button type="button" class="dropdown-item" data-export="bundle"><span>导出全画布离线预览合集</span><small>.html</small></button>
-<div class="dropdown-sep"></div>
-<button type="button" class="dropdown-item" data-export="downloads" id="export-downloads-item"><span>保存至系统下载目录</span><small>本地下载</small></button>
-</div>
-</div>
-<button type="button" class="btn active" id="toggle-right-btn" title="展开/收起右侧批注讨论栏">
-<span>批注讨论</span>
-<span class="badge accent" id="open-comments-count">0</span>
+<button type="button" class="lo-top-btn" id="share-btn" title="开启局域网多人彩标与评审批注共享">
+<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+<span>共享</span>
 </button>
+<button type="button" class="lo-top-btn tonal active" id="toggle-right-btn" title="展开/收起右侧批注讨论栏">
+<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+<span>批注</span>
+<span class="lo-cnt-badge" id="open-comments-count">0</span>
+</button>
+<div class="dropdown lo-more-wrap" id="export-dropdown">
+<button type="button" class="lo-icon-btn" id="export-menu-btn" title="更多操作" aria-label="更多操作">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+</button>
+<div class="dropdown-menu lo-more-menu" id="export-menu">
+<button type="button" class="lo-more-item" id="history-btn"><span>历史版本</span></button>
+<div class="lo-more-sep"></div>
+<button type="button" class="lo-more-item" data-export="current"><span>导出当前选中画板</span><small>.html</small></button>
+<button type="button" class="lo-more-item" data-export="bundle"><span>导出全画布离线预览合集</span><small>.html</small></button>
+<div class="lo-more-sep"></div>
+<button type="button" class="lo-more-item" data-export="downloads" id="export-downloads-item"><span>保存至系统下载目录</span><small>本地下载</small></button>
+</div>
+</div>
 </div>
 </header>
 <div class="workspace" id="workspace">
@@ -387,9 +400,12 @@ html:root[data-al-skin="softdark"] .al-sheen-fallback::after,html:root[data-al-s
 </main>
 <aside class="right-rail">
 <div class="right-rail-top">
-<div style="display:flex;align-items:center;justify-content:space-between;">
-<strong style="font-size:12.5px;">批注讨论与 Agent 改稿</strong>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+<strong style="font-size:13px;">批注讨论</strong>
+<div style="display:flex;align-items:center;gap:4px;">
 <button type="button" class="btn xs" id="new-general-cmt-btn">+ 全局批注</button>
+<button type="button" class="lo-rail-x" id="close-rail-btn" title="关闭批注栏" aria-label="关闭批注栏"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+</div>
 </div>
 <div class="filter-tabs" id="cmt-filter-tabs" data-al-tabs role="tablist">
 <button type="button" class="filter-tab-btn active" data-filter="open">待处理 (<span id="cnt-open">0</span>)</button>
@@ -2566,6 +2582,11 @@ $('workspace').classList.toggle('hide-left');
 $('toggle-right-btn').addEventListener('click',()=>{
 const hidden=$('workspace').classList.toggle('hide-right');
 $('toggle-right-btn').classList.toggle('active',!hidden);
+$('toggle-right-btn').classList.toggle('tonal',!hidden);
+});
+$('close-rail-btn')?.addEventListener('click',()=>{
+$('workspace').classList.add('hide-right');
+$('toggle-right-btn').classList.remove('active','tonal');
 });
 $('canvas-title-input').addEventListener('keydown',(e)=>{
 if(e.key==='Enter'){e.preventDefault();$('canvas-title-input').blur();}

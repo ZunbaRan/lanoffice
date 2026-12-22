@@ -368,54 +368,59 @@
       margin: 3px 6px;
     }
 
-    /* ---------- Formatting Toolbar (Tonal Pill Clusters on Surface) ---------- */
+    /* ---------- Formatting Toolbar (Prototype: Dropdown + Crisp Icon Strip Aligned to Body) ---------- */
     .fmt-bar {
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 2px 14px 8px;
+      gap: 4px;
+      padding: 2px 16px 8px 236px;
       background: var(--m3-surface);
       border: none;
-      overflow-x: auto;
-      scrollbar-width: none;
-      z-index: 15;
+      overflow: visible;
+      z-index: 25;
     }
-    .fmt-bar::-webkit-scrollbar { display: none; }
-    .fmt-cluster {
-      display: inline-flex;
-      align-items: center;
-      gap: 2px;
-      padding: 3px;
-      background: var(--m3-container);
-      border-radius: 16px;
-      flex-shrink: 0;
+    @media (max-width: 1080px) {
+      .fmt-bar { padding-left: 208px; }
     }
+    @media (max-width: 820px) {
+      .fmt-bar { padding-left: 14px; overflow-x: auto; }
+    }
+    .fmt-para-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
+    .fmt-para-btn {
+      width: 92px; height: 28px; padding: 0 9px; border-radius: 7px;
+      border: 1px solid var(--m3-line); background: transparent; color: var(--m3-ink);
+      font: 500 12.5px/1 inherit; display: inline-flex; align-items: center; justify-content: space-between;
+      cursor: pointer; transition: background 0.12s, border-color 0.12s;
+    }
+    .fmt-para-btn:hover { background: var(--m3-container); }
+    .fmt-para-menu {
+      position: absolute; top: calc(100% + 5px); left: 0; z-index: 1200; min-width: 132px;
+      padding: 5px; border-radius: 10px; background: var(--m3-lowest); border: 1px solid var(--m3-line);
+      box-shadow: var(--m3-elev-3); display: none; flex-direction: column; gap: 2px;
+    }
+    .fmt-para-menu.open { display: flex; }
+    .fmt-para-item {
+      border: 0; background: transparent; color: var(--m3-ink); border-radius: 7px;
+      padding: 6px 10px; font: 500 12.5px/1.3 inherit; text-align: left; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .fmt-para-item:hover { background: var(--m3-container); }
+    .fmt-para-item small { color: var(--m3-ink-3); font-size: 11px; font-weight: 400; }
+    .fmt-sep { width: 1px; height: 15px; background: var(--m3-line); margin: 0 5px; flex-shrink: 0; }
     .fmt-btn {
-      border: none;
-      background: transparent;
-      color: var(--m3-ink-2);
-      padding: 4px 11px;
-      border-radius: 13px;
-      font: inherit;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      white-space: nowrap;
-      word-break: keep-all;
-      flex-shrink: 0;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
+      width: 28px; height: 28px; padding: 0; border: none; border-radius: 7px;
+      background: transparent; color: var(--m3-ink-2);
+      font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+      display: inline-grid; place-items: center;
       transition: background 0.12s var(--al-out, ease), color 0.12s var(--al-out, ease);
     }
     .fmt-btn:hover:not(:disabled) {
-      background: var(--m3-high);
+      background: var(--m3-container);
       color: var(--m3-ink);
     }
     .fmt-btn.active {
       background: var(--m3-sec-container);
       color: var(--m3-on-sec-container);
-      font-weight: 600;
     }
     .fmt-btn:disabled {
       opacity: 0.38;
@@ -430,9 +435,18 @@
       min-width: 0;
       overflow: hidden;
     }
+    .workspace.rail-collapsed {
+      grid-template-columns: 232px minmax(0, 1fr);
+    }
+    .workspace.rail-collapsed .right-rail {
+      display: none;
+    }
     @media (max-width: 1080px) {
       .workspace {
         grid-template-columns: 204px minmax(0, 1fr) 286px;
+      }
+      .workspace.rail-collapsed {
+        grid-template-columns: 204px minmax(0, 1fr);
       }
     }
     @media (max-width: 820px) {
@@ -882,12 +896,12 @@
       overflow: hidden;
     }
     .rail-tabs {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
+      display: flex;
+      align-items: center;
       border-bottom: 1px solid var(--m3-line);
       background: transparent;
-      padding: 4px 14px 0;
-      gap: 8px;
+      padding: 4px 10px 0 14px;
+      gap: 14px;
     }
     .rail-tab-btn {
       border: 0;
@@ -1159,15 +1173,15 @@
 <body>
   <div class="app" id="app">
     <header class="topbar">
-      <div class="brand-area">
+      <div class="brand-area lo-tb-left">
         <span class="seed-dot" aria-hidden="true"></span>
-        <span class="badge brand">云文档</span>
+        <span class="lo-type-label">轻文档</span>
         <input type="text" class="doc-title-input" id="doc-title-input" value="协作云文档" aria-label="文档标题" />
         <span class="badge pass" id="save-status">已保存</span>
         <span class="badge" id="role-pill" style="display:none"></span>
       </div>
 
-      <div class="top-center">
+      <div class="top-center lo-tb-center">
         <div class="seg" id="edit-mode-seg" data-al-seg role="tablist" aria-label="编辑视图切换">
           <button type="button" data-mode="rich" class="active">富文本写作</button>
           <button type="button" data-mode="split">双栏对照</button>
@@ -1175,25 +1189,38 @@
         </div>
       </div>
 
-      <div class="top-actions">
-        <button type="button" class="btn iris" id="top-agent-btn" title="让 Agent 润色当前选中文本或当前章节">✦ AI 润色</button>
+      <div class="top-actions lo-tb-right">
+        <button type="button" class="lo-top-btn iris" id="top-agent-btn" title="让 Agent 润色当前选中文本或当前章节">
+          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+          <span>AI 润色</span>
+        </button>
+        <button type="button" class="lo-top-btn tonal active" id="toggle-comments-btn" title="展开/收起批注与修订栏">
+          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>批注</span>
+          <span class="lo-cnt-badge" id="top-cmt-count">0</span>
+        </button>
         <input type="file" id="import-file-input" accept=".docx,.md,.markdown,.txt" style="display:none" />
-        <button type="button" class="btn" id="import-btn">导入 (.docx / .md)</button>
-        <div class="dropdown" id="export-dropdown">
-          <button type="button" class="btn primary" id="export-menu-btn">导出 ▾</button>
-          <div class="dropdown-menu" id="export-menu">
-            <button type="button" class="dropdown-item" data-export="docx-all">
-              <span>导出 Word (.docx)</span>
+        <div class="dropdown lo-more-wrap" id="export-dropdown">
+          <button type="button" class="lo-icon-btn" id="export-menu-btn" title="更多操作" aria-label="更多操作">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+          </button>
+          <div class="dropdown-menu lo-more-menu" id="export-menu">
+            <button type="button" class="lo-more-item" id="import-btn">
+              <span>导入文档</span><small>.docx / .md</small>
             </button>
-            <button type="button" class="dropdown-item" data-export="docx-tab">
-              <span>导出当前页签 (.docx)</span>
+            <div class="lo-more-sep"></div>
+            <button type="button" class="lo-more-item" data-export="docx-all">
+              <span>导出完整文档</span><small>.docx</small>
             </button>
-            <button type="button" class="dropdown-item" data-export="md">
-              <span>导出 Markdown (.md)</span>
+            <button type="button" class="lo-more-item" data-export="docx-tab">
+              <span>导出当前页签</span><small>.docx</small>
             </button>
-            <div class="dropdown-sep"></div>
-            <button type="button" class="dropdown-item" data-export="print">
-              <span>打印 / 导出 PDF</span>
+            <button type="button" class="lo-more-item" data-export="md">
+              <span>导出 Markdown</span><small>.md</small>
+            </button>
+            <div class="lo-more-sep"></div>
+            <button type="button" class="lo-more-item" data-export="print">
+              <span>打印 / 导出 PDF</span><small>.pdf</small>
             </button>
           </div>
         </div>
@@ -1201,28 +1228,31 @@
     </header>
 
     <div class="fmt-bar" id="fmt-bar" role="toolbar" aria-label="排版工具栏">
-      <div class="fmt-cluster">
-        <button type="button" class="fmt-btn" data-cmd="p" title="转为正文段落">正文</button>
-        <button type="button" class="fmt-btn" data-cmd="h1" title="一级标题">H1</button>
-        <button type="button" class="fmt-btn" data-cmd="h2" title="二级标题">H2</button>
-        <button type="button" class="fmt-btn" data-cmd="h3" title="三级标题">H3</button>
+      <div class="fmt-para-wrap" id="para-style-wrap">
+        <button type="button" class="fmt-para-btn" id="para-style-btn" title="段落与标题样式">
+          <span id="para-style-label">正文</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="fmt-para-menu" id="para-style-menu">
+          <button type="button" class="fmt-para-item" data-cmd="p" data-para-label="正文"><span>正文</span><small>段落</small></button>
+          <button type="button" class="fmt-para-item" data-cmd="h1" data-para-label="标题 1"><span>标题 1</span><small>H1</small></button>
+          <button type="button" class="fmt-para-item" data-cmd="h2" data-para-label="标题 2"><span>标题 2</span><small>H2</small></button>
+          <button type="button" class="fmt-para-item" data-cmd="h3" data-para-label="标题 3"><span>标题 3</span><small>H3</small></button>
+        </div>
       </div>
-      <div class="fmt-cluster">
-        <button type="button" class="fmt-btn" data-cmd="bold" title="加粗">粗体</button>
-        <button type="button" class="fmt-btn" data-cmd="italic" title="斜体">斜体</button>
-        <button type="button" class="fmt-btn" data-cmd="code" title="行内代码">代码</button>
-      </div>
-      <div class="fmt-cluster">
-        <button type="button" class="fmt-btn" data-cmd="quote" title="引用段落">引用</button>
-        <button type="button" class="fmt-btn" data-cmd="ul" title="无序列表">列表</button>
-        <button type="button" class="fmt-btn" data-cmd="ol" title="有序列表">编号列表</button>
-        <button type="button" class="fmt-btn" data-cmd="task" title="插入待办清单">待办清单</button>
-      </div>
-      <div class="fmt-cluster">
-        <button type="button" class="fmt-btn" data-cmd="table" title="插入三列表格">插入表格</button>
-        <button type="button" class="fmt-btn" data-cmd="callout" title="插入高亮提示块">提示块</button>
-        <button type="button" class="fmt-btn" data-cmd="hr" title="插入分割线">分割线</button>
-      </div>
+      <span class="fmt-sep"></span>
+      <button type="button" class="fmt-btn" data-cmd="bold" title="粗体" style="font-family:Georgia,serif;font-weight:700;">B</button>
+      <button type="button" class="fmt-btn" data-cmd="italic" title="斜体" style="font-family:Georgia,serif;font-style:italic;font-weight:400;">I</button>
+      <button type="button" class="fmt-btn" data-cmd="code" title="行内代码"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></button>
+      <span class="fmt-sep"></span>
+      <button type="button" class="fmt-btn" data-cmd="quote" title="引用段落"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="5" x2="4" y2="19"/><line x1="9" y1="7" x2="20" y2="7"/><line x1="9" y1="12" x2="18" y2="12"/><line x1="9" y1="17" x2="16" y2="17"/></svg></button>
+      <button type="button" class="fmt-btn" data-cmd="ul" title="无序列表"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/></svg></button>
+      <button type="button" class="fmt-btn" data-cmd="ol" title="编号列表"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="10" y1="6" x2="20" y2="6"/><line x1="10" y1="12" x2="20" y2="12"/><line x1="10" y1="18" x2="20" y2="18"/><path d="M4 5h1v4M4 9h2M4 14h2l-2 3h2"/></svg></button>
+      <button type="button" class="fmt-btn" data-cmd="task" title="待办清单"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><polyline points="8.5 12.2 11 14.8 16 9.5"/></svg></button>
+      <span class="fmt-sep"></span>
+      <button type="button" class="fmt-btn" data-cmd="table" title="插入表格"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><line x1="3.5" y1="10" x2="20.5" y2="10"/><line x1="3.5" y1="15" x2="20.5" y2="15"/><line x1="9.5" y1="4.5" x2="9.5" y2="19.5"/><line x1="15" y1="4.5" x2="15" y2="19.5"/></svg></button>
+      <button type="button" class="fmt-btn" data-cmd="callout" title="提示块"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg></button>
+      <button type="button" class="fmt-btn" data-cmd="hr" title="分割线"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="12" x2="20" y2="12"/></svg></button>
     </div>
 
     <div class="workspace">
@@ -1286,13 +1316,16 @@
       </main>
 
       <!-- Right Rail -->
-      <aside class="right-rail">
+      <aside class="right-rail" id="right-rail">
         <div class="rail-tabs" data-al-tabs role="tablist">
           <button type="button" class="rail-tab-btn active" id="rail-btn-suggestions" data-rail="suggestions">
             修订建议 (<span id="sug-count">0</span>)
           </button>
           <button type="button" class="rail-tab-btn" id="rail-btn-comments" data-rail="comments">
             批注讨论 (<span id="cmt-count">0</span>)
+          </button>
+          <button type="button" class="lo-rail-x" id="close-rail-btn" style="margin-left:auto" title="关闭批注栏" aria-label="关闭批注栏">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
         <div class="rail-body al-scroll-fade" id="rail-body"></div>
@@ -2119,6 +2152,7 @@
 
         $('sug-count').textContent = String(openSugs.length);
         $('cmt-count').textContent = String(openCmts.length);
+        if ($('top-cmt-count')) $('top-cmt-count').textContent = String(openCmts.length + openSugs.length);
         $('rail-btn-suggestions').classList.toggle('active', state.rightRail === 'suggestions');
         $('rail-btn-comments').classList.toggle('active', state.rightRail === 'comments');
 
@@ -2447,15 +2481,44 @@
       });
 
       $('fmt-bar').addEventListener('mousedown', (e) => {
-        if (e.target.closest('button[data-cmd]')) {
+        if (e.target.closest('button[data-cmd]') || e.target.closest('#para-style-btn')) {
           e.preventDefault(); // preserve editor selection
         }
+      });
+
+      $('para-style-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        $('para-style-menu')?.classList.toggle('open');
       });
 
       $('fmt-bar').addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-cmd]');
         if (!btn) return;
+        if (btn.dataset.paraLabel && $('para-style-label')) {
+          $('para-style-label').textContent = btn.dataset.paraLabel;
+          $('para-style-menu')?.classList.remove('open');
+        }
         applyToolbarCommand(btn.dataset.cmd);
+      });
+
+      function setDocsRailCollapsed(collapsed) {
+        const ws = document.querySelector('.workspace');
+        if (!ws) return;
+        ws.classList.toggle('rail-collapsed', collapsed);
+        $('toggle-comments-btn')?.classList.toggle('active', !collapsed);
+        $('toggle-comments-btn')?.classList.toggle('tonal', !collapsed);
+      }
+      $('toggle-comments-btn')?.addEventListener('click', () => {
+        const ws = document.querySelector('.workspace');
+        setDocsRailCollapsed(!ws?.classList.contains('rail-collapsed'));
+      });
+      $('close-rail-btn')?.addEventListener('click', () => setDocsRailCollapsed(true));
+      $('sel-comment-btn')?.addEventListener('click', () => setDocsRailCollapsed(false));
+
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#para-style-wrap')) {
+          $('para-style-menu')?.classList.remove('open');
+        }
       });
 
       // Left Rail Tabs & Outline

@@ -256,27 +256,43 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--m3-su
 <body>
 <div class="app">
 <header class="topbar">
-<div class="brand-group">
+<div class="brand-group lo-tb-left">
 <span class="seed-dot" aria-hidden="true"></span>
-<span class="badge brand">表格工作簿</span>
+<span class="lo-type-label">表格</span>
 <input id="wb-title-input" class="wb-title-input" type="text" value="未命名工作簿" aria-label="工作簿标题" />
 <span id="save-badge" class="badge pass">已保存</span>
 <span id="role-badge" class="badge" style="display:none;">只读</span>
 </div>
-<div class="top-actions">
-<button id="ask-agent-btn" class="btn iris" type="button" title="让 Agent 自动生成公式、建模或分析当前选区">✦ 让 Agent 分析</button>
-<input id="import-file-input" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none;" />
-<button id="import-btn" class="btn" type="button">导入 (.xlsx/.csv)</button>
-<button id="share-btn" class="btn" type="button">局域网共享</button>
-<button id="toggle-comments-btn" class="btn tonal" type="button">批注讨论 (<span id="cmt-count">0</span>)</button>
-<div id="export-dropdown" class="dropdown">
-<button id="export-btn" class="btn primary" type="button">导出 ▾</button>
-<div id="export-menu" class="dropdown-menu">
-<button class="dropdown-item" type="button" data-export="xlsx">
-<span>导出 Excel 工作簿</span><span style="color:var(--m3-ink-2)">.xlsx</span>
+<div class="lo-tb-center"></div>
+<div class="top-actions lo-tb-right">
+<button id="ask-agent-btn" class="lo-top-btn iris" type="button" title="让 Agent 自动生成公式、建模或分析当前选区">
+<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+<span>让 Agent 分析</span>
 </button>
-<button class="dropdown-item" type="button" data-export="csv">
-<span>导出当前工作表</span><span style="color:var(--m3-ink-2)">.csv</span>
+<button id="share-btn" class="lo-top-btn" type="button">
+<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+<span>共享</span>
+</button>
+<button id="toggle-comments-btn" class="lo-top-btn tonal" type="button">
+<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+<span>批注</span>
+<span id="cmt-count" class="lo-cnt-badge">0</span>
+</button>
+<input id="import-file-input" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none;" />
+<div id="export-dropdown" class="dropdown lo-more-wrap">
+<button id="export-btn" class="lo-icon-btn" type="button" title="更多操作" aria-label="更多操作">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+</button>
+<div id="export-menu" class="dropdown-menu lo-more-menu">
+<button id="import-btn" class="lo-more-item" type="button">
+<span>导入表格</span><small>.xlsx / .csv</small>
+</button>
+<div class="lo-more-sep"></div>
+<button class="lo-more-item" type="button" data-export="xlsx">
+<span>导出 Excel 工作簿</span><small>.xlsx</small>
+</button>
+<button class="lo-more-item" type="button" data-export="csv">
+<span>导出当前工作表</span><small>.csv</small>
 </button>
 </div>
 </div>
@@ -375,7 +391,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--m3-su
 <aside id="right-rail" class="right-rail">
 <div class="rail-head">
 <span>批注讨论</span>
-<button id="close-rail-btn" class="btn sm ghost" type="button">收起</button>
+<button id="close-rail-btn" class="lo-rail-x" type="button" title="关闭批注栏" aria-label="关闭批注栏"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
 </div>
 <div id="rail-filter-tabs" class="rail-tabs" data-al-tabs role="tablist">
 <button type="button" class="rail-tab-btn active" data-cmt-filter="all">全部</button>

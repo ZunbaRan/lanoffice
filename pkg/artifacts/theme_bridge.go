@@ -951,6 +951,56 @@ const studioMotionScript = `<script id="__agentlite_motion_craft__">(function(){
 	`window.AgentLiteMotion={__v:1,pingBook:pingBook,hasSeen:function(id){return pingBook.has(String(id));},reducedMotion:reducedMotion,sheenOnce:sheenOnce,blurSettle:blurSettle,staggerRows:staggerRows,updateScrollFade:updateScrollFade,syncFlip:syncFlip,refresh:refresh};` +
 	`})();</script>`
 
+const studioViewerShimScript = `<script id="__lanoffice_viewer_shim__">(function(){` +
+	`if(window.__LO_VIEWER_SHIM__)return;window.__LO_VIEWER_SHIM__=true;` +
+	`var vid="";` +
+	`try{vid=localStorage.getItem("lanoffice_viewer_id")||sessionStorage.getItem("lanoffice_viewer_id")||"";}catch(_){}` +
+	`if(!vid||vid.length<6){` +
+	`vid="";var b=new Uint8Array(6);` +
+	`if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(b);` +
+	`else for(var i=0;i<6;i++)b[i]=Math.floor(Math.random()*256);` +
+	`for(var j=0;j<6;j++)vid+=(b[j]+256).toString(16).slice(1);` +
+	`try{localStorage.setItem("lanoffice_viewer_id",vid);}catch(_){}` +
+	`try{sessionStorage.setItem("lanoffice_viewer_id",vid);}catch(_){}` +
+	`}` +
+	`window.__LO_VIEWER_ID__=vid;` +
+	`function getSavedAuthor(){try{return localStorage.getItem("lanoffice_author")||sessionStorage.getItem("lanoffice_author")||"";}catch(_){return "";}}` +
+	`window.__LO_GET_AUTHOR__=getSavedAuthor;` +
+	`if(window.fetch){` +
+	`var origFetch=window.fetch;` +
+	`window.fetch=function(input,init){` +
+	`try{` +
+	`var raw=typeof input==="string"?input:(input&&input.url?input.url:"");` +
+	`var u=new URL(raw,window.location.href);` +
+	`if(u.origin===window.location.origin){` +
+	`init=Object.assign({},init||{});` +
+	`var h=new Headers(init.headers||(typeof input!=="string"&&input&&input.headers)||undefined);` +
+	`if(!h.has("X-LanOffice-Viewer-ID"))h.set("X-LanOffice-Viewer-ID",vid);` +
+	`var nm=getSavedAuthor();` +
+	`if(nm&&!h.has("X-LanOffice-Viewer-Name"))h.set("X-LanOffice-Viewer-Name",encodeURIComponent(nm));` +
+	`init.headers=h;` +
+	`}` +
+	`}catch(_){}` +
+	`return origFetch.call(this,input,init);` +
+	`};` +
+	`}` +
+	`if(window.EventSource){` +
+	`var OrigES=window.EventSource;` +
+	`window.EventSource=function(url,cfg){` +
+	`try{` +
+	`var u=new URL(url,window.location.href);` +
+	`if(u.origin===window.location.origin&&u.pathname.indexOf("/_api/")>=0){` +
+	`if(!u.searchParams.get("al_vid"))u.searchParams.set("al_vid",vid);` +
+	`var nm=getSavedAuthor();if(nm&&!u.searchParams.get("al_name"))u.searchParams.set("al_name",nm);` +
+	`url=u.toString();` +
+	`}` +
+	`}catch(_){}` +
+	`return new OrigES(url,cfg);` +
+	`};` +
+	`window.EventSource.prototype=OrigES.prototype;` +
+	`}` +
+	`})();</script>`
+
 const studioCollabBootScript = `<script id="__agentlite_collab_boot__">(function(){` +
 	`function boot(){` +
 	`if(window.__AL_STUDIO_COLLAB_MOUNTED__)return;` +
@@ -960,7 +1010,9 @@ const studioCollabBootScript = `<script id="__agentlite_collab_boot__">(function
 	`var wsUrlObj=new URL("_api/collab/ws",window.location.href);` +
 	`wsUrlObj.protocol=(window.location.protocol==="https:"?"wss:":"ws:");` +
 	`wsUrlObj.searchParams.set("tab",tab);` +
-	`if(qs.get("al_name"))wsUrlObj.searchParams.set("name",qs.get("al_name"));` +
+	`if(window.__LO_VIEWER_ID__)wsUrlObj.searchParams.set("al_vid",window.__LO_VIEWER_ID__);` +
+	`var prefNm=qs.get("al_name")||(window.__LO_GET_AUTHOR__?window.__LO_GET_AUTHOR__():"");` +
+	`if(prefNm)wsUrlObj.searchParams.set("name",prefNm);` +
 	`if(qs.get("al_kind"))wsUrlObj.searchParams.set("kind",qs.get("al_kind"));` +
 	`function mount(){if(window.AgentLiteCollab&&window.AgentLiteCollab.mountCollabOverlay){window.__AL_STUDIO_COLLAB__=window.AgentLiteCollab.mountCollabOverlay({wsUrl:wsUrlObj.toString(),surface:window.location.pathname,showHud:true});}}` +
 	`if(window.AgentLiteCollab){mount();return;}` +
@@ -1002,15 +1054,19 @@ const studioMentionScript = `<script id="__lanoffice_studio_mention__">(function
 const studioIdentityScript = `<script id="__lanoffice_studio_identity__">(function(){` +
 	`if(window.__LO_STUDIO_IDENTITY__)return;window.__LO_STUDIO_IDENTITY__=true;` +
 	`function displayOf(v){if(!v)return"局域网成员";if(v.role==="owner"&&(!v.name||v.name==="Owner"))return"本机主办";return v.name||"局域网成员";}` +
+	`function avatarCharOf(name){if(!name||name==="本机主办"||name==="Owner"||name==="创建者")return"主";var clean=String(name).replace(/^局域网成员-/,"");var arr=Array.from(clean||name);return(arr[0]||"客").toUpperCase();}` +
+	`function avatarColorOf(v,name){if(v&&v.role==="owner"&&(!v.name||v.name==="Owner"||name==="本机主办"))return"#10B981";var palette=["#10B981","#3B82F6","#8B5CF6","#EC4899","#F59E0B","#0D9488"];var h=0;for(var i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))>>>0;return palette[h%palette.length];}` +
 	`function mountHubBack(hubUrl){` +
 	`var ret="";try{ret=sessionStorage.getItem("lanoffice_hub_return")||"";}catch(_){}` +
 	`if(!ret&&hubUrl)ret=hubUrl;` +
 	`if(!ret&&(location.hostname==="127.0.0.1"||location.hostname==="localhost"))ret="/";` +
-	`if(!ret||document.getElementById("__lo_hub_back_btn__"))return;` +
+	`var existing=document.getElementById("__lo_hub_back_btn__");` +
+	`if(!ret){if(existing)existing.style.display="none";return;}` +
+	`if(existing){existing.href=ret;existing.style.display="inline-grid";return;}` +
 	`var a=document.createElement("a");` +
-	`a.id="__lo_hub_back_btn__";a.href=ret;a.textContent="← 工作台";a.title="返回 LanOffice 工作台";` +
-	`a.style.cssText="display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--m3-line,rgba(148,163,184,0.35));background:var(--m3-container,rgba(148,163,184,0.14));color:var(--m3-ink,#E2E2E7);font:500 12px/1 var(--font-sans,-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif);text-decoration:none;white-space:nowrap;flex-shrink:0;margin-right:4px;";` +
-	`var left=document.querySelector("header.topbar .top-left, header.topbar .topbar-left, header.topbar .brand");` +
+	`a.id="__lo_hub_back_btn__";a.className="lo-icon-btn";a.href=ret;a.title="返回工作台";a.setAttribute("aria-label","返回工作台");` +
+	`a.innerHTML='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>';` +
+	`var left=document.querySelector("header.topbar .lo-tb-left, header.topbar .top-left, header.topbar .brand-area, header.topbar .brand-group, header.topbar .brand-left");` +
 	`var topbar=document.querySelector("header.topbar");` +
 	`if(left){left.insertBefore(a,left.firstChild);}` +
 	`else if(topbar){topbar.insertBefore(a,topbar.firstChild);}` +
@@ -1020,15 +1076,12 @@ const studioIdentityScript = `<script id="__lanoffice_studio_identity__">(functi
 	`if(document.getElementById("__lo_identity_pill__"))return;` +
 	`var curName=displayOf(viewer);` +
 	`var btn=document.createElement("button");` +
-	`btn.id="__lo_identity_pill__";btn.type="button";btn.title="点击修改你的协作署名";` +
-	`btn.style.cssText="display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--m3-line,rgba(148,163,184,0.35));background:var(--m3-container,rgba(148,163,184,0.14));color:var(--m3-ink,#E2E2E7);font:500 12px/1 var(--font-sans,-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif);cursor:pointer;white-space:nowrap;flex-shrink:0;transition:opacity .15s ease;";` +
-	`var dot=document.createElement("span");dot.style.cssText="width:7px;height:7px;border-radius:50%;background:#10B981;flex-shrink:0;";` +
-	`var lbl=document.createElement("span");lbl.id="__lo_identity_label__";lbl.textContent=curName;lbl.style.cssText="max-width:120px;overflow:hidden;text-overflow:ellipsis;";` +
-	`var pen=document.createElement("span");pen.textContent="✎";pen.style.cssText="font-size:11px;opacity:.68;";` +
-	`btn.appendChild(dot);btn.appendChild(lbl);btn.appendChild(pen);` +
-	`var topRight=document.querySelector("header.topbar .top-right, header.topbar .topbar-right, header.topbar .actions, header.topbar .toolbar-right");` +
+	`btn.id="__lo_identity_pill__";btn.type="button";btn.className="lo-avatar-btn";` +
+	`function syncAvatar(nm){btn.textContent=avatarCharOf(nm);btn.style.background=avatarColorOf(viewer,nm);btn.title="当前署名："+nm+"（点击修改）";btn.dataset.fullName=nm;}` +
+	`syncAvatar(curName);` +
+	`var topRight=document.querySelector("header.topbar .lo-tb-right, header.topbar .top-right, header.topbar .top-actions, header.topbar .topbar-right, header.topbar .actions");` +
 	`var topbar=document.querySelector("header.topbar");` +
-	`if(topRight){topRight.insertBefore(btn,topRight.firstChild);}` +
+	`if(topRight){topRight.appendChild(btn);}` +
 	`else if(topbar){topbar.appendChild(btn);}` +
 	`else{btn.style.position="fixed";btn.style.top="10px";btn.style.right="14px";btn.style.zIndex="2147483001";document.body.appendChild(btn);}` +
 	`var pop=null;` +
@@ -1037,21 +1090,22 @@ const studioIdentityScript = `<script id="__lanoffice_studio_identity__">(functi
 	`e.stopPropagation();if(pop){closePop();return;}` +
 	`pop=document.createElement("div");pop.id="__lo_identity_pop__";` +
 	`pop.style.cssText="position:fixed;z-index:2147483602;width:248px;padding:12px;border-radius:12px;background:var(--m3-lowest,#1E1E22);color:var(--m3-ink,#E2E2E7);border:1px solid var(--m3-line,rgba(148,163,184,0.32));box-shadow:0 12px 32px rgba(0,0,0,0.28);font:400 12.5px/1.45 var(--font-sans,-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif);";` +
-	`pop.innerHTML='<div style="font-weight:600;margin-bottom:6px;">修改协作署名</div><div style="font-size:11px;opacity:.72;margin-bottom:8px;">显示在局域网光标与批注评论旁</div><div style="display:flex;gap:6px;"><input id="__lo_id_inp__" type="text" maxlength="40" placeholder="输入你的名字" style="flex:1;min-width:0;height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--m3-line,rgba(148,163,184,0.35));background:var(--m3-surface,transparent);color:inherit;font:inherit;outline:none;" /><button id="__lo_id_save__" type="button" style="height:30px;padding:0 12px;border:0;border-radius:8px;background:var(--m3-primary,#335CBD);color:var(--m3-on-primary,#fff);font:600 12px/1 inherit;cursor:pointer;flex-shrink:0;">保存</button></div>';` +
+	`pop.innerHTML='<div style="font-weight:600;margin-bottom:4px;">修改协作署名</div><div style="font-size:11px;opacity:.72;margin-bottom:9px;">当前：<span id="__lo_cur_nm__"></span></div><div style="display:flex;gap:6px;"><input id="__lo_id_inp__" type="text" maxlength="40" placeholder="输入你的名字" style="flex:1;min-width:0;height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--m3-line,rgba(148,163,184,0.35));background:var(--m3-surface,transparent);color:inherit;font:inherit;outline:none;" /><button id="__lo_id_save__" type="button" style="height:30px;padding:0 12px;border:0;border-radius:8px;background:var(--m3-primary,#335CBD);color:var(--m3-on-primary,#fff);font:600 12px/1 inherit;cursor:pointer;flex-shrink:0;">保存</button></div>';` +
 	`document.body.appendChild(pop);` +
+	`pop.querySelector("#__lo_cur_nm__").textContent=btn.dataset.fullName||curName;` +
 	`var r=btn.getBoundingClientRect();` +
 	`pop.style.top=Math.min(window.innerHeight-120,r.bottom+8)+"px";` +
 	`pop.style.left=Math.max(10,Math.min(window.innerWidth-260,r.right-248))+"px";` +
 	`var inp=pop.querySelector("#__lo_id_inp__"),sv=pop.querySelector("#__lo_id_save__");` +
-	`inp.value=lbl.textContent;inp.focus();inp.select();` +
+	`inp.value=btn.dataset.fullName||curName;inp.focus();inp.select();` +
 	`function save(){var nv=(inp.value||"").trim();if(!nv)return;sv.disabled=true;sv.textContent="...";` +
 	`fetch("_api/viewer/rename",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:nv})})` +
 	`.then(function(res){return res.json();})` +
-	`.then(function(d){if(d&&d.ok){lbl.textContent=d.name;try{localStorage.setItem("lanoffice_author",d.name);}catch(_){}closePop();` +
+	`.then(function(d){if(d&&d.ok){viewer.name=d.name;syncAvatar(d.name);try{localStorage.setItem("lanoffice_author",d.name);}catch(_){}try{sessionStorage.setItem("lanoffice_author",d.name);}catch(_){}closePop();` +
 	`if(window.__AL_STUDIO_COLLAB__&&typeof window.__AL_STUDIO_COLLAB__.destroy==="function"){try{window.__AL_STUDIO_COLLAB__.destroy();}catch(_){}}` +
 	`var u=new URL(window.location.href);u.searchParams.set("al_name",d.name);window.history.replaceState(null,"",u.toString());` +
 	`window.__AL_STUDIO_COLLAB_MOUNTED__=false;` +
-	`if(window.AgentLiteCollab&&window.AgentLiteCollab.mountCollabOverlay){var tab="";try{tab=sessionStorage.getItem("__al_tab_id__")||"";}catch(_){}var ws=new URL("_api/collab/ws",window.location.href);ws.protocol=(window.location.protocol==="https:"?"wss:":"ws:");if(tab)ws.searchParams.set("tab",tab);ws.searchParams.set("name",d.name);window.__AL_STUDIO_COLLAB__=window.AgentLiteCollab.mountCollabOverlay({wsUrl:ws.toString(),surface:window.location.pathname,showHud:true});}` +
+	`if(window.AgentLiteCollab&&window.AgentLiteCollab.mountCollabOverlay){var tab="";try{tab=sessionStorage.getItem("__al_tab_id__")||"";}catch(_){}var ws=new URL("_api/collab/ws",window.location.href);ws.protocol=(window.location.protocol==="https:"?"wss:":"ws:");if(tab)ws.searchParams.set("tab",tab);if(window.__LO_VIEWER_ID__)ws.searchParams.set("al_vid",window.__LO_VIEWER_ID__);ws.searchParams.set("name",d.name);window.__AL_STUDIO_COLLAB__=window.AgentLiteCollab.mountCollabOverlay({wsUrl:ws.toString(),surface:window.location.pathname,showHud:true});}` +
 	`}else{sv.disabled=false;sv.textContent="保存";}})` +
 	`.catch(function(){sv.disabled=false;sv.textContent="保存";});}` +
 	`sv.addEventListener("click",save);` +
@@ -1059,11 +1113,56 @@ const studioIdentityScript = `<script id="__lanoffice_studio_identity__">(functi
 	`});` +
 	`document.addEventListener("mousedown",function(e){if(pop&&!e.target.closest("#__lo_identity_pop__")&&!e.target.closest("#__lo_identity_pill__"))closePop();});` +
 	`}` +
-	`function boot(){fetch("_api/session").then(function(r){return r.ok?r.json():null;}).then(function(d){if(d&&d.viewer)mountPill(d.viewer,d.hub_url||"");}).catch(function(){});}` +
+	`function wireMoreMenus(){` +
+	`document.addEventListener("click",function(e){` +
+	`var trig=e.target.closest("[data-lo-more-btn]");` +
+	`if(trig){e.stopPropagation();var wrap=trig.closest(".lo-more-wrap");var menu=wrap&&wrap.querySelector(".lo-more-menu");if(!menu)return;var was=menu.classList.contains("open");document.querySelectorAll(".lo-more-menu.open").forEach(function(m){m.classList.remove("open");});if(!was)menu.classList.add("open");return;}` +
+	`if(!e.target.closest(".lo-more-menu")){document.querySelectorAll(".lo-more-menu.open").forEach(function(m){m.classList.remove("open");});}` +
+	`});` +
+	`}` +
+	`function boot(){wireMoreMenus();fetch("_api/session").then(function(r){return r.ok?r.json():null;}).then(function(d){if(d&&d.viewer)mountPill(d.viewer,d.hub_url||"");}).catch(function(){});}` +
 	`if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",boot,{once:true});}else{boot();}` +
 	`})();</script>`
 
 const studioCommentsPolishCSS = `<style id="__lanoffice_studio_comments_polish__">
+/* Unified Studio Topbar & Rail Header System */
+header.topbar{height:48px!important;min-height:48px!important;padding:0 14px!important;display:grid!important;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)!important;align-items:center!important;gap:12px!important}
+header.topbar > .lo-tb-left,header.topbar > .top-left,header.topbar > .brand-area,header.topbar > .brand-group,header.topbar > .brand-left{display:flex!important;align-items:center!important;gap:7px!important;min-width:0!important;justify-self:start!important}
+header.topbar > .lo-tb-center,header.topbar > .top-center{display:flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;justify-self:center!important}
+header.topbar > .lo-tb-right,header.topbar > .top-right,header.topbar > .top-actions{display:flex!important;align-items:center!important;justify-content:flex-end!important;gap:6px!important;justify-self:end!important}
+#role-pill,#role-badge,#viewer-role-badge{display:none!important}
+.lo-icon-btn{width:28px;height:28px;padding:0;border-radius:7px;border:0;background:transparent;color:var(--m3-ink-2);display:inline-grid;place-items:center;cursor:pointer;flex-shrink:0;text-decoration:none;transition:background .12s,color .12s}
+.lo-icon-btn:hover{background:var(--m3-container);color:var(--m3-ink)}
+.lo-icon-btn.active{background:var(--m3-container);color:var(--m3-ink)}
+.lo-icon-btn:disabled{opacity:.38;cursor:default;pointer-events:none}
+.lo-tb-sep{width:1px;height:15px;background:var(--m3-line);margin:0 2px;flex-shrink:0}
+.lo-type-label{font-size:12.5px;font-weight:500;color:var(--m3-ink-2);white-space:nowrap;flex-shrink:0}
+header.topbar input[type="text"]:not(.ns-input){field-sizing:content;width:auto!important;min-width:64px;max-width:280px!important;background:transparent!important;border-color:transparent!important;box-shadow:none!important;padding:3px 6px!important;border-radius:6px!important;font-size:13.5px!important;font-weight:600!important}
+header.topbar input[type="text"]:not(.ns-input):hover,header.topbar input[type="text"]:not(.ns-input):focus{background:var(--m3-container)!important}
+.lo-save-plain,.topbar #save-status,.topbar #save-badge,.topbar #save-pill,.topbar #save-status-badge{background:transparent!important;border:0!important;box-shadow:none!important;padding:0 2px!important;color:var(--m3-ink-3)!important;font-size:12px!important;font-weight:400!important;white-space:nowrap;flex-shrink:0;display:inline-flex;align-items:center;gap:3px}
+.lo-save-plain::before,.topbar #save-status::before,.topbar #save-badge::before,.topbar #save-pill::before,.topbar #save-status-badge::before{content:"✓ ";opacity:.85}
+.topbar #slide-counter-pill{background:transparent!important;border:0!important;padding:0 4px!important;color:var(--m3-ink-3)!important;font-size:12px!important;font-weight:400!important}
+.lo-top-btn{height:30px;padding:0 10px;border-radius:8px;border:0;background:transparent;color:var(--m3-ink-2);font:500 12.5px/1 var(--font-sans,sans-serif);display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:background .12s,color .12s}
+.lo-top-btn:hover{background:var(--m3-container);color:var(--m3-ink)}
+.lo-top-btn.tonal,.lo-top-btn.active{background:var(--m3-container);color:var(--m3-ink)}
+.lo-top-btn.iris{background:var(--m3-iris-container);color:var(--m3-on-iris-container)}
+.lo-top-btn.iris:hover{filter:brightness(1.06)}
+.lo-top-btn.primary{background:var(--m3-primary);color:var(--m3-on-primary);font-weight:600}
+.lo-top-btn.primary:hover{filter:brightness(1.05)}
+.lo-cnt-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:17px;padding:0 5px;border-radius:999px;background:rgba(148,163,184,0.22);color:var(--m3-ink);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.lo-avatar-btn{width:28px;height:28px;border-radius:50%;border:0;background:#10B981;color:#fff;font:600 12.5px/1 var(--font-sans,sans-serif);display:inline-grid;place-items:center;cursor:pointer;flex-shrink:0;margin-left:2px;transition:transform .1s,filter .12s}
+.lo-avatar-btn:hover{filter:brightness(1.07)}
+.lo-more-wrap{position:relative;display:inline-flex}
+.lo-more-menu{position:absolute;top:calc(100% + 7px);right:0;z-index:1200;min-width:218px;padding:6px;border-radius:12px;background:var(--m3-lowest);border:1px solid var(--m3-line);box-shadow:var(--m3-elev-3);display:none;flex-direction:column;gap:2px}
+.lo-more-menu.open{display:flex}
+.lo-more-item{width:100%;border:0;background:transparent;color:var(--m3-ink);border-radius:8px;padding:8px 10px;font:400 12.5px/1.35 var(--font-sans,sans-serif);display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;text-align:left}
+.lo-more-item:hover{background:var(--m3-container)}
+.lo-more-item small{color:var(--m3-ink-3);font-size:11.5px}
+.lo-more-sep{height:1px;background:var(--m3-line);margin:4px 4px}
+.lo-rail-x{width:26px;height:26px;padding:0;border-radius:7px;border:0;background:transparent;color:var(--m3-ink-2);display:inline-grid;place-items:center;cursor:pointer;flex-shrink:0;margin-left:6px;transition:background .12s,color .12s}
+.lo-rail-x:hover{background:var(--m3-container);color:var(--m3-ink)}
+
+/* Markdown & Card Collapse */
 .lo-md{font-size:12.5px;line-height:1.58;word-break:break-word;color:var(--m3-ink,inherit)}
 .lo-md p{margin:0 0 6px}
 .lo-md p:last-child{margin-bottom:0}
@@ -1216,7 +1315,7 @@ const studioCommentsPolishScript = `<script id="__lanoffice_studio_comments_poli
 	`var tr=topbar&&(topbar.querySelector(".top-right, .topbar-right, .actions, .toolbar-right")||topbar);` +
 	`if(tr){tr.appendChild(topBtn);}` +
 	`}` +
-	`function scan(){setupRailCollapse();document.querySelectorAll("aside.right-rail .card, .cmt-card, .thread-card").forEach(enhanceCard);}` +
+	`function scan(){document.querySelectorAll("aside.right-rail .card, .cmt-card, .thread-card").forEach(enhanceCard);}` +
 	`function boot(){scan();var obs=new MutationObserver(function(){scan();});obs.observe(document.body,{childList:true,subtree:true});}` +
 	`if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",boot,{once:true});}else{boot();}` +
 	`})();</script>`
@@ -1226,7 +1325,7 @@ const studioCommentsPolishScript = `<script id="__lanoffice_studio_comments_poli
 // the 4-skin Quiet-M3E CSS custom property sheet, and the LAN multiplayer cursor +
 // AI Agent trajectory overlay bootstrapper into an editor's `index.html`.
 func InjectEditorHTML(htmlText string, skin string, needSecureShim bool) string {
-	early := buildThemeBridgeScript(skin)
+	early := studioViewerShimScript + buildThemeBridgeScript(skin)
 	if needSecureShim {
 		early = secureContextShim + early
 	}

@@ -191,6 +191,10 @@ type Server struct {
 	byRoot       map[string]*OpenArtifact
 	byShareToken map[string]*OpenArtifact
 
+	defaultLANEnabled bool
+	defaultLANRole    string
+	externalLANPort   int
+
 	watermarksPath string
 	watermarks     map[string]map[string]StudioWatermark
 
@@ -356,6 +360,26 @@ func (s *Server) HostSkin() string {
 	return s.hostSkin
 }
 
+// SetDefaultLANShare configures whether opened Studio artifacts automatically enable
+// zero-login LAN collaborative access when no `.sharing.json` exists yet on disk.
+func (s *Server) SetDefaultLANShare(enabled bool, role string) {
+	s.mu.Lock()
+	s.defaultLANEnabled = enabled
+	if strings.TrimSpace(role) == "" {
+		role = RoleEditor
+	}
+	s.defaultLANRole = role
+	s.mu.Unlock()
+}
+
+// SetExternalLANPort informs Server that LAN HTTP/WS requests are already served on
+// an external listener port (such as LanOffice's 0.0.0.0:7890), avoiding an extra random listener.
+func (s *Server) SetExternalLANPort(port int) {
+	s.mu.Lock()
+	s.externalLANPort = port
+	s.mu.Unlock()
+}
+
 func (s *Server) Start() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -402,6 +426,9 @@ func (s *Server) BaseURL() string {
 }
 
 func (s *Server) ensureLANListenerLocked() (int, error) {
+	if s.externalLANPort > 0 {
+		return s.externalLANPort, nil
+	}
 	if s.lanLn != nil {
 		return s.lanLn.Addr().(*net.TCPAddr).Port, nil
 	}
@@ -492,6 +519,29 @@ func folderIDOf(absRoot string) string {
 	return "art_" + sha256Hex([]byte(absRoot))[:16]
 }
 
+func readPersistedArtifactToken(absRoot string) string {
+	raw, err := os.ReadFile(filepath.Join(absRoot, ".artifact.json"))
+	if err != nil {
+		return ""
+	}
+	var meta struct {
+		Token string `json:"token"`
+	}
+	if json.Unmarshal(raw, &meta) != nil {
+		return ""
+	}
+	tok := strings.TrimSpace(meta.Token)
+	if len(tok) < 16 || len(tok) > 64 {
+		return ""
+	}
+	for _, r := range tok {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '-' || r == '_') {
+			return ""
+		}
+	}
+	return tok
+}
+
 // Open opens an existing artifact folder or scaffolds a new one if `req.Create` (or marker missing with `req.Type` set).
 func (s *Server) Open(req OpenRequest) (OpenResult, error) {
 	if strings.TrimSpace(req.Root) == "" {
@@ -547,9 +597,13 @@ func (s *Server) Open(req OpenRequest) (OpenResult, error) {
 	s.mu.Unlock()
 
 	proj := NewProjectStore(absRoot)
+	artToken := readPersistedArtifactToken(absRoot)
+	if artToken == "" {
+		artToken = randomHex(16)
+	}
 	art := &OpenArtifact{
 		ID:        folderIDOf(absRoot),
-		Token:     randomHex(16),
+		Token:     artToken,
 		Type:      artType,
 		Root:      absRoot,
 		Title:     title,
@@ -590,7 +644,22 @@ func (s *Server) Open(req OpenRequest) (OpenResult, error) {
 		art.lastDB = art.DB.ReadAllText()
 	}
 	art.lastComments = readRawIfExists(filepath.Join(absRoot, "comments.json"))
-	art.loadLANState()
+	hasDiskLAN := art.loadLANState()
+	s.mu.RLock()
+	defLANEnabled := s.defaultLANEnabled
+	defLANRole := s.defaultLANRole
+	s.mu.RUnlock()
+	if !hasDiskLAN && defLANEnabled {
+		if defLANRole == "" {
+			defLANRole = RoleEditor
+		}
+		art.lan.Enabled = true
+		art.lan.Role = defLANRole
+		if art.lan.Token == "" {
+			art.lan.Token = randomHex(18)
+		}
+		art.saveLANStateLocked()
+	}
 	if s.lanHub != nil {
 		collabRoom, _ := s.lanHub.CreateRoom(lanhub.RoomSpec{
 			RoomID:      art.ID,
@@ -606,6 +675,7 @@ func (s *Server) Open(req OpenRequest) (OpenResult, error) {
 
 	metaBytes, _ := json.MarshalIndent(map[string]any{
 		"id":    art.ID,
+		"token": art.Token,
 		"type":  art.Type,
 		"title": art.Title,
 	}, "", "  ")
@@ -767,10 +837,13 @@ func (s *Server) lanInfoLocked(art *OpenArtifact) LANShareInfo {
 		Guests:    len(st.Guests),
 		AllowEdit: role == RoleEditor,
 	}
-	if !st.Enabled || s.lanLn == nil || st.Token == "" {
+	port := s.externalLANPort
+	if port <= 0 && s.lanLn != nil {
+		port = s.lanLn.Addr().(*net.TCPAddr).Port
+	}
+	if !st.Enabled || port <= 0 || st.Token == "" {
 		return info
 	}
-	port := s.lanLn.Addr().(*net.TCPAddr).Port
 	info.Port = port
 	ips := detectLANIPv4s()
 	for _, ip := range ips {
@@ -789,11 +862,11 @@ func detectLANIPv4s() []string {
 	return lanhub.DetectLANIPv4s()
 }
 
-func (a *OpenArtifact) loadLANState() {
+func (a *OpenArtifact) loadLANState() bool {
 	raw, err := os.ReadFile(filepath.Join(a.Root, ".sharing.json"))
 	if err != nil {
 		a.lan = lanDiskState{Role: RoleCommenter}
-		return
+		return false
 	}
 	var st lanDiskState
 	if json.Unmarshal(raw, &st) == nil {
@@ -801,9 +874,10 @@ func (a *OpenArtifact) loadLANState() {
 			st.Role = RoleCommenter
 		}
 		a.lan = st
-		return
+		return true
 	}
 	a.lan = lanDiskState{Role: RoleCommenter}
+	return false
 }
 
 func (a *OpenArtifact) saveLANStateLocked() {
@@ -814,7 +888,81 @@ func (a *OpenArtifact) saveLANStateLocked() {
 	_ = writeFileAtomic(filepath.Join(a.Root, ".sharing.json"), append(raw, '\n'), 0o600)
 }
 
-const guestDisplayNameCookie = "lanoffice_display_name"
+const (
+	guestDisplayNameCookie = "lanoffice_display_name"
+	viewerIDHeader         = "X-LanOffice-Viewer-ID"
+	viewerNameHeader       = "X-LanOffice-Viewer-Name"
+)
+
+func sanitizeViewerID(raw string) string {
+	s := strings.TrimSpace(raw)
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '-' || r == '_' {
+			b.WriteRune(r)
+			if b.Len() >= 24 {
+				break
+			}
+		}
+	}
+	if b.Len() < 4 {
+		return ""
+	}
+	return b.String()
+}
+
+func readClientViewerID(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if id := sanitizeViewerID(r.Header.Get(viewerIDHeader)); id != "" {
+		return id
+	}
+	if id := sanitizeViewerID(r.URL.Query().Get("al_vid")); id != "" {
+		return id
+	}
+	return ""
+}
+
+func decodeHeaderOrQueryName(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if unesc, err := url.QueryUnescape(raw); err == nil {
+		if n := sanitizeViewerName(unesc); n != "" {
+			return n
+		}
+	}
+	return sanitizeViewerName(raw)
+}
+
+func readExplicitViewerName(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if n := decodeHeaderOrQueryName(r.Header.Get(viewerNameHeader)); n != "" {
+		return n
+	}
+	if n := sanitizeViewerName(r.URL.Query().Get("al_name")); n != "" {
+		return n
+	}
+	if n := sanitizeViewerName(r.URL.Query().Get("name")); n != "" {
+		return n
+	}
+	return ""
+}
+
+func clientFingerprintID(r *http.Request) string {
+	if r == nil {
+		return "anon0000"
+	}
+	host := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return sha256Hex([]byte(host + "|" + r.UserAgent()))[:8]
+}
 
 func sanitizeViewerName(raw string) string {
 	name := strings.TrimSpace(raw)
@@ -834,13 +982,11 @@ func readPreferredDisplayName(r *http.Request) string {
 	if r == nil {
 		return ""
 	}
+	if n := readExplicitViewerName(r); n != "" {
+		return n
+	}
 	if ck, err := r.Cookie(guestDisplayNameCookie); err == nil && ck.Value != "" {
-		if unesc, err := url.QueryUnescape(ck.Value); err == nil {
-			if n := sanitizeViewerName(unesc); n != "" {
-				return n
-			}
-		}
-		if n := sanitizeViewerName(ck.Value); n != "" {
+		if n := decodeHeaderOrQueryName(ck.Value); n != "" {
 			return n
 		}
 	}
@@ -1251,19 +1397,19 @@ func (s *Server) viewerForRequest(art *OpenArtifact, r *http.Request, isLANListe
 	}
 	art.mu.Lock()
 	defer art.mu.Unlock()
-	if !art.lan.Enabled || art.lan.Token == "" {
+	if !art.lan.Enabled {
 		return Viewer{}, newHTTPError(403, "not_granted", "此产物尚未开启局域网共享评审。", nil)
 	}
 	role := art.lan.Role
 	if role == "" {
 		role = RoleCommenter
 	}
-	// Support headless LAN peer Agents via X-AgentLite-Share-Token or ?share_token=<token>.
+	// 1. Support headless LAN peer Agents via X-AgentLite-Share-Token or ?share_token=<token>.
 	shareTok := strings.TrimSpace(r.Header.Get("X-AgentLite-Share-Token"))
 	if shareTok == "" {
 		shareTok = strings.TrimSpace(r.URL.Query().Get("share_token"))
 	}
-	if shareTok != "" && subtle.ConstantTimeCompare([]byte(shareTok), []byte(art.lan.Token)) == 1 {
+	if shareTok != "" && art.lan.Token != "" && subtle.ConstantTimeCompare([]byte(shareTok), []byte(art.lan.Token)) == 1 {
 		actorName := strings.TrimSpace(r.Header.Get("X-AgentLite-Actor-Name"))
 		if actorName == "" {
 			actorName = strings.TrimSpace(r.URL.Query().Get("name"))
@@ -1281,18 +1427,63 @@ func (s *Server) viewerForRequest(art *OpenArtifact, r *http.Request, isLANListe
 			Role: role,
 		}, nil
 	}
-	ck, err := r.Cookie(guestCookieName(art.Root))
-	if err != nil || ck.Value == "" {
-		return Viewer{}, newHTTPError(403, "not_granted", "请通过分享链接输入署名后访问。", nil)
+
+	explicitName := readExplicitViewerName(r)
+
+	// 2. Existing guest cookie record (when browser accepts cookies).
+	if ck, err := r.Cookie(guestCookieName(art.Root)); err == nil && ck.Value != "" {
+		if idx := slices.IndexFunc(art.lan.Guests, func(g lanGuestRecord) bool { return g.Secret == ck.Value }); idx >= 0 {
+			g := art.lan.Guests[idx]
+			name := g.Name
+			if explicitName != "" {
+				name = explicitName
+			}
+			return Viewer{
+				ID:   "guest-" + g.ID,
+				Name: name,
+				Role: role,
+			}, nil
+		}
 	}
-	idx := slices.IndexFunc(art.lan.Guests, func(g lanGuestRecord) bool { return g.Secret == ck.Value })
-	if idx < 0 {
-		return Viewer{}, newHTTPError(403, "not_granted", "评审会话已过期或链接已重置，请重新打开分享链接。", nil)
+
+	// 3. Zero-login / cookie-free direct LAN access (supports cookie-blocking WebViews,
+	//    direct /<type>/<token>/ links shared between colleagues, and daemon restarts).
+	vid := readClientViewerID(r)
+	if vid != "" {
+		if idx := slices.IndexFunc(art.lan.Guests, func(g lanGuestRecord) bool { return g.Secret == "cid:"+vid }); idx >= 0 {
+			g := art.lan.Guests[idx]
+			name := g.Name
+			if explicitName != "" {
+				name = explicitName
+			}
+			return Viewer{
+				ID:   "guest-" + g.ID,
+				Name: name,
+				Role: role,
+			}, nil
+		}
 	}
-	g := art.lan.Guests[idx]
+	if vid == "" {
+		if ck, err := r.Cookie(guestCookieName(art.Root)); err == nil && ck.Value != "" {
+			vid = sha256Hex([]byte(ck.Value))[:8]
+		} else {
+			vid = clientFingerprintID(r)
+		}
+	}
+	name := explicitName
+	if name == "" {
+		name = readPreferredDisplayName(r)
+	}
+	if name == "" {
+		suffix := strings.ToUpper(vid)
+		if len(suffix) > 3 {
+			suffix = suffix[:3]
+		}
+		name = "局域网成员-" + suffix
+	}
 	return Viewer{
-		ID:   "guest-" + g.ID,
-		Name: g.Name,
+		ID:   "guest-" + vid,
+		Name: name,
 		Role: role,
 	}, nil
 }
@@ -1684,16 +1875,57 @@ func (s *Server) handlePageAPI(art *OpenArtifact, route string, w http.ResponseW
 		if newName == "" {
 			return newHTTPError(400, "invalid", "署名不能为空。", nil)
 		}
+		matchedCookie := false
 		if ck, err := r.Cookie(guestCookieName(art.Root)); err == nil && ck.Value != "" {
 			art.mu.Lock()
 			for i := range art.lan.Guests {
 				if art.lan.Guests[i].Secret == ck.Value {
 					art.lan.Guests[i].Name = newName
 					art.saveLANStateLocked()
+					matchedCookie = true
 					break
 				}
 			}
 			art.mu.Unlock()
+		}
+		if !matchedCookie && viewer.Role != RoleOwner {
+			vid := readClientViewerID(r)
+			if vid == "" {
+				vid = sanitizeViewerID(strings.TrimPrefix(viewer.ID, "guest-"))
+			}
+			if vid != "" {
+				secret := "cid:" + vid
+				art.mu.Lock()
+				updatedRec := false
+				for i := range art.lan.Guests {
+					if art.lan.Guests[i].Secret == secret {
+						art.lan.Guests[i].Name = newName
+						updatedRec = true
+						break
+					}
+				}
+				if !updatedRec {
+					art.lan.Guests = append(art.lan.Guests, lanGuestRecord{
+						ID:     vid,
+						Secret: secret,
+						Name:   newName,
+						Joined: time.Now().UTC().Format(time.RFC3339),
+					})
+					if len(art.lan.Guests) > 200 {
+						art.lan.Guests = art.lan.Guests[len(art.lan.Guests)-200:]
+					}
+				}
+				art.saveLANStateLocked()
+				art.mu.Unlock()
+				http.SetCookie(w, &http.Cookie{
+					Name:     guestCookieName(art.Root),
+					Value:    secret,
+					Path:     "/",
+					HttpOnly: true,
+					SameSite: http.SameSiteLaxMode,
+					MaxAge:   365 * 24 * 3600,
+				})
+			}
 		}
 		http.SetCookie(w, &http.Cookie{
 			Name:     guestDisplayNameCookie,
@@ -1843,8 +2075,8 @@ func (s *Server) handlePageAPI(art *OpenArtifact, route string, w http.ResponseW
 		if viewer.Role == RoleOwner && dispName == "Owner" {
 			dispName = "创建者"
 		}
-		if viewer.Role == RoleOwner && strings.TrimSpace(q.Get("name")) != "" {
-			dispName = strings.TrimSpace(q.Get("name"))
+		if qName := sanitizeViewerName(q.Get("name")); qName != "" {
+			dispName = qName
 		}
 		kind := "human"
 		ownerName := dispName

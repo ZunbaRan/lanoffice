@@ -129,15 +129,15 @@ html:root[data-al-skin="softdark"] .al-sheen-fallback::after,html:root[data-al-s
 .al-text-shimmer{background:linear-gradient(110deg,currentColor 32%,var(--m3-iris) 50%,currentColor 68%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:alTextShimmer 1.35s linear infinite}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important}}
 </style>
-</head><body><div class="app" id="app"><header class="topbar"><div class="top-left"><span class="seed-dot" aria-hidden="true"></span><span class="brand-label">无限白板</span><input type="text" class="title-input" id="board-title-input" value="系统架构与流程白板" aria-label="白板标题" /><span class="badge pass" id="save-badge"><span id="save-badge-text">已保存</span></span><span class="badge warn" id="role-badge" style="display:none"></span></div>
-<div class="top-center"><button type="button" class="btn sm" id="undo-btn" title="撤销 (⌘Z)" disabled>↶ 撤销</button>
-<button type="button" class="btn sm" id="redo-btn" title="重做 (⇧⌘Z)" disabled>↷ 重做</button>
-<button type="button" class="btn sm active" id="snap-btn" title="智能对齐辅助线与网格吸附">对齐吸附</button>
-<button type="button" class="btn sm iris-tonal" id="ask-agent-btn" title="向 Agent 发送白板协同绘图或优化指令"><span>✦ 让 Agent 绘图</span></button>
-</div><div class="top-right"><button type="button" class="btn sm primary" id="export-svg-btn" title="导出独立矢量 SVG 文件"><span>导出 SVG</span></button>
-<button type="button" class="btn sm" id="export-png-btn" title="渲染 2x 视网膜高清 PNG 图片"><span>导出高清 PNG</span></button>
-<button type="button" class="btn sm" id="share-btn" title="开启局域网多人实时评审与协作">局域网共享</button>
-<button type="button" class="btn sm active" id="toggle-rail-btn"><span>批注讨论</span><span class="count-pill" id="cmt-count-pill">0</span></button>
+</head><body><div class="app" id="app"><header class="topbar"><div class="top-left lo-tb-left"><span class="seed-dot" aria-hidden="true"></span><span class="lo-type-label">白板</span><input type="text" class="title-input" id="board-title-input" value="系统架构与流程白板" aria-label="白板标题" /><span class="badge pass" id="save-badge"><span id="save-badge-text">已保存</span></span><span class="badge warn" id="role-badge" style="display:none"></span></div>
+<div class="top-center lo-tb-center"><button type="button" class="lo-icon-btn" id="undo-btn" title="撤销 (⌘Z)" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg></button>
+<button type="button" class="lo-icon-btn" id="redo-btn" title="重做 (⇧⌘Z)" disabled><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H13"/></svg></button>
+<span class="lo-tb-sep"></span>
+<button type="button" class="lo-icon-btn active" id="snap-btn" title="智能对齐辅助线与网格吸附"><svg width="14.5" height="14.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><line x1="12" y1="3.5" x2="12" y2="20.5"/><line x1="3.5" y1="12" x2="20.5" y2="12"/></svg></button>
+</div><div class="top-right lo-tb-right"><button type="button" class="lo-top-btn iris" id="ask-agent-btn" title="向 Agent 发送白板协同绘图或优化指令"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg><span>让 Agent 绘图</span></button>
+<button type="button" class="lo-top-btn" id="share-btn" title="开启局域网多人实时评审与协作"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg><span>共享</span></button>
+<button type="button" class="lo-top-btn tonal active" id="toggle-rail-btn"><svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>批注</span><span class="lo-cnt-badge" id="cmt-count-pill">0</span></button>
+<div class="lo-more-wrap"><button type="button" class="lo-icon-btn" data-lo-more-btn="1" title="更多操作" aria-label="更多操作"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button><div class="lo-more-menu"><button type="button" class="lo-more-item" id="export-svg-btn"><span>导出矢量图</span><small>.svg</small></button><button type="button" class="lo-more-item" id="export-png-btn"><span>导出高清图片</span><small>.png</small></button></div></div>
 </div></header>
 <div class="workspace" id="workspace"><div class="canvas-wrap" id="canvas-wrap"><aside class="tool-palette al-scroll-fade" id="tool-palette" aria-label="绘图工具栏"><button type="button" class="tool-btn active" data-tool="select" title="选择与框选 (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6.5 2L9 19.5z"/></svg>
 <span class="tool-kbd">V</span></button>
@@ -201,7 +201,7 @@ html:root[data-al-skin="softdark"] .al-sheen-fallback::after,html:root[data-al-s
 <span class="cam-meta" id="board-stats-label">0 个图元</span></div>
 <div class="minimap-card" id="minimap-card"><div class="minimap-head"><span>缩略导航</span><button type="button" class="cam-btn" id="toggle-minimap-btn" style="padding:1px 5px;font-size:10.5px;">收起</button>
 </div><canvas id="minimap-canvas" width="372" height="228"></canvas></div>
-</div><aside class="right-rail" id="right-rail"><div class="rail-header"><span>批注讨论 (<span id="rail-open-count">0</span>)</span><button type="button" class="btn sm" id="rail-pin-mode-btn" title="切换到打点批注工具">+ 图元打点</button>
+</div><aside class="right-rail" id="right-rail"><div class="rail-header"><span>批注讨论 (<span id="rail-open-count">0</span>)</span><div style="display:flex;align-items:center;gap:4px;"><button type="button" class="btn sm" id="rail-pin-mode-btn" title="切换到打点批注工具">+ 图元打点</button><button type="button" class="lo-rail-x" id="close-rail-btn" title="关闭批注栏" aria-label="关闭批注栏"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
 </div><div class="rail-composer"><div class="anchor-tag" id="composer-anchor-box"><span id="composer-anchor-label" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">锚点：全局白板</span><button type="button" class="cam-btn" id="clear-anchor-btn" style="padding:0 4px;font-size:11px;display:none;">清除</button>
 </div><textarea class="textarea-sm" id="new-comment-input" placeholder="输入批注，输入 @Lawrence 可提问或要求修改白板…"></textarea><div style="display:flex;justify-content:flex-end;align-items:center;gap:6px;">
 <button type="button" class="btn sm primary" id="create-comment-btn"><span>添加批注</span></button>
@@ -2516,6 +2516,7 @@ $('clear-anchor-btn').style.display = 'none';
 }
 $('clear-anchor-btn').addEventListener('click', resetCommentAnchor);
 $('toggle-rail-btn').addEventListener('click', () => toggleRightRail());
+$('close-rail-btn')?.addEventListener('click', () => toggleRightRail(true));
 $('rail-pin-mode-btn').addEventListener('click', () => setTool('comment'));
 $('create-comment-btn').addEventListener('click', async () => {
 if (!canCommentBoard()) {

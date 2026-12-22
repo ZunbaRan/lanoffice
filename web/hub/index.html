@@ -3,156 +3,315 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>LanOffice · 局域网协作办公工作台</title>
+  <title>LanOffice · 局域网协作工作台</title>
   <style>
     :root {
-      --bg: #F5F7FA;
+      color-scheme: light dark;
+      --bg: #FAFAFC;
+      --sidebar-bg: #FFFFFF;
+      --topbar-bg: #FFFFFF;
       --surface: #FFFFFF;
-      --surface-2: #EEF2F7;
-      --ink: #1F2329;
-      --muted: #646A73;
-      --border: #E5E7EB;
+      --surface-hover: #F5F7FB;
+      --surface-2: #F1F4F9;
+      --ink: #181B20;
+      --ink-2: #4E545F;
+      --muted: #868D99;
+      --border: #EAECF0;
+      --border-strong: #D5D9E2;
       --brand: #2563EB;
       --brand-hover: #1D4ED8;
-      --brand-soft: #EFF6FF;
+      --brand-ink: #FFFFFF;
+      --brand-soft: #EEF4FF;
+      --brand-soft-ink: #1D4ED8;
+      --logo-bg: #2563EB;
+      --logo-ink: #FFFFFF;
       --green: #16A34A;
-      --purple: #6D5A9E;
-      --radius: 12px;
+      --danger: #DC2626;
+      --danger-soft: #FEF2F2;
+      --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+      --shadow-modal: 0 24px 56px rgba(15, 23, 42, 0.22);
+      --backdrop: rgba(15, 23, 42, 0.36);
+      --t-pdf-bg: #FEECEC; --t-pdf-fg: #DC2626;
+      --t-docx-bg: #EAF2FF; --t-docx-fg: #2563EB;
+      --t-design-bg: #F3ECFF; --t-design-fg: #7C3AED;
+      --t-doc-bg: #ECEFFE; --t-doc-fg: #4F46E5;
+      --t-sheet-bg: #E8F8EE; --t-sheet-fg: #16A34A;
+      --t-slide-bg: #FFF4E5; --t-slide-fg: #D97706;
+      --t-wb-bg: #E6F8F6; --t-wb-fg: #0D9488;
+      --t-ds-bg: #FCECF3; --t-ds-fg: #DB2777;
     }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #15161A;
+        --sidebar-bg: #18191E;
+        --topbar-bg: #18191E;
+        --surface: #1D1F25;
+        --surface-hover: #242730;
+        --surface-2: #262932;
+        --ink: #ECEEF3;
+        --ink-2: #B4BAC6;
+        --muted: #7E8594;
+        --border: #282B34;
+        --border-strong: #363A46;
+        --brand: #7CA4FA;
+        --brand-hover: #93B5FC;
+        --brand-ink: #101827;
+        --brand-soft: rgba(124, 164, 250, 0.15);
+        --brand-soft-ink: #93B5FC;
+        --logo-bg: #7CA4FA;
+        --logo-ink: #101827;
+        --green: #22C55E;
+        --danger: #F87171;
+        --danger-soft: rgba(248, 113, 113, 0.14);
+        --shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.04);
+        --shadow-modal: 0 28px 64px rgba(0, 0, 0, 0.6);
+        --backdrop: rgba(0, 0, 0, 0.56);
+        --t-pdf-bg: rgba(239, 68, 68, 0.16); --t-pdf-fg: #F87171;
+        --t-docx-bg: rgba(96, 165, 250, 0.16); --t-docx-fg: #7CA4FA;
+        --t-design-bg: rgba(167, 139, 250, 0.16); --t-design-fg: #B794F4;
+        --t-doc-bg: rgba(129, 140, 248, 0.16); --t-doc-fg: #93A3FC;
+        --t-sheet-bg: rgba(52, 211, 153, 0.15); --t-sheet-fg: #4ADE80;
+        --t-slide-bg: rgba(251, 191, 36, 0.15); --t-slide-fg: #FBBF24;
+        --t-wb-bg: rgba(45, 212, 191, 0.15); --t-wb-fg: #2DD4BF;
+        --t-ds-bg: rgba(244, 114, 182, 0.15); --t-ds-fg: #F472B6;
+      }
+    }
+
     * { box-sizing: border-box; }
     body {
       margin: 0; background: var(--bg); color: var(--ink);
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
+    svg { display: block; flex-shrink: 0; }
 
+    /* Topbar */
     .topbar {
-      height: 58px; padding: 0 22px; background: var(--surface); border-bottom: 1px solid var(--border);
+      height: 54px; padding: 0 20px; background: var(--topbar-bg); border-bottom: 1px solid var(--border);
       display: flex; align-items: center; justify-content: space-between; gap: 14px;
-      position: sticky; top: 0; z-index: 50;
+      position: sticky; top: 0; z-index: 40;
     }
     .brand { display: flex; align-items: center; gap: 10px; }
     .logo {
-      width: 32px; height: 32px; border-radius: 8px; background: var(--brand);
-      color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 14px;
+      width: 30px; height: 30px; border-radius: 8px; background: var(--logo-bg);
+      color: var(--logo-ink); display: grid; place-items: center; font-weight: 700; font-size: 13px; letter-spacing: -0.02em;
     }
-    .brand h1 { margin: 0; font-size: 16px; font-weight: 700; }
-    .brand span { font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 6px; }
-    .top-right { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
-    .live-pill {
-      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
-      border-radius: 999px; background: #F0FDF4; border: 1px solid #BBF7D0; color: #166534; font-size: 12px; font-weight: 500;
+    .brand h1 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+    .brand h1 span { font-size: 12.5px; color: var(--muted); font-weight: 400; }
+    .top-right { display: flex; align-items: center; gap: 8px; }
+    .lan-pill {
+      height: 30px; padding: 0 11px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--ink-2); font-size: 12px; display: inline-flex; align-items: center; gap: 7px;
+      cursor: pointer; transition: background 0.12s, border-color 0.12s;
     }
-    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block; }
+    .lan-pill:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .lan-pill .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.8px; color: var(--ink); }
+    .lan-pill .copy-ic { color: var(--muted); opacity: 0.85; }
+    .peer-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); display: inline-block; flex-shrink: 0; }
+    .icon-btn {
+      width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent;
+      color: var(--muted); display: inline-grid; place-items: center; cursor: pointer;
+      transition: background 0.12s, color 0.12s;
+    }
+    .icon-btn:hover { background: var(--surface-2); color: var(--ink); }
 
-    .btn {
-      border: 1px solid #D0D5DD; background: var(--surface); color: var(--ink);
-      border-radius: 7px; padding: 6px 11px; font-size: 12.5px; font-weight: 500;
-      cursor: pointer; display: inline-flex; align-items: center; gap: 5px; text-decoration: none;
-      transition: background 0.12s, border-color 0.12s;
+    /* Pill Buttons */
+    .pill-btn {
+      height: 34px; padding: 0 14px; border-radius: 999px;
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+      font: 500 12.5px/1 inherit; display: inline-flex; align-items: center; gap: 6px;
+      cursor: pointer; text-decoration: none; white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s, transform 0.08s;
     }
-    .btn:hover { background: #F3F6FA; border-color: #98A2B3; }
-    .btn.primary { background: var(--brand); color: #fff; border-color: transparent; }
-    .btn.primary:hover { background: var(--brand-hover); }
-    .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 4px 7px; }
-    .btn.ghost:hover { background: var(--surface-2); color: var(--ink); }
-    .btn.sm { padding: 4px 9px; font-size: 12px; }
+    .pill-btn:hover { background: var(--surface-hover); }
+    .pill-btn.primary {
+      background: var(--brand); color: var(--brand-ink); border-color: transparent; font-weight: 600;
+    }
+    .pill-btn.primary:hover { background: var(--brand-hover); }
 
-    .shell { display: flex; min-height: calc(100vh - 58px); }
+    /* Layout Shell */
+    .shell { display: flex; min-height: calc(100vh - 54px); }
     .sidebar {
-      width: 264px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
-      padding: 16px 12px; display: flex; flex-direction: column; gap: 6px;
+      width: 232px; flex-shrink: 0; background: var(--sidebar-bg); border-right: 1px solid var(--border);
+      padding: 18px 12px; display: flex; flex-direction: column; gap: 2px;
     }
     .side-label {
-      font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 4px 10px 6px;
-      display: flex; align-items: center; justify-content: space-between;
+      font-size: 11.5px; font-weight: 500; color: var(--muted); padding: 2px 10px 8px;
     }
     .ws-item {
-      padding: 9px 10px; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 3px;
-      border: 1px solid transparent; transition: background 0.12s, border-color 0.12s;
+      padding: 8px 11px; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 3px;
+      transition: background 0.12s;
     }
-    .ws-item:hover { background: #F6F8FB; }
-    .ws-item.active { background: var(--brand-soft); border-color: #BFDBFE; }
-    .ws-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .ws-name { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ws-item.active .ws-name { color: var(--brand-hover); }
-    .ws-cnt {
-      font-size: 11px; color: var(--muted); background: var(--surface-2);
-      border-radius: 999px; padding: 1px 7px; flex-shrink: 0;
-    }
-    .ws-item.active .ws-cnt { background: #DBEAFE; color: var(--brand-hover); }
-    .ws-path { font-size: 11px; color: #8F959E; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ws-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
-    .ws-share-mini {
-      border: 0; background: transparent; color: var(--brand); font-size: 11px; cursor: pointer; padding: 0;
-    }
-    .ws-share-mini:hover { text-decoration: underline; }
+    .ws-item:hover { background: var(--surface-hover); }
+    .ws-item.active { background: var(--brand-soft); }
+    .ws-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ws-name { font-size: 13px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ws-item.active .ws-name { color: var(--brand-soft-ink); font-weight: 600; }
+    .ws-cnt { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    .ws-item.active .ws-cnt { color: var(--brand-soft-ink); font-weight: 500; }
+    .ws-online { font-size: 11.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
 
-    .main { flex: 1; min-width: 0; padding: 22px 28px 56px; max-width: 1180px; }
+    /* Main Content */
+    .main { flex: 1; min-width: 0; padding: 26px 34px 64px; max-width: 1160px; }
     .ws-header {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-      padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 18px;
+      display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px;
+      margin-bottom: 22px;
     }
-    .ws-header h2 { margin: 0; font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-    .ws-header .path { font-size: 12px; color: var(--muted); margin-top: 3px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .actions { display: flex; flex-wrap: wrap; gap: 7px; }
+    .ws-header h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+    .ws-header .path {
+      font-size: 12px; color: var(--muted); margin-top: 4px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .actions { display: flex; align-items: center; gap: 8px; position: relative; }
 
-    .dropzone {
-      border: 1.5px dashed #CBD5E1; background: #FAFBFD; border-radius: var(--radius);
-      padding: 12px 16px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      font-size: 12.5px; color: var(--muted); transition: border-color 0.15s, background 0.15s;
+    .sec-head {
+      margin: 24px 0 11px; display: flex; align-items: baseline; gap: 7px;
+      font-size: 13px; font-weight: 600; color: var(--ink-2);
     }
-    .dropzone.over { border-color: var(--brand); background: var(--brand-soft); color: var(--ink); }
+    .sec-head .cnt { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-    .sec-title {
-      font-size: 14px; font-weight: 700; margin: 22px 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    .grid-office { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .grid-studio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 980px) {
+      .grid-studio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
-    .sec-title span.sub { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
-    .card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-      padding: 14px 15px; display: flex; flex-direction: column; gap: 9px;
-      transition: border-color 0.12s, box-shadow 0.12s;
+    @media (max-width: 680px) {
+      .sidebar { display: none !important; }
+      .grid-office, .grid-studio { grid-template-columns: minmax(0, 1fr); }
     }
-    .card:hover { border-color: #93C5FD; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06); }
-    .card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .badge {
-      display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 5px;
-      font-size: 11px; font-weight: 600; text-transform: uppercase;
+
+    /* Compact Horizontal Cards */
+    .item-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 13px 14px; display: flex; align-items: center; gap: 12px;
+      cursor: pointer; transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+      min-width: 0;
     }
-    .b-docs { background: #EFF6FF; color: #1D4ED8; }
-    .b-pdf { background: #FEF2F2; color: #B91C1C; }
-    .b-slides { background: #FFFBEB; color: #B45309; }
-    .b-sheets { background: #ECFDF5; color: #047857; }
-    .b-studio { background: #F5F3FF; color: #6D28D9; }
-    .ws-tag {
-      font-size: 11px; color: var(--muted); background: var(--surface-2); padding: 2px 7px; border-radius: 5px;
-      max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    .item-card:hover {
+      border-color: var(--border-strong);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
     }
-    .card-title { font-size: 14px; font-weight: 600; word-break: break-word; line-height: 1.4; }
-    .card-meta { font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 10px; }
-    .card-foot { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 4px; }
-    .empty {
-      background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius);
-      padding: 26px; text-align: center; color: var(--muted); font-size: 13px;
+    .type-tile {
+      width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0;
     }
+    .tile-pdf { background: var(--t-pdf-bg); color: var(--t-pdf-fg); }
+    .tile-docs { background: var(--t-docx-bg); color: var(--t-docx-fg); }
+    .tile-slides { background: var(--t-slide-bg); color: var(--t-slide-fg); }
+    .tile-sheets { background: var(--t-sheet-bg); color: var(--t-sheet-fg); }
+    .tile-design { background: var(--t-design-bg); color: var(--t-design-fg); }
+    .tile-studio-docs { background: var(--t-doc-bg); color: var(--t-doc-fg); }
+    .tile-studio-sheets { background: var(--t-sheet-bg); color: var(--t-sheet-fg); }
+    .tile-studio-slides { background: var(--t-slide-bg); color: var(--t-slide-fg); }
+    .tile-whiteboard { background: var(--t-wb-bg); color: var(--t-wb-fg); }
+    .tile-design-system { background: var(--t-ds-bg); color: var(--t-ds-fg); }
+
+    .card-body { flex: 1; min-width: 0; }
+    .card-title {
+      font-size: 13.5px; font-weight: 600; color: var(--ink);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.35;
+    }
+    .card-sub {
+      margin-top: 3px; font-size: 12px; color: var(--muted);
+      display: flex; align-items: center; gap: 5px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .card-sub .online { color: var(--green); display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
+    .card-acts { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+    .card-act-btn {
+      width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent;
+      color: var(--muted); display: inline-grid; place-items: center; cursor: pointer;
+      transition: background 0.12s, color 0.12s;
+    }
+    .card-act-btn:hover { background: var(--surface-2); color: var(--ink); }
+
+    .empty-slot {
+      grid-column: 1 / -1;
+      border: 1px dashed var(--border-strong); border-radius: 12px;
+      padding: 22px 20px; text-align: center; color: var(--muted); font-size: 12.5px;
+      background: transparent;
+    }
+
+    /* Popover Menus (+ New & Card ...) */
+    .pop-menu {
+      position: fixed; z-index: 200; min-width: 216px;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 6px; box-shadow: var(--shadow-pop); display: none;
+    }
+    .pop-menu.open { display: block; }
+    .pop-group-label {
+      font-size: 11px; font-weight: 500; color: var(--muted); padding: 6px 10px 4px;
+    }
+    .pop-sep { height: 1px; background: var(--border); margin: 5px 4px; }
+    .pop-item {
+      width: 100%; border: 0; background: transparent; color: var(--ink);
+      border-radius: 9px; padding: 7px 10px; font: 500 13px/1.3 inherit;
+      display: flex; align-items: center; gap: 10px; cursor: pointer; text-align: left;
+    }
+    .pop-item:hover { background: var(--surface-hover); }
+    .pop-item.danger { color: var(--danger); }
+    .pop-item.danger:hover { background: var(--danger-soft); }
+    .pop-item .mini-tile {
+      width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; flex-shrink: 0;
+    }
+    .pop-item .ext { margin-left: auto; font-size: 11.5px; font-weight: 400; color: var(--muted); }
+
+    /* Create Modal Dialog */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 300; background: var(--backdrop);
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: min(410px, 100%); background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; padding: 22px 24px; box-shadow: var(--shadow-modal);
+    }
+    .modal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .modal-head .mini-tile { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; }
+    .modal-head h3 { margin: 0; font-size: 15.5px; font-weight: 700; }
+    .modal-label { display: block; font-size: 12px; color: var(--ink-2); margin-bottom: 6px; font-weight: 500; }
+    .modal-input {
+      width: 100%; height: 38px; padding: 0 12px; border-radius: 9px;
+      border: 1.5px solid var(--border-strong); background: var(--bg); color: var(--ink);
+      font: 400 13.5px/1 inherit; outline: none; transition: border-color 0.12s, box-shadow 0.12s;
+    }
+    .modal-input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+    .modal-hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+    .modal-btn {
+      height: 34px; padding: 0 15px; border-radius: 9px;
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+      font: 500 13px/1 inherit; cursor: pointer;
+    }
+    .modal-btn:hover { background: var(--surface-hover); }
+    .modal-btn.primary { background: var(--brand); color: var(--brand-ink); border-color: transparent; font-weight: 600; }
+    .modal-btn.primary:hover { background: var(--brand-hover); }
+
+    /* Global Drag Drop Overlay */
+    .drop-overlay {
+      position: fixed; inset: 12px; z-index: 260; border-radius: 16px;
+      border: 2px dashed var(--brand); background: var(--brand-soft);
+      color: var(--brand-soft-ink); font-size: 15px; font-weight: 600;
+      display: none; place-items: center; pointer-events: none;
+    }
+    .drop-overlay.show { display: grid; }
 
     /* Option B LAN Restricted Gate */
     .gate-wrap {
-      max-width: 520px; margin: 90px auto; background: var(--surface); border: 1px solid var(--border);
-      border-radius: 16px; padding: 34px 30px; text-align: center; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+      max-width: 500px; margin: 96px auto; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 16px; padding: 34px 30px; text-align: center; box-shadow: var(--shadow-pop);
     }
     .gate-icon {
-      width: 48px; height: 48px; margin: 0 auto 14px; border-radius: 12px;
-      background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-size: 22px;
+      width: 46px; height: 46px; margin: 0 auto 14px; border-radius: 12px;
+      background: var(--brand-soft); color: var(--brand-soft-ink); display: grid; place-items: center; font-size: 20px;
     }
-    .gate-wrap h2 { margin: 0 0 10px; font-size: 18px; }
+    .gate-wrap h2 { margin: 0 0 10px; font-size: 17.5px; }
     .gate-wrap p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.7; }
 
     .toast {
-      position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
-      background: #1F2329; color: #fff; padding: 9px 15px; border-radius: 8px;
-      font-size: 12.5px; display: none; z-index: 9999; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: #1F2329; color: #fff; padding: 8px 15px; border-radius: 9px;
+      font-size: 12.5px; display: none; z-index: 9999; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
     }
   </style>
 </head>
@@ -162,9 +321,16 @@
       <div class="logo">LO</div>
       <h1>LanOffice <span>局域网协作工作台</span></h1>
     </div>
-    <div class="top-right" id="topRight">
-      <span class="live-pill"><span class="dot"></span><span id="statusText">单例运行中</span></span>
-      <button class="btn sm" id="btnRefresh">刷新</button>
+    <div class="top-right">
+      <button type="button" class="lan-pill" id="lanCopyBtn" title="点击复制局域网地址">
+        <span class="peer-dot"></span>
+        <span id="lanRoleLabel">局域网</span>
+        <span class="mono" id="lanHostLabel">127.0.0.1:7890</span>
+        <svg class="copy-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="btnRefresh" title="刷新列表" aria-label="刷新">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      </button>
     </div>
   </header>
 
@@ -181,7 +347,7 @@
 
   <div class="shell" id="hubShell" style="display:none;">
     <aside class="sidebar" id="wsSidebar">
-      <div class="side-label"><span>工作区</span><span id="wsCountLabel">0</span></div>
+      <div class="side-label">工作区</div>
       <div id="wsList"></div>
     </aside>
 
@@ -192,34 +358,91 @@
           <div class="path" id="activeWsPath"></div>
         </div>
         <div class="actions">
-          <button class="btn primary sm" id="btnShareWs" style="display:none;">复制本工作区分享链接</button>
-          <button class="btn sm" onclick="createOffice('docs')">+ Word</button>
-          <button class="btn sm" onclick="createOffice('pdf')">+ PDF</button>
-          <button class="btn sm" onclick="createStudio('docs')">+ 轻文档</button>
-          <button class="btn sm" onclick="createStudio('whiteboard')">+ 白板</button>
-          <button class="btn sm" onclick="createStudio('design')">+ 设计</button>
-          <button class="btn sm" onclick="createStudio('sheets')">+ 表格</button>
-          <button class="btn sm" onclick="createStudio('slides')">+ 幻灯片</button>
+          <button type="button" class="pill-btn" id="btnShareWs" style="display:none;">
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            <span>复制工作区链接</span>
+          </button>
+          <label class="pill-btn" id="btnUpload">
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>上传文件</span>
+            <input type="file" id="fileInput" accept=".docx,.pdf,.pptx,.xlsx" style="display:none;" />
+          </label>
+          <button type="button" class="pill-btn primary" id="btnNewToggle">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>新建</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
         </div>
       </div>
 
-      <div class="dropzone" id="dropzone">
-        <span>拖拽 <code>.docx</code> / <code>.pdf</code> / <code>.pptx</code> / <code>.xlsx</code> 到此处上传至当前工作区（纯局域网本地存储，零云端）</span>
-        <label class="btn sm" style="cursor:pointer;">选择文件<input type="file" id="fileInput" accept=".docx,.pdf,.pptx,.xlsx" style="display:none;" /></label>
-      </div>
+      <div class="sec-head"><span>Office 文件</span><span class="cnt" id="officeCount"></span></div>
+      <div class="grid-office" id="officeGrid"></div>
 
-      <div class="sec-title">
-        <div>严肃版式 Office <span class="sub">GenOffice 纯浏览器渲染 · 批注/评论双轨闭环</span></div>
-      </div>
-      <div class="grid" id="officeGrid"></div>
-
-      <div class="sec-title">
-        <div>轻协作 Artifacts 7 件套 <span class="sub">纯 Go 轻文档 · 85+ 公式表格 · 幻灯片 · 设计画布 · 白板</span></div>
-      </div>
-      <div class="grid" id="studioGrid"></div>
+      <div class="sec-head" style="margin-top:28px;"><span>轻协作</span><span class="cnt" id="studioCount"></span></div>
+      <div class="grid-studio" id="studioGrid"></div>
     </main>
   </div>
 
+  <!-- + New Dropdown Menu -->
+  <div class="pop-menu" id="newMenu" role="menu">
+    <div class="pop-group-label">Office 文件</div>
+    <button type="button" class="pop-item" data-create="office:docs">
+      <span class="mini-tile tile-docs" id="ic-tpl-docs"></span>
+      <span>Word 文档</span><span class="ext">.docx</span>
+    </button>
+    <button type="button" class="pop-item" data-create="office:pdf">
+      <span class="mini-tile tile-pdf" id="ic-tpl-pdf"></span>
+      <span>PDF</span><span class="ext">.pdf</span>
+    </button>
+    <div class="pop-sep"></div>
+    <div class="pop-group-label">轻协作</div>
+    <button type="button" class="pop-item" data-create="studio:docs">
+      <span class="mini-tile tile-studio-docs" id="ic-tpl-sdoc"></span>
+      <span>轻文档</span>
+    </button>
+    <button type="button" class="pop-item" data-create="studio:sheets">
+      <span class="mini-tile tile-studio-sheets" id="ic-tpl-ssheet"></span>
+      <span>表格</span>
+    </button>
+    <button type="button" class="pop-item" data-create="studio:slides">
+      <span class="mini-tile tile-studio-slides" id="ic-tpl-sslide"></span>
+      <span>幻灯片</span>
+    </button>
+    <button type="button" class="pop-item" data-create="studio:design">
+      <span class="mini-tile tile-design" id="ic-tpl-sdesign"></span>
+      <span>设计画布</span>
+    </button>
+    <button type="button" class="pop-item" data-create="studio:whiteboard">
+      <span class="mini-tile tile-whiteboard" id="ic-tpl-swb"></span>
+      <span>白板</span>
+    </button>
+    <button type="button" class="pop-item" data-create="studio:design-system">
+      <span class="mini-tile tile-design-system" id="ic-tpl-sds"></span>
+      <span>设计系统</span>
+    </button>
+  </div>
+
+  <!-- Card Context Menu (...) -->
+  <div class="pop-menu" id="cardMenu" style="min-width:176px;" role="menu"></div>
+
+  <!-- Create Dialog Modal -->
+  <div class="modal-backdrop" id="createModal">
+    <form class="modal-card" id="createForm">
+      <div class="modal-head">
+        <span class="mini-tile" id="modalTile"></span>
+        <h3 id="modalTitle">新建白板</h3>
+      </div>
+      <label class="modal-label" for="modalNameInput">名称</label>
+      <input class="modal-input" id="modalNameInput" type="text" maxlength="80" autocomplete="off" required />
+      <div class="modal-hint" id="modalSaveHint">保存到：默认工作区</div>
+      <div class="modal-foot">
+        <button type="button" class="modal-btn" id="modalCancelBtn">取消</button>
+        <button type="submit" class="modal-btn primary" id="modalSubmitBtn">创建并打开</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="drop-overlay" id="dropOverlay">释放鼠标上传 Office 文件至当前工作区</div>
   <div class="toast" id="toast"></div>
 
   <script>
@@ -233,6 +456,46 @@
         sessionStorage.setItem('lanoffice_hub_return', '/');
       }
     } catch (_) {}
+
+    const ICONS = {
+      pdf: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h2a1.5 1.5 0 0 0 0-3H9v5"/></svg>',
+      docs: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
+      'studio-docs': '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="7" x2="19" y2="7"/><line x1="5" y1="12" x2="19" y2="12"/><line x1="5" y1="17" x2="14" y2="17"/></svg>',
+      sheets: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="4" x2="9" y2="20"/></svg>',
+      slides: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+      design: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/></svg>',
+      whiteboard: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7" height="6" rx="1.5"/><circle cx="17.5" cy="16.5" r="3.5"/><path d="M10 7h3a2 2 0 0 1 2 2v4"/></svg>',
+      'design-system': '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="15" cy="10" r="1.2" fill="currentColor"/><circle cx="12" cy="15" r="1.2" fill="currentColor"/></svg>',
+      link: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+      dots: '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
+      unmount: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>'
+    };
+
+    // Hydrate static menu icons
+    document.getElementById('ic-tpl-docs').innerHTML = ICONS.docs;
+    document.getElementById('ic-tpl-pdf').innerHTML = ICONS.pdf;
+    document.getElementById('ic-tpl-sdoc').innerHTML = ICONS['studio-docs'];
+    document.getElementById('ic-tpl-ssheet').innerHTML = ICONS.sheets;
+    document.getElementById('ic-tpl-sslide').innerHTML = ICONS.slides;
+    document.getElementById('ic-tpl-sdesign').innerHTML = ICONS.design;
+    document.getElementById('ic-tpl-swb').innerHTML = ICONS.whiteboard;
+    document.getElementById('ic-tpl-sds').innerHTML = ICONS['design-system'];
+
+    const STUDIO_META = {
+      docs: { label: '轻文档', tile: 'tile-studio-docs', icon: 'studio-docs', defName: '未命名轻文档', modalTitle: '新建轻文档' },
+      sheets: { label: '表格', tile: 'tile-studio-sheets', icon: 'sheets', defName: '未命名表格', modalTitle: '新建表格' },
+      slides: { label: '幻灯片', tile: 'tile-studio-slides', icon: 'slides', defName: '未命名幻灯片', modalTitle: '新建幻灯片' },
+      design: { label: '设计画布', tile: 'tile-design', icon: 'design', defName: '未命名设计画布', modalTitle: '新建设计画布' },
+      whiteboard: { label: '白板', tile: 'tile-whiteboard', icon: 'whiteboard', defName: '未命名白板', modalTitle: '新建白板' },
+      'design-system': { label: '设计系统', tile: 'tile-design-system', icon: 'design-system', defName: '未命名设计系统', modalTitle: '新建设计系统' }
+    };
+    const OFFICE_META = {
+      docs: { label: 'Word 文档', tile: 'tile-docs', icon: 'docs', defName: '未命名文档', modalTitle: '新建 Word 文档' },
+      pdf: { label: 'PDF', tile: 'tile-pdf', icon: 'pdf', defName: '未命名 PDF', modalTitle: '新建 PDF' },
+      slides: { label: 'PPT', tile: 'tile-slides', icon: 'slides', defName: '未命名演示文稿', modalTitle: '新建 PPT' },
+      sheets: { label: 'Excel', tile: 'tile-sheets', icon: 'sheets', defName: '未命名工作簿', modalTitle: '新建 Excel' }
+    };
+
     let state = {
       isHost: false,
       lanRestricted: false,
@@ -242,22 +505,24 @@
       studio: [],
       selectedWs: urlWs || 'all',
     };
+    let pendingCreate = null;
 
     function esc(s) {
       return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
-
+    function shortenPath(p) {
+      return String(p || '').replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~');
+    }
     function showToast(msg) {
       const t = document.getElementById('toast');
       t.textContent = msg;
       t.style.display = 'block';
       clearTimeout(t._tid);
-      t._tid = setTimeout(() => { t.style.display = 'none'; }, 2800);
+      t._tid = setTimeout(() => { t.style.display = 'none'; }, 2600);
     }
-
     function copyText(text) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => showToast('已复制：' + text)).catch(() => fallbackCopy(text));
+        navigator.clipboard.writeText(text).then(() => showToast('已复制链接')).catch(() => fallbackCopy(text));
       } else {
         fallbackCopy(text);
       }
@@ -266,7 +531,7 @@
       const ta = document.createElement('textarea');
       ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
       document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); showToast('已复制：' + text); } catch (_) { prompt('请复制链接：', text); }
+      try { document.execCommand('copy'); showToast('已复制链接'); } catch (_) {}
       ta.remove();
     }
 
@@ -281,61 +546,61 @@
       const s = p.toString();
       return s ? ('?' + s) : '';
     }
-
     function fmtSize(n) {
       if (!n) return '0 B';
       if (n < 1024) return n + ' B';
       if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
       return (n / 1048576).toFixed(2) + ' MB';
     }
-
     function currentWorkspaceObj() {
       if (state.selectedWs === 'all') return null;
       return state.workspaces.find(w => w.id === state.selectedWs) || null;
     }
-
     function docOpenUrl(f) {
       let u = `/office/${encodeURIComponent(f.kind)}/?doc=${encodeURIComponent(f.id)}`;
       if (urlWs && urlTok) u += `&ws=${encodeURIComponent(urlWs)}&t=${encodeURIComponent(urlTok)}`;
       return u;
     }
 
+    function closeMenus() {
+      document.getElementById('newMenu').classList.remove('open');
+      document.getElementById('cardMenu').classList.remove('open');
+    }
+
     function render() {
+      const cleanHost = state.lanUrl.replace(/^https?:\/\//, '');
+      document.getElementById('lanHostLabel').textContent = cleanHost;
       if (state.lanRestricted) {
         document.getElementById('gateView').style.display = 'block';
         document.getElementById('hubShell').style.display = 'none';
-        document.getElementById('statusText').textContent = '局域网隔离保护';
+        document.getElementById('lanRoleLabel').textContent = '局域网隔离';
         return;
       }
       document.getElementById('gateView').style.display = 'none';
       document.getElementById('hubShell').style.display = 'flex';
-      document.getElementById('statusText').textContent = state.isHost ? `本机主办 · ${state.lanUrl.replace(/^https?:\/\//, '')}` : '已授权工作区';
+      document.getElementById('lanRoleLabel').textContent = '局域网';
 
-      // Sidebar: host sees all workspaces; LAN guest with ?ws=&t= sees only the authorized workspace (no sidebar needed)
       const sidebar = document.getElementById('wsSidebar');
       if (!state.isHost) {
         sidebar.style.display = 'none';
         if (state.workspaces.length) state.selectedWs = state.workspaces[0].id;
       } else {
         sidebar.style.display = 'flex';
-        document.getElementById('wsCountLabel').textContent = String(state.workspaces.length);
         const totalAll = state.office.length + state.studio.length;
         let html = `
-          <div class="ws-item ${state.selectedWs === 'all' ? 'active' : ''}" onclick="selectWs('all')">
+          <div class="ws-item ${state.selectedWs === 'all' ? 'active' : ''}" data-ws="all">
             <div class="ws-row"><span class="ws-name">全部工作区</span><span class="ws-cnt">${totalAll}</span></div>
-            <div class="ws-path">本机所有已挂载案件与文件</div>
           </div>
         `;
         html += state.workspaces.map(w => {
           const cnt = (w.office_count || 0) + (w.studio_count || 0);
           return `
-            <div class="ws-item ${state.selectedWs === w.id ? 'active' : ''}" onclick="selectWs('${esc(w.id)}')">
+            <div class="ws-item ${state.selectedWs === w.id ? 'active' : ''}" data-ws="${esc(w.id)}">
               <div class="ws-row">
                 <span class="ws-name" title="${esc(w.name)}">${esc(w.name)}</span>
                 <span class="ws-cnt">${cnt}</span>
               </div>
-              ${w.path ? `<div class="ws-path" title="${esc(w.path)}">${esc(w.path)}</div>` : ''}
-              ${w.share_url ? `<div class="ws-foot"><span style="font-size:11px;color:${w.peer_count > 0 ? '#16A34A' : '#94A3B8'};">${w.peer_count > 0 ? `● ${w.peer_count} 人在线` : ''}</span><button class="ws-share-mini" onclick="event.stopPropagation();copyText('${esc(w.share_url)}')">复制工作区链接</button></div>` : ''}
+              ${w.peer_count > 0 ? `<div class="ws-online"><span class="peer-dot"></span><span>${w.peer_count} 人在线</span></div>` : ''}
             </div>
           `;
         }).join('');
@@ -344,7 +609,16 @@
 
       const curWs = currentWorkspaceObj();
       document.getElementById('activeWsTitle').textContent = curWs ? curWs.name : '全部工作区';
-      document.getElementById('activeWsPath').textContent = (state.isHost && curWs && curWs.path) ? curWs.path : '';
+      const pathEl = document.getElementById('activeWsPath');
+      if (state.isHost && curWs && curWs.path) {
+        pathEl.textContent = shortenPath(curWs.path);
+        pathEl.title = curWs.path;
+        pathEl.style.display = 'block';
+      } else {
+        pathEl.textContent = '';
+        pathEl.style.display = 'none';
+      }
+
       const shareBtn = document.getElementById('btnShareWs');
       if (state.isHost && curWs && curWs.share_url) {
         shareBtn.style.display = 'inline-flex';
@@ -356,56 +630,217 @@
       const officeItems = state.selectedWs === 'all' ? state.office : state.office.filter(f => f.workspace_id === state.selectedWs);
       const studioItems = state.selectedWs === 'all' ? state.studio : state.studio.filter(a => a.workspace_id === state.selectedWs);
 
+      document.getElementById('officeCount').textContent = officeItems.length ? String(officeItems.length) : '';
+      document.getElementById('studioCount').textContent = studioItems.length ? String(studioItems.length) : '';
+
       const og = document.getElementById('officeGrid');
       og.innerHTML = officeItems.length ? officeItems.map(f => {
+        const meta = OFFICE_META[f.kind] || OFFICE_META.docs;
         const lanLink = `${state.lanUrl}/office/${encodeURIComponent(f.kind)}/?doc=${encodeURIComponent(f.id)}`;
+        const openHref = docOpenUrl(f);
+        const parts = [];
+        if (state.selectedWs === 'all' && f.workspace_name) parts.push(esc(f.workspace_name));
+        parts.push('v' + (f.version || 1));
+        parts.push(esc(fmtSize(f.size)));
+        let subHtml = parts.join(' · ');
+        if (f.peer_count > 0) {
+          subHtml += ` · <span class="online"><i class="peer-dot"></i>${f.peer_count} 人在线</span>`;
+        }
         return `
-          <div class="card">
-            <div class="card-top">
-              <span class="badge b-${esc(f.kind)}">${esc(f.kind)}</span>
-              ${state.selectedWs === 'all' && f.workspace_name ? `<span class="ws-tag" title="${esc(f.workspace_name)}">${esc(f.workspace_name)}</span>` : ''}
+          <div class="item-card" data-open="${esc(openHref)}">
+            <div class="type-tile ${meta.tile}">${ICONS[meta.icon]}</div>
+            <div class="card-body">
+              <div class="card-title" title="${esc(f.name)}">${esc(f.name)}</div>
+              <div class="card-sub">${subHtml}</div>
             </div>
-            <div class="card-title">${esc(f.name)}</div>
-            <div class="card-meta">
-              <span>v${f.version || 1}</span>
-              <span>${fmtSize(f.size)}</span>
-              ${f.open_comment_count ? `<span style="color:#2563EB;">${f.open_comment_count} 条未解决评论</span>` : ''}
-              ${f.peer_count > 0 ? `<span style="color:#16A34A;">● ${f.peer_count} 人在线</span>` : ''}
-            </div>
-            <div class="card-foot">
-              <a class="btn primary sm" href="${docOpenUrl(f)}">打开协作</a>
-              <button class="btn sm" onclick="copyText('${esc(lanLink)}')">复制文档链接</button>
-              ${state.isHost ? `<button class="btn ghost sm" style="margin-left:auto;" title="仅从工作台移出，不删除磁盘原件" onclick="unmountOffice('${esc(f.id)}')">移出</button>` : ''}
+            <div class="card-acts">
+              <button type="button" class="card-act-btn" data-copy="${esc(lanLink)}" title="复制分享链接">${ICONS.link}</button>
+              <button type="button" class="card-act-btn" data-menu-kind="office" data-menu-id="${esc(f.id)}" data-menu-link="${esc(lanLink)}" title="更多">${ICONS.dots}</button>
             </div>
           </div>
         `;
-      }).join('') : '<div class="empty">当前工作区暂无严肃 Office 文件，可拖拽上传或在案件目录运行 <code>lanoffice open &lt;file&gt;</code></div>';
+      }).join('') : '<div class="empty-slot">这里还没有 Office 文件。把 .docx / .pdf / .pptx / .xlsx 拖进页面，或点右上角「新建」。</div>';
 
       const sg = document.getElementById('studioGrid');
       sg.innerHTML = studioItems.length ? studioItems.map(a => {
+        const meta = STUDIO_META[a.type] || STUDIO_META.docs;
         const openHref = state.isHost ? a.open_path : a.lan_url;
+        const parts = [esc(meta.label)];
+        if (state.selectedWs === 'all' && a.workspace_name) parts.push(esc(a.workspace_name));
         return `
-          <div class="card">
-            <div class="card-top">
-              <span class="badge b-studio">${esc(a.type)}</span>
-              ${state.selectedWs === 'all' && a.workspace_name ? `<span class="ws-tag" title="${esc(a.workspace_name)}">${esc(a.workspace_name)}</span>` : ''}
+          <div class="item-card" data-open="${esc(openHref)}">
+            <div class="type-tile ${meta.tile}">${ICONS[meta.icon]}</div>
+            <div class="card-body">
+              <div class="card-title" title="${esc(a.title)}">${esc(a.title)}</div>
+              <div class="card-sub">${parts.join(' · ')}</div>
             </div>
-            <div class="card-title">${esc(a.title)}</div>
-            <div class="card-meta"><span>纯 Go 轻协作工坊 · 支持 @Lawrence</span></div>
-            <div class="card-foot">
-              <a class="btn primary sm" href="${esc(openHref)}">打开画布</a>
-              <button class="btn sm" onclick="copyText('${esc(a.lan_url)}')">复制分享链接</button>
-              ${state.isHost ? `<button class="btn ghost sm" style="margin-left:auto;" title="仅从工作台移出，不删除磁盘目录" onclick="unmountStudio('${esc(a.artifact_id || a.id)}')">移出</button>` : ''}
+            <div class="card-acts">
+              <button type="button" class="card-act-btn" data-copy="${esc(a.lan_url)}" title="复制分享链接">${ICONS.link}</button>
+              <button type="button" class="card-act-btn" data-menu-kind="studio" data-menu-id="${esc(a.artifact_id || a.id)}" data-menu-link="${esc(a.lan_url)}" title="更多">${ICONS.dots}</button>
             </div>
           </div>
         `;
-      }).join('') : '<div class="empty">当前工作区暂无轻协作 Artifact，点击右上角即可新建白板 / 设计 / 表格 / 幻灯片 / 轻文档</div>';
+      }).join('') : '<div class="empty-slot">这里还没有轻协作项目。点击右上角「+ 新建」即可创建轻文档、表格、幻灯片、设计画布或白板。</div>';
     }
 
-    window.selectWs = (id) => {
-      state.selectedWs = id;
+    // Event delegation for sidebar, cards, menus
+    document.getElementById('wsList').addEventListener('click', (e) => {
+      const row = e.target.closest('[data-ws]');
+      if (!row) return;
+      state.selectedWs = row.dataset.ws;
       render();
-    };
+    });
+
+    document.addEventListener('click', (e) => {
+      const copyBtn = e.target.closest('[data-copy]');
+      if (copyBtn) {
+        e.stopPropagation();
+        closeMenus();
+        copyText(copyBtn.dataset.copy);
+        return;
+      }
+      const menuBtn = e.target.closest('[data-menu-kind]');
+      if (menuBtn) {
+        e.stopPropagation();
+        openCardMenu(menuBtn);
+        return;
+      }
+      const card = e.target.closest('.item-card[data-open]');
+      if (card && !e.target.closest('.card-acts')) {
+        location.href = card.dataset.open;
+        return;
+      }
+      if (!e.target.closest('#newMenu') && !e.target.closest('#btnNewToggle') && !e.target.closest('#cardMenu')) {
+        closeMenus();
+      }
+    });
+
+    document.getElementById('lanCopyBtn').addEventListener('click', () => {
+      const curWs = currentWorkspaceObj();
+      copyText((curWs && curWs.share_url) ? curWs.share_url : state.lanUrl);
+    });
+    document.getElementById('btnRefresh').addEventListener('click', () => refresh());
+
+    // + New Dropdown
+    document.getElementById('btnNewToggle').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = document.getElementById('newMenu');
+      document.getElementById('cardMenu').classList.remove('open');
+      const open = !menu.classList.contains('open');
+      if (!open) { menu.classList.remove('open'); return; }
+      const r = e.currentTarget.getBoundingClientRect();
+      menu.classList.add('open');
+      const mw = menu.offsetWidth || 224;
+      menu.style.top = (r.bottom + 8) + 'px';
+      menu.style.left = Math.max(12, Math.min(window.innerWidth - mw - 12, r.right - mw)) + 'px';
+    });
+
+    document.getElementById('newMenu').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-create]');
+      if (!btn) return;
+      closeMenus();
+      const [family, kind] = btn.dataset.create.split(':');
+      openCreateModal(family, kind);
+    });
+
+    function openCardMenu(anchorEl) {
+      const menu = document.getElementById('cardMenu');
+      document.getElementById('newMenu').classList.remove('open');
+      const kind = anchorEl.dataset.menuKind;
+      const id = anchorEl.dataset.menuId;
+      const link = anchorEl.dataset.menuLink;
+      let html = `<button type="button" class="pop-item" data-cact="copy">${ICONS.link}<span>复制分享链接</span></button>`;
+      if (state.isHost) {
+        html += `<div class="pop-sep"></div><button type="button" class="pop-item danger" data-cact="unmount">${ICONS.unmount}<span>从工作台移出</span></button>`;
+      }
+      menu.innerHTML = html;
+      menu.classList.add('open');
+      const r = anchorEl.getBoundingClientRect();
+      const mw = menu.offsetWidth || 184;
+      const mh = menu.offsetHeight || 96;
+      const top = (r.bottom + mh + 12 > window.innerHeight) ? Math.max(12, r.top - mh - 6) : (r.bottom + 6);
+      menu.style.top = top + 'px';
+      menu.style.left = Math.max(12, Math.min(window.innerWidth - mw - 12, r.right - mw)) + 'px';
+
+      menu.onclick = async (ev) => {
+        const act = ev.target.closest('[data-cact]')?.dataset.cact;
+        if (!act) return;
+        closeMenus();
+        if (act === 'copy') {
+          copyText(link);
+        } else if (act === 'unmount') {
+          const url = kind === 'office'
+            ? `/api/office/files/${encodeURIComponent(id)}/unmount`
+            : `/api/v1/studio/items/${encodeURIComponent(id)}/unmount`;
+          await fetch(url, { method: 'POST' });
+          showToast('已从工作台移出');
+          refresh();
+        }
+      };
+    }
+
+    // Create Dialog Modal
+    function openCreateModal(family, kind) {
+      const meta = family === 'office' ? (OFFICE_META[kind] || OFFICE_META.docs) : (STUDIO_META[kind] || STUDIO_META.docs);
+      pendingCreate = { family, kind };
+      const tile = document.getElementById('modalTile');
+      tile.className = 'mini-tile ' + meta.tile;
+      tile.innerHTML = ICONS[meta.icon];
+      document.getElementById('modalTitle').textContent = meta.modalTitle;
+      const curWs = currentWorkspaceObj();
+      document.getElementById('modalSaveHint').textContent = '保存到：' + (curWs ? curWs.name : '默认工作区');
+      const inp = document.getElementById('modalNameInput');
+      inp.value = meta.defName;
+      document.getElementById('createModal').classList.add('open');
+      setTimeout(() => { inp.focus(); inp.select(); }, 20);
+    }
+    function closeCreateModal() {
+      document.getElementById('createModal').classList.remove('open');
+      pendingCreate = null;
+    }
+    document.getElementById('modalCancelBtn').addEventListener('click', closeCreateModal);
+    document.getElementById('createModal').addEventListener('click', (e) => {
+      if (e.target.id === 'createModal') closeCreateModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { closeMenus(); closeCreateModal(); }
+    });
+
+    document.getElementById('createForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!pendingCreate) return;
+      const title = document.getElementById('modalNameInput').value.trim();
+      if (!title) return;
+      const btn = document.getElementById('modalSubmitBtn');
+      btn.disabled = true;
+      btn.textContent = '创建中…';
+      const curWs = currentWorkspaceObj();
+      try {
+        if (pendingCreate.family === 'office') {
+          const res = await fetch('/api/office/files/create' + scopeQuery(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: pendingCreate.kind, title, work_dir: curWs ? curWs.path : '' }),
+          });
+          if (!res.ok) throw new Error('create failed');
+          const rec = await res.json();
+          location.href = docOpenUrl(rec);
+        } else {
+          const res = await fetch('/api/v1/studio/create' + scopeQuery(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: pendingCreate.kind, title, work_dir: curWs ? curWs.path : '' }),
+          });
+          if (!res.ok) throw new Error('create failed');
+          const rec = await res.json();
+          location.href = state.isHost ? rec.open_path : rec.lan_url;
+        }
+      } catch (_) {
+        showToast('创建失败');
+        btn.disabled = false;
+        btn.textContent = '创建并打开';
+      }
+    });
 
     async function refresh() {
       const q = scopeQuery();
@@ -427,48 +862,6 @@
       render();
     }
 
-    window.createOffice = async (kind) => {
-      const title = prompt(`请输入新建 ${kind.toUpperCase()} 文档名称：`, kind === 'docs' ? '新建合同草稿' : '新建审阅文档');
-      if (!title) return;
-      const curWs = currentWorkspaceObj();
-      const res = await fetch('/api/office/files/create' + scopeQuery(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind, title, work_dir: curWs ? curWs.path : '' }),
-      });
-      if (!res.ok) { showToast('创建失败'); return; }
-      const rec = await res.json();
-      location.href = docOpenUrl(rec);
-    };
-
-    window.createStudio = async (type) => {
-      const title = prompt(`请输入新建 ${type} 项目名称：`, '团队协作画布');
-      if (!title) return;
-      const curWs = currentWorkspaceObj();
-      const res = await fetch('/api/v1/studio/create' + scopeQuery(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, title, work_dir: curWs ? curWs.path : '' }),
-      });
-      if (!res.ok) { showToast('创建失败'); return; }
-      const rec = await res.json();
-      location.href = state.isHost ? rec.open_path : rec.lan_url;
-    };
-
-    window.unmountOffice = async (id) => {
-      if (!confirm('确认从工作台移出此文件？（原地挂载的文件不会从磁盘删除）')) return;
-      await fetch(`/api/office/files/${encodeURIComponent(id)}/unmount`, { method: 'POST' });
-      showToast('已从工作台移出');
-      refresh();
-    };
-
-    window.unmountStudio = async (id) => {
-      if (!confirm('确认从工作台移出此 Artifact？（不会删除磁盘目录）')) return;
-      await fetch(`/api/v1/studio/items/${encodeURIComponent(id)}/unmount`, { method: 'POST' });
-      showToast('已从工作台移出');
-      refresh();
-    };
-
     async function uploadFile(file) {
       const fd = new FormData();
       fd.append('file', file);
@@ -480,18 +873,32 @@
       refresh();
     }
 
-    const dz = document.getElementById('dropzone');
-    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
-    dz.addEventListener('dragleave', () => dz.classList.remove('over'));
-    dz.addEventListener('drop', (e) => {
-      e.preventDefault(); dz.classList.remove('over');
-      if (e.dataTransfer.files && e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]);
+    let dragDepth = 0;
+    const dropOv = document.getElementById('dropOverlay');
+    window.addEventListener('dragenter', (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+        e.preventDefault();
+        dragDepth++;
+        dropOv.classList.add('show');
+      }
+    });
+    window.addEventListener('dragover', (e) => { e.preventDefault(); });
+    window.addEventListener('dragleave', () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) dropOv.classList.remove('show');
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragDepth = 0;
+      dropOv.classList.remove('show');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+        uploadFile(e.dataTransfer.files[0]);
+      }
     });
     document.getElementById('fileInput').onchange = (e) => {
       if (e.target.files && e.target.files[0]) uploadFile(e.target.files[0]);
       e.target.value = '';
     };
-    document.getElementById('btnRefresh').onclick = refresh;
 
     refresh();
   </script>
