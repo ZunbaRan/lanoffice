@@ -1344,7 +1344,7 @@ to: sendToAgent ? ['agent'] : undefined
 });
 $('cmt-input').value = '';
 if (res?.thread) {
-state.comments.push(res.thread);
+state.comments = state.comments.filter((t) => t.id !== res.thread.id).concat([res.thread]);
 if (sendToAgent) {
 await apiJson('_api/comments/send', {
 method: 'POST',

@@ -1410,7 +1410,7 @@ body: JSON.stringify({ input: { anchor, label: anchor,
 detail, location: { sheet: sh.name, range: rng, cell: cellRef(state.sel.ar, state.sel.ac) },
 text, to: sendToAgent ? ['agent'] : []
 } })
-}); $('new-cmt-text').value = '';if (created?.thread) { state.comments.push(created.thread);if (sendToAgent) { setSheetsBusy($('add-cmt-agent-btn'), true); setSheetsBusy($('ask-agent-btn'), true);
+}); $('new-cmt-text').value = '';if (created?.thread) { state.comments = state.comments.filter((t) => t.id !== created.thread.id).concat([created.thread]);if (sendToAgent) { setSheetsBusy($('add-cmt-agent-btn'), true); setSheetsBusy($('ask-agent-btn'), true);
 try { await apiJson('_api/comments/send', {
 method: 'POST', headers: { 'content-type': 'application/json' },
 body: JSON.stringify({ threadId: created.thread.id, userText: text })

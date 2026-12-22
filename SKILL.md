@@ -8,11 +8,12 @@ license: Apache-2.0
 
 LanOffice runs a local, zero-cloud HTTP + WebSocket workspace server (`lanoffice`) so users and teammates on the same LAN can co-edit and review both **strict Office files** (`.docx`, `.pdf`, `.pptx`, `.xlsx` via GenOffice Apache-2.0 pure-web renderers) and **lightweight visual Artifacts** (Docs, 85+ formula Sheets, 16:9 Slides, Infinite Design Canvas, Whiteboard, Design System) with live 30Hz colored named cursors, real-time auto-save, a two-track **Native Annotations vs LAN Comments** workflow, and built-in Retina PNG capture (`lanoffice capture`).
 
-> Looking for personal owner-scoped interactive mini-apps (**Calendar** & **Subscriptions RSS Reader**)? Use the sibling `artifacts-app` skill (`skills/artifacts-app/SKILL.md`).
+> Looking for personal owner-scoped interactive mini-apps (**Calendar**, **Subscriptions RSS Reader**, or **Interactive Forms**)? Use the independent sibling skills `app-calendar`, `app-subscriptions`, and `app-form` (`skills/app-*/SKILL.md`).
 
-## 1. Self-Install Procedure (For AI Agents)
+## 1. Self-Install & Self-Update Procedure (For AI Agents)
 
-Check if `lanoffice` is already installed (`command -v lanoffice || test -x ~/.local/bin/lanoffice`). If not installed (or when upgrading to the latest release), run the fast prebuilt installer (works on macOS & Linux `amd64`/`arm64` in ~5s with zero Go/Node build dependencies, and automatically falls back to building from source if needed):
+### Self-Install (First Time)
+Check if `lanoffice` is already installed (`command -v lanoffice || test -x ~/.local/bin/lanoffice`). If not installed, run the fast installer (works on macOS & Linux `amd64`/`arm64`, falling back to source build automatically if needed):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ZunbaRan/lanoffice/main/scripts/install.sh | bash
@@ -38,6 +39,18 @@ cp ~/.lanoffice-src/skills/lanoffice/SKILL.md ~/.agents/skills/lanoffice/SKILL.m
 </details>
 
 > Note: `lanoffice` automatically discovers `~/.lanoffice/office-dist` (or `--office-dist <path>` / `LANOFFICE_OFFICE_DIST`), so it can be launched from any working directory.
+
+### Self-Update (When User Asks to Update LanOffice)
+Whenever the user asks to update or upgrade `lanoffice` (or its companion App Skills), run:
+
+```bash
+lanoffice update
+```
+
+(If `lanoffice` is older than `v0.5.2` and lacks the `update` subcommand, run `curl -fsSL https://raw.githubusercontent.com/ZunbaRan/lanoffice/main/scripts/update.sh | bash` instead.)
+
+- `lanoffice update` pulls the latest commits, rebuilds `lanoffice` and `artifacts-app`, refreshes `~/.local/bin` and `~/.lawrence/bin`, syncs ONLY the skills currently installed in `~/.lawrence/user-skills/` and `~/.agents/skills/`, preserves all `~/.lanoffice/` workspaces and Owner Vault data, and hot-restarts the `:7890` singleton daemon.
+- Verify completion with `lanoffice version && lanoffice status`.
 
 ## 2. Starting the Host-Level Singleton Server (Multi-Workspace Safe)
 

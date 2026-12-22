@@ -29,7 +29,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.5.1"
+const Version = "0.5.2"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -64,6 +64,8 @@ func main() {
 		runCapture(os.Args[2:])
 	case "agent-act":
 		runAgentAct(os.Args[2:])
+	case "update", "upgrade":
+		runUpdate(os.Args[2:])
 	case "version", "--version", "-v":
 		fmt.Printf("lanoffice %s\n", Version)
 	case "help", "-h", "--help":
@@ -92,6 +94,7 @@ Usage:
   lanoffice inspect <target>       Targeted lookup by keyword, paragraph range, or comments
   lanoffice capture <target>       Render a crisp PNG preview of any Office doc, Studio artifact, or URL (for channel visual delivery)
   lanoffice agent-act [flags]      Broadcast a visible AI Agent cursor/activity badge into a LAN room
+  lanoffice update [flags]         Pull latest release/commits, rebuild binaries, sync installed skills, and hot-restart daemon
   lanoffice version                Print version
 
 Run 'lanoffice serve -h' or 'lanoffice ensure -h' for flags.
@@ -231,6 +234,76 @@ func runStop(args []string) {
 		os.Exit(1)
 	}
 	fmt.Printf("Stopped LanOffice daemon (PID %d, %s)\n", info.PID, info.LocalURL)
+}
+
+func runUpdate(args []string) {
+	var scriptPath string
+	if exe, err := os.Executable(); err == nil {
+		if realExe, err := filepath.EvalSymlinks(exe); err == nil {
+			cand := filepath.Clean(filepath.Join(filepath.Dir(realExe), "..", "scripts", "update.sh"))
+			if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+				scriptPath = cand
+			}
+		}
+	}
+	if scriptPath == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			cand := filepath.Join(home, ".lanoffice-src", "scripts", "update.sh")
+			if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+				scriptPath = cand
+			}
+		}
+	}
+	if scriptPath != "" {
+		cmdArgs := append([]string{scriptPath}, args...)
+		cmd := exec.Command("bash", cmdArgs...)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		cmd.Stdin = os.Stdin
+		if err := cmd.Run(); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+
+	repo := strings.TrimSpace(os.Getenv("LANOFFICE_REPO"))
+	if repo == "" {
+		repo = "ZunbaRan/lanoffice"
+	}
+	rawURL := fmt.Sprintf("https://raw.githubusercontent.com/%s/main/scripts/update.sh", repo)
+	c := &http.Client{Timeout: 20 * time.Second}
+	resp, err := c.Get(rawURL)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		log.Fatalf("download update script (%s): %v", rawURL, err)
+	}
+	scriptBytes, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	_ = resp.Body.Close()
+	if err != nil {
+		log.Fatalf("read update script: %v", err)
+	}
+	tmp, err := os.CreateTemp("", "lanoffice-update-*.sh")
+	if err != nil {
+		log.Fatalf("temp update script: %v", err)
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(scriptBytes); err != nil {
+		_ = tmp.Close()
+		log.Fatalf("write update script: %v", err)
+	}
+	_ = tmp.Close()
+
+	cmdArgs := append([]string{tmpPath}, args...)
+	cmd := exec.Command("bash", cmdArgs...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Stdin = os.Stdin
+	if err := cmd.Run(); err != nil {
+		os.Exit(1)
+	}
 }
 
 func runServe(args []string) {

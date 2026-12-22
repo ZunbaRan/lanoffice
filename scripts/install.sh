@@ -49,6 +49,10 @@ if curl -fsSL "${BASE_URL}/lanoffice-${OS}-${ARCH}" -o "${TMP_DIR}/lanoffice" \
   rm -f "${BIN_DIR}/lanoffice" "${BIN_DIR}/artifacts-app"
   mv "${TMP_DIR}/lanoffice" "${BIN_DIR}/lanoffice"
   mv "${TMP_DIR}/artifacts-app" "${BIN_DIR}/artifacts-app"
+  if [[ -d "${HOME}/.lawrence/bin" ]]; then
+    ln -sf "${BIN_DIR}/lanoffice" "${HOME}/.lawrence/bin/lanoffice"
+    ln -sf "${BIN_DIR}/artifacts-app" "${HOME}/.lawrence/bin/artifacts-app"
+  fi
 
   rm -rf "${STATE_DIR}/office-dist"
   mkdir -p "${STATE_DIR}/office-dist"
@@ -75,6 +79,10 @@ cd "${SRC_DIR}"
 ./scripts/build-office.sh
 ln -sf "${SRC_DIR}/bin/lanoffice" "${BIN_DIR}/lanoffice"
 ln -sf "${SRC_DIR}/bin/artifacts-app" "${BIN_DIR}/artifacts-app"
+if [[ -d "${HOME}/.lawrence/bin" ]]; then
+  ln -sf "${SRC_DIR}/bin/lanoffice" "${HOME}/.lawrence/bin/lanoffice"
+  ln -sf "${SRC_DIR}/bin/artifacts-app" "${HOME}/.lawrence/bin/artifacts-app"
+fi
 rm -rf "${STATE_DIR}/office-dist" && ln -sf "${SRC_DIR}/web/office-dist" "${STATE_DIR}/office-dist"
 cp "${SRC_DIR}/skills/lanoffice/SKILL.md" "${HOME}/.agents/skills/lanoffice/SKILL.md"
 "${BIN_DIR}/lanoffice" version

@@ -59,7 +59,7 @@ func TestScaffoldCheckAndPlainFolderIsolation(t *testing.T) {
 		"富文本写作",
 		"Markdown 源码",
 		"划词批注",
-		"让 Agent 润色/改写",
+		"@Lawrence",
 		"修订建议",
 		"批注讨论",
 		"--surface-subtle",
@@ -69,6 +69,9 @@ func TestScaffoldCheckAndPlainFolderIsolation(t *testing.T) {
 		if !strings.Contains(htmlStr, mustContain) {
 			t.Errorf("EditorHTML missing required token %q", mustContain)
 		}
+	}
+	if strings.Contains(htmlStr, "让 Agent 润色/改写") {
+		t.Errorf("EditorHTML must keep only 划词批注 without standalone 让 Agent 润色/改写 button")
 	}
 	if strings.Contains(htmlStr, "https://cdn.") || strings.Contains(htmlStr, "https://unpkg.") || strings.Contains(htmlStr, "https://jsdelivr") {
 		t.Errorf("EditorHTML must not contain external CDN dependencies")

@@ -90,6 +90,35 @@ rm -rf ~/.lanoffice/office-dist && ln -sf ~/.lanoffice-src/web/office-dist ~/.la
 
 ---
 
+## Updating LanOffice & App Skills (For Lawrence & AI Agents)
+
+When a user asks Lawrence (or another AI Agent) to update LanOffice or any installed App Skill (`app-calendar`, `app-subscriptions`, `app-form`), run the idempotent self-update command:
+
+```bash
+# Option A: One-command CLI self-update (recommended when lanoffice is already installed)
+lanoffice update
+
+# Option B: Direct script execution (works even if binaries are outdated or missing)
+curl -fsSL https://raw.githubusercontent.com/ZunbaRan/lanoffice/main/scripts/update.sh | bash
+```
+
+What `lanoffice update` (`scripts/update.sh`) does safely:
+1. **Pulls & Rebuilds**: Fast-forwards the local git checkout (`~/.lanoffice-src` or linked source checkout) and rebuilds `lanoffice` + `artifacts-app` (or downloads prebuilt GitHub Release binaries if `go` is unavailable).
+2. **Updates Installed Skills Only**: Refreshes `SKILL.md`, `app.json`, and `ui/` ONLY for the skills currently installed in `~/.lawrence/user-skills/` and `~/.agents/skills/` — never force-installing optional skills the user did not enable.
+3. **Zero Data Loss**: Leaves all Owner Vaults (`~/.lanoffice/owners/`), mounted Office workspaces, Studio artifacts, and comments (`~/.lanoffice/hub/`) untouched.
+4. **Hot Daemon Restart**: Automatically restarts the `:7890` singleton daemon if it was running so embedded UI and runtime updates take effect immediately.
+
+To force-refresh a single skill definition via the Lawrence Skill Manager CLI:
+
+```bash
+lawrence skill install ZunbaRan/lanoffice --skillId lanoffice --scope global --force
+lawrence skill install ZunbaRan/lanoffice --skillId app-calendar --scope global --force
+lawrence skill install ZunbaRan/lanoffice --skillId app-subscriptions --scope global --force
+lawrence skill install ZunbaRan/lanoffice --skillId app-form --scope global --force
+```
+
+---
+
 ## Authoring a Custom App Skill (Zero Go Recompilation)
 
 Any developer or agent can create a new personal App Skill in 3 files:

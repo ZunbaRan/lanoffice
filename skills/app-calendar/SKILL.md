@@ -13,7 +13,7 @@ license: Apache-2.0
 
 ---
 
-## 1. Prerequisites & Self-Install
+## 1. Prerequisites, Self-Install & Self-Update
 
 Verify `artifacts-app` is installed (`command -v artifacts-app || test -x ~/.local/bin/artifacts-app`). If missing:
 
@@ -23,6 +23,12 @@ cd ~/.lanoffice-src && ./scripts/build.sh
 mkdir -p ~/.local/bin ~/.lanoffice
 ln -sf ~/.lanoffice-src/bin/artifacts-app ~/.local/bin/artifacts-app
 ln -sf ~/.lanoffice-src/bin/lanoffice ~/.local/bin/lanoffice
+```
+
+To **update** `app-calendar` and the `artifacts-app` runtime to the latest version (preserving all `~/.lanoffice/owners/` Calendar data and hot-restarting the `:7890` daemon):
+
+```bash
+artifacts-app update
 ```
 
 ---

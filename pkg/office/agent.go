@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ZunbaRan/lanoffice/pkg/lanhub"
@@ -62,8 +63,14 @@ type runSubscriber struct {
 	ch chan map[string]any
 }
 
+type targetQueueLock struct {
+	mu      sync.Mutex
+	pending int32
+}
+
 // AgentBridge manages OpenCode / Lawrence execution with silent default --fork session routing,
-// live progress streaming into LAN comment threads, and automatic reply writeback.
+// per-file / per-artifact FIFO serial queuing, live progress streaming into LAN comment threads,
+// and automatic reply writeback.
 type AgentBridge struct {
 	cfg            AgentConfig
 	store          *Store
@@ -75,6 +82,8 @@ type AgentBridge struct {
 	runs           map[string]*AgentTurn   // runID -> turn
 	subs           map[string][]*runSubscriber
 	studioSessions map[string]string       // studio artifactID -> opencode sessionID
+	targetLocksMu  sync.Mutex
+	targetLocks    map[string]*targetQueueLock // "office:<fileID>" | "studio:<artifactID>" -> FIFO lock
 }
 
 func NewAgentBridge(cfg AgentConfig, store *Store) *AgentBridge {
@@ -101,6 +110,32 @@ func NewAgentBridge(cfg AgentConfig, store *Store) *AgentBridge {
 		runs:           map[string]*AgentTurn{},
 		subs:           map[string][]*runSubscriber{},
 		studioSessions: map[string]string{},
+		targetLocks:    map[string]*targetQueueLock{},
+	}
+}
+
+// acquireTargetLock serializes concurrent Agent runs targeting the same Office file or Studio artifact
+// while allowing independent files/artifacts to execute in parallel.
+func (b *AgentBridge) acquireTargetLock(targetKey string, onWait func(ahead int)) func() {
+	b.targetLocksMu.Lock()
+	if b.targetLocks == nil {
+		b.targetLocks = map[string]*targetQueueLock{}
+	}
+	entry, ok := b.targetLocks[targetKey]
+	if !ok {
+		entry = &targetQueueLock{}
+		b.targetLocks[targetKey] = entry
+	}
+	b.targetLocksMu.Unlock()
+
+	ahead := int(atomic.AddInt32(&entry.pending, 1) - 1)
+	if ahead > 0 && onWait != nil {
+		onWait(ahead)
+	}
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		atomic.AddInt32(&entry.pending, -1)
 	}
 }
 
@@ -715,6 +750,17 @@ func buildStructuredPrompt(rec FileRecord, turn *AgentTurn, agentName string, ex
 }
 
 func (b *AgentBridge) executeTurn(turn *AgentTurn, rec FileRecord, resetSession bool, extraPromptContext string) {
+	release := b.acquireTargetLock("office:"+rec.ID, func(ahead int) {
+		b.appendStep(turn, rec, fmt.Sprintf("前方有 %d 条任务正在处理，排队等待上一条完成…", ahead))
+	})
+	defer release()
+
+	// Re-fetch latest FileRecord after acquiring the per-file lock so this turn inherits
+	// any DocSessionID created or on-disk version/hash written by the preceding queued turn.
+	if freshRec, ok := b.store.Get(rec.ID); ok {
+		rec = freshRec
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
@@ -1066,6 +1112,17 @@ func (b *AgentBridge) RunStudioPrompt(artifactID, workDir, prompt string, onStep
 	if strings.TrimSpace(workDir) == "" {
 		workDir = b.store.OfficeDir()
 	}
+
+	lockKey := "studio:" + strings.TrimSpace(artifactID)
+	if lockKey == "studio:" {
+		lockKey = "studio-dir:" + workDir
+	}
+	release := b.acquireTargetLock(lockKey, func(ahead int) {
+		if onStep != nil {
+			onStep(fmt.Sprintf("前方有 %d 条任务正在处理，排队等待上一条完成…", ahead))
+		}
+	})
+	defer release()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()

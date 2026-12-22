@@ -2559,7 +2559,7 @@ const res = await postJson('_api/comments/create', { input });
 $('new-comment-input').value = '';
 resetCommentAnchor();
 if (res?.thread) {
-state.comments.push(res.thread);
+state.comments = (state.comments || []).filter((t) => t.id !== res.thread.id).concat([res.thread]);
 state.focusedThreadId = res.thread.id;
 if (sendNow) {
 const snap = anc?.elementId && state.elements[anc.elementId]

@@ -1094,7 +1094,7 @@
             })
           });
           inp.value = '';
-          if (res && res.thread) state.comments.push(res.thread);
+          if (res && res.thread) state.comments = state.comments.filter((t) => t.id !== res.thread.id).concat([res.thread]);
           renderDrawer();
           if (res?.thread?.id && typeof CSS !== 'undefined' && CSS.escape) {
             const row = $('evidence-list').querySelector('[data-thread-id="' + CSS.escape(res.thread.id) + '"]');

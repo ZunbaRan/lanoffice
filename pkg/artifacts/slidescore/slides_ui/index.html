@@ -1498,7 +1498,7 @@ html, body { margin: 0; height: 100%; background: var(--m3-surface); color: var(
      $('cmt-input').value = '';
      resetAnnotationTarget();
      if (res?.thread) {
-      state.comments.push(res.thread);
+      state.comments = state.comments.filter((t) => t.id !== res.thread.id).concat([res.thread]);
       if (sendToAgent) {
        await apiJson('_api/comments/send', {
         method: 'POST',

@@ -2861,7 +2861,7 @@ to:sendToAgent?['agent']:undefined
 $('general-cmt-input').value='';
 $('general-cmt-box').style.display='none';
 if(created?.thread){
-state.comments.push(created.thread);
+state.comments=state.comments.filter((t)=>t.id!==created.thread.id).concat([created.thread]);
 if(sendToAgent){
 await apiPost('_api/comments/send',{threadId:created.thread.id,userText:text});
 }

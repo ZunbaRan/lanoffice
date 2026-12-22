@@ -8,7 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ZunbaRan/lanoffice/pkg/lanhub"
 )
@@ -149,5 +152,90 @@ func TestHTTPBridgeInjection(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing injected script %q", want)
 		}
+	}
+}
+
+func TestAgentBridgePerTargetSerialQueue(t *testing.T) {
+	hub := lanhub.NewHub()
+	defer hub.Close()
+	store, err := NewStore(t.TempDir(), hub, "Host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridge := NewAgentBridge(AgentConfig{Adapter: "none"}, store)
+
+	var activeSame int32
+	var maxOverlapSame int32
+	var waitNotified int32
+	var order []int
+	var orderMu sync.Mutex
+
+	firstHeld := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	go func() {
+		defer wg.Done()
+		rel := bridge.acquireTargetLock("office:doc_1", func(ahead int) {
+			atomic.AddInt32(&waitNotified, int32(ahead))
+		})
+		defer rel()
+		cur := atomic.AddInt32(&activeSame, 1)
+		if cur > 1 {
+			atomic.StoreInt32(&maxOverlapSame, cur)
+		}
+		orderMu.Lock()
+		order = append(order, 1)
+		orderMu.Unlock()
+		close(firstHeld)
+		<-releaseFirst
+		atomic.AddInt32(&activeSame, -1)
+	}()
+
+	<-firstHeld
+	secondQueued := make(chan struct{})
+	go func() {
+		defer wg.Done()
+		rel := bridge.acquireTargetLock("office:doc_1", func(ahead int) {
+			atomic.AddInt32(&waitNotified, int32(ahead))
+			close(secondQueued)
+		})
+		defer rel()
+		cur := atomic.AddInt32(&activeSame, 1)
+		if cur > 1 {
+			atomic.StoreInt32(&maxOverlapSame, cur)
+		}
+		orderMu.Lock()
+		order = append(order, 2)
+		orderMu.Unlock()
+		atomic.AddInt32(&activeSame, -1)
+	}()
+
+	<-secondQueued
+	// Meanwhile, a different document ("office:doc_2") must NOT be blocked by doc_1!
+	otherDone := make(chan struct{})
+	go func() {
+		rel := bridge.acquireTargetLock("office:doc_2", nil)
+		rel()
+		close(otherDone)
+	}()
+	select {
+	case <-otherDone:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("independent file office:doc_2 was unexpectedly blocked by office:doc_1")
+	}
+
+	close(releaseFirst)
+	wg.Wait()
+
+	if maxOverlapSame != 0 {
+		t.Fatalf("expected zero concurrent overlap on same file, got %d", maxOverlapSame)
+	}
+	if atomic.LoadInt32(&waitNotified) != 1 {
+		t.Fatalf("expected queued turn to observe 1 turn ahead, got %d", waitNotified)
+	}
+	if len(order) != 2 || order[0] != 1 || order[1] != 2 {
+		t.Fatalf("expected strict FIFO execution [1, 2], got %v", order)
 	}
 }
