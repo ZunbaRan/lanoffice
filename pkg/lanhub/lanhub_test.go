@@ -125,6 +125,26 @@ func TestEntityInterpolatorZeroTeleportUnderJitterAndOutOfOrder(t *testing.T) {
 	}
 }
 
+func TestStrictLANOnlyExcludesTailscale(t *testing.T) {
+	if !IsTailscaleOrCGNATURL("http://100.93.114.5:7890") {
+		t.Fatal("expected Tailscale CGNAT IP URL to be rejected")
+	}
+	if !IsTailscaleOrCGNATURL("https://lawrence-uat.tail12345.ts.net:7890") {
+		t.Fatal("expected *.ts.net URL to be rejected")
+	}
+	if IsTailscaleOrCGNATURL("http://10.10.10.44:7890") {
+		t.Fatal("expected RFC1918 LAN IP URL to be allowed")
+	}
+	if IsTailscaleOrCGNATURL("http://192.168.31.146:7890") {
+		t.Fatal("expected 192.168 LAN IP URL to be allowed")
+	}
+	for _, ip := range DetectLANIPv4s() {
+		if IsTailscaleOrCGNATURL("http://" + ip + ":7890") {
+			t.Fatalf("DetectLANIPv4s leaked Tailscale/CGNAT IP: %s", ip)
+		}
+	}
+}
+
 func TestHubRealtimeGameTicksCursorsAndAgentTrajectories(t *testing.T) {
 	hub := NewHub()
 	defer hub.Close()

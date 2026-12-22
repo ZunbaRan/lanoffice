@@ -22,7 +22,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/pkg/remotedesktop"
 )
 
-const Version = "0.7.0"
+const Version = "0.7.1"
 
 func main() {
 	if len(os.Args) < 2 {

@@ -231,6 +231,12 @@ button, select, input { font-family: inherit; }
 
     <div class="top-actions">
       <select class="select-sm" id="screenSelect" style="display:none"></select>
+      <select class="select-sm hide-mobile" id="qualitySelect" title="Quality / FPS">
+        <option value="ultra">1080p · 60fps</option>
+        <option value="sharp">1440p · Sharp</option>
+        <option value="balanced">1080p · 30fps</option>
+        <option value="smooth">900p · 60fps</option>
+      </select>
       <button type="button" class="pill-btn" id="kbdBtn"></button>
       <button type="button" class="pill-btn" id="fullscreenBtn" title="Fullscreen">⛶</button>
       <button type="button" class="pill-btn hide-mobile" id="logoutBtn"></button>
@@ -324,8 +330,10 @@ button, select, input { font-family: inherit; }
     stopped: false,
     pc: null,
     dc: null,
+    dcMove: null,
     connected: false,
     status: null,
+    quality: localStorage.getItem("lanoffice_rdp_quality") || "ultra",
     statsTimer: null
   };
 
@@ -398,6 +406,12 @@ button, select, input { font-family: inherit; }
       ).join("");
     } else {
       sel.style.display = "none";
+    }
+
+    const qSel = $("qualitySelect");
+    if (st.quality && qSel) {
+      state.quality = st.quality;
+      qSel.value = st.quality;
     }
 
     const notes = [];
@@ -473,7 +487,9 @@ button, select, input { font-family: inherit; }
 
       pc.addTransceiver("video", { direction: "recvonly" });
       const dc = pc.createDataChannel("input", { ordered: true });
+      const dcMove = pc.createDataChannel("input-move", { ordered: false, maxRetransmits: 0 });
       state.dc = dc;
+      state.dcMove = dcMove;
       dc.onopen = () => {
         $("rdpVideo").focus();
       };
@@ -517,7 +533,7 @@ button, select, input { font-family: inherit; }
       await pc.setLocalDescription(offer);
       await waitIceGathering(pc, 1500);
 
-      const body = { sdp: pc.localDescription.sdp, type: "offer" };
+      const body = { sdp: pc.localDescription.sdp, type: "offer", quality: state.quality };
       if (typeof screenIndex === "number") body.screen_index = screenIndex;
 
       const res = await fetch(`${apiBase()}/offer`, {
@@ -566,7 +582,7 @@ button, select, input { font-family: inherit; }
       if (state.pc !== pc) return;
       try {
         const stats = await pc.getStats();
-        let fps = 0, w = 0, h = 0, kbps = 0, proto = "";
+        let fps = 0, w = 0, h = 0, kbps = 0, proto = "", rttMs = -1;
         stats.forEach((r) => {
           if (r.type === "inbound-rtp" && r.kind === "video") {
             fps = Math.round(r.framesPerSecond || 0);
@@ -581,13 +597,18 @@ button, select, input { font-family: inherit; }
           if (r.type === "candidate-pair" && r.state === "succeeded" && r.nominated) {
             const loc = stats.get(r.localCandidateId);
             if (loc && loc.protocol) proto = String(loc.protocol).toUpperCase();
+            if (typeof r.currentRoundTripTime === "number") {
+              rttMs = Math.round(r.currentRoundTripTime * 1000);
+            }
           }
         });
         const chunks = ["H.264"];
         if (proto) chunks.push(proto);
         if (w && h) chunks.push(`${w}×${h}`);
         if (fps) chunks.push(`${fps} fps`);
-        if (kbps > 0) chunks.push(`${kbps} kbps`);
+        if (kbps >= 1000) chunks.push(`${(kbps / 1000).toFixed(1)} Mbps`);
+        else if (kbps > 0) chunks.push(`${kbps} kbps`);
+        if (rttMs >= 0) chunks.push(`${rttMs} ms`);
         $("codecBadge").textContent = chunks.join(" · ");
       } catch (_) {}
     }, 2000);
@@ -595,6 +616,7 @@ button, select, input { font-family: inherit; }
 
   function cleanupPC() {
     clearInterval(state.statsTimer);
+    if (state.dcMove) { try { state.dcMove.close(); } catch (_) {} state.dcMove = null; }
     if (state.dc) { try { state.dc.close(); } catch (_) {} state.dc = null; }
     if (state.pc) { try { state.pc.close(); } catch (_) {} state.pc = null; }
   }
@@ -602,8 +624,8 @@ button, select, input { font-family: inherit; }
   function normVideoCoords(clientX, clientY) {
     const v = $("rdpVideo");
     const rect = v.getBoundingClientRect();
-    const vw = v.videoWidth || 1440;
-    const vh = v.videoHeight || 810;
+    const vw = v.videoWidth || 1920;
+    const vh = v.videoHeight || 1080;
     const scale = Math.min(rect.width / vw, rect.height / vh);
     const dw = vw * scale;
     const dh = vh * scale;
@@ -616,12 +638,18 @@ button, select, input { font-family: inherit; }
   }
 
   function sendDC(obj) {
-    if (!state.authenticated || state.stopped || !state.dc || state.dc.readyState !== "open") return;
+    if (!state.authenticated || state.stopped) return;
+    if (obj.type === "mousemove" && state.dcMove && state.dcMove.readyState === "open") {
+      state.dcMove.send(JSON.stringify(obj));
+      return;
+    }
+    if (!state.dc || state.dc.readyState !== "open") return;
     state.dc.send(JSON.stringify(obj));
   }
 
   const vid = $("rdpVideo");
   let moveRaf = 0;
+  let lastMoveSentAt = 0;
   let pendingNorm = null;
   let touchDrag = null;
 
@@ -649,11 +677,20 @@ button, select, input { font-family: inherit; }
       return;
     }
     pendingNorm = normVideoCoords(e.clientX, e.clientY);
+    const now = performance.now();
+    if (now - lastMoveSentAt >= 8) {
+      lastMoveSentAt = now;
+      sendDC({ type: "mousemove", nx: pendingNorm.nx, ny: pendingNorm.ny });
+      pendingNorm = null;
+      return;
+    }
     if (!moveRaf) {
       moveRaf = requestAnimationFrame(() => {
         moveRaf = 0;
         if (pendingNorm) {
+          lastMoveSentAt = performance.now();
           sendDC({ type: "mousemove", nx: pendingNorm.nx, ny: pendingNorm.ny });
+          pendingNorm = null;
         }
       });
     }
@@ -745,6 +782,25 @@ button, select, input { font-family: inherit; }
   $("sendEscBtn").addEventListener("click", () => { sendDC({ type: "keydown", key: "Escape" }); vid.focus(); });
   $("retryBtn").addEventListener("click", () => connectWebRTC());
   $("screenSelect").addEventListener("change", (e) => connectWebRTC(parseInt(e.target.value, 10)));
+  $("qualitySelect").value = state.quality;
+  $("qualitySelect").addEventListener("change", async (e) => {
+    const q = e.target.value;
+    state.quality = q;
+    localStorage.setItem("lanoffice_rdp_quality", q);
+    try {
+      const res = await fetch(`${apiBase()}/quality`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quality: q })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok && data.status) {
+        renderStatusMeta(data.status);
+        showToast(lang === "zh" ? "已切换画质档位" : "Quality updated");
+      }
+    } catch (_) {}
+  });
   $("fullscreenBtn").addEventListener("click", () => {
     const f = $("videoFrame");
     if (document.fullscreenElement) document.exitFullscreen();

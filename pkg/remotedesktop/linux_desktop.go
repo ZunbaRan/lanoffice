@@ -208,7 +208,7 @@ func discoverNativeXorgDisplay(stateDir, realHome string) (disp, xauth string, r
 	return "", "", 0, 0, false
 }
 
-// ensureHeadlessUbuntuDesktop attaches to or boots a persistent real-$HOME Ubuntu X11 desktop (1440x810x24)
+// ensureHeadlessUbuntuDesktop attaches to or boots a persistent real-$HOME Ubuntu X11 desktop (1920x1080x24)
 // for headless Ubuntu servers without a physical monitor plugged in.
 func ensureHeadlessUbuntuDesktop(stateDir, realHome string, width, height int) (disp, xauth, desktopEnv string, outW, outH int, note string) {
 	if rec, exists := loadHeadlessRecord(stateDir); exists && isProcessAlive(rec.PID) {

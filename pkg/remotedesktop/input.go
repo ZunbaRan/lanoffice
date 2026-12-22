@@ -40,6 +40,13 @@ func (s *HostDesktopSession) EnqueueInput(ev InputEvent) {
 		}
 		return
 	}
+	if ev.Type == "keydown" || ev.Type == "keyup" || ev.Type == "type" {
+		select {
+		case s.keyQueue <- ev:
+		default:
+		}
+		return
+	}
 	select {
 	case s.inputQueue <- ev:
 		select {
@@ -47,6 +54,17 @@ func (s *HostDesktopSession) EnqueueInput(ev InputEvent) {
 		default:
 		}
 	default:
+	}
+}
+
+func (s *HostDesktopSession) keyWorkerLoop() {
+	for {
+		select {
+		case <-s.inputStopCh:
+			return
+		case ev := <-s.keyQueue:
+			s.processInputEvent(ev, func(string, string) *x11TestClient { return nil }, func() {})
+		}
 	}
 }
 

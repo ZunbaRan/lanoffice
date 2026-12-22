@@ -32,7 +32,7 @@ To **update** `app-desk` and the runtime to the latest version:
 artifacts-app update
 ```
 
-> **Public / Tailscale / Reverse-Proxy URL Override**: Set `LANOFFICE_PUBLIC_URL="https://uat.example.com"` (or `"public_url"` in `~/.lanoffice/config.json`) on UAT servers behind NAT/Tailscale so `lan_url` resolves to the externally reachable origin.
+> **Strict LAN-Only Networking**: Always use the host's direct private LAN IPv4 (RFC1918 `10.x.x.x` / `192.168.x.x` / `172.16-31.x.x`). **NEVER** configure or share Tailscale/CGNAT addresses (`100.64.0.0/10` or `*.ts.net`) in `public_url` or chat links — `lanoffice` strictly rejects Tailscale URLs and routes over LAN only.
 
 ---
 

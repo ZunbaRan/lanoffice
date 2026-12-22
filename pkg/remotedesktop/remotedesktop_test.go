@@ -88,11 +88,11 @@ func TestWebRTCH264EndToEndStream(t *testing.T) {
 	}
 	<-gatherDone
 
-	answerSDP, st, err := eng.HandleOffer(clientPC.LocalDescription().SDP, -1)
+	answerSDP, st, err := eng.HandleOffer(clientPC.LocalDescription().SDP, -1, "")
 	if err != nil {
 		t.Fatalf("HandleOffer: %v", err)
 	}
-	if !st.Running || st.Width != 1440 || st.Height != 810 {
+	if !st.Running || st.Width != 1920 || st.Height != 1080 || st.FPS != 60 {
 		t.Fatalf("unexpected session status: %+v", st)
 	}
 	if err := clientPC.SetRemoteDescription(webrtc.SessionDescription{

@@ -1,6 +1,7 @@
 package remotedesktop
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/subtle"
@@ -26,18 +27,53 @@ import (
 	"github.com/ZunbaRan/lanoffice/pkg/lanhub"
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
-	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
-	"github.com/pion/webrtc/v4/pkg/media/h264reader"
 )
 
 const (
-	EngineVersion       = "0.7.0"
-	defaultStreamWidth  = 1440
-	defaultStreamHeight = 810
-	defaultStreamFPS    = 30
+	EngineVersion       = "0.7.1"
+	defaultStreamWidth  = 1920
+	defaultStreamHeight = 1080
+	defaultStreamFPS    = 60
+	defaultQuality      = "ultra"
 )
+
+type qualityProfile struct {
+	Name        string
+	MaxWidth    int
+	MaxHeight   int
+	FPS         int
+	CRF         int
+	MaxRateKbps int
+	BufSizeKbps int
+	MacBitrateK int
+}
+
+func resolveQualityProfile(name string) qualityProfile {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "sharp", "1440p":
+		return qualityProfile{
+			Name: "sharp", MaxWidth: 2560, MaxHeight: 1440, FPS: 30,
+			CRF: 16, MaxRateKbps: 18000, BufSizeKbps: 5000, MacBitrateK: 14000,
+		}
+	case "balanced", "1080p30":
+		return qualityProfile{
+			Name: "balanced", MaxWidth: 1920, MaxHeight: 1080, FPS: 30,
+			CRF: 20, MaxRateKbps: 10000, BufSizeKbps: 3000, MacBitrateK: 8000,
+		}
+	case "smooth", "900p60":
+		return qualityProfile{
+			Name: "smooth", MaxWidth: 1600, MaxHeight: 900, FPS: 60,
+			CRF: 21, MaxRateKbps: 10000, BufSizeKbps: 3000, MacBitrateK: 8000,
+		}
+	default:
+		return qualityProfile{
+			Name: "ultra", MaxWidth: 1920, MaxHeight: 1080, FPS: 60,
+			CRF: 18, MaxRateKbps: 16000, BufSizeKbps: 4000, MacBitrateK: 12000,
+		}
+	}
+}
 
 //go:embed ui.html
 var embeddedUIHTML []byte
@@ -66,6 +102,7 @@ type SessionStatus struct {
 	CaptureWidth   int            `json:"capture_width,omitempty"`
 	CaptureHeight  int            `json:"capture_height,omitempty"`
 	FPS            int            `json:"fps"`
+	Quality        string         `json:"quality,omitempty"`
 	Encoder        string         `json:"encoder,omitempty"`
 	FramesSent     uint64         `json:"frames_sent"`
 	PeerCount      int32          `json:"peer_count"`
@@ -130,17 +167,29 @@ func NewEngine(cfg Config) (*Engine, error) {
 		{Type: "ccm", Parameter: "fir"},
 		{Type: "goog-remb"},
 	}
-	if err := me.RegisterCodec(webrtc.RTPCodecParameters{
-		RTPCodecCapability: webrtc.RTPCodecCapability{
-			MimeType:     webrtc.MimeTypeH264,
-			ClockRate:    90000,
-			Channels:     0,
-			SDPFmtpLine:  "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e028",
-			RTCPFeedback: fb,
-		},
-		PayloadType: 102,
-	}, webrtc.RTPCodecTypeVideo); err != nil {
-		return nil, err
+	codecs := []struct {
+		fmtp string
+		pt   webrtc.PayloadType
+	}{
+		// Prefer H.264 Main Profile Level 4.2 (CABAC + 1080p@60fps) for sharp desktop text on Chrome/Safari/Edge
+		{fmtp: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=4d002a", pt: 102},
+		// Fallbacks for strict Constrained Baseline clients (including Pion default codecs)
+		{fmtp: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e02a", pt: 103},
+		{fmtp: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f", pt: 104},
+	}
+	for _, c := range codecs {
+		if err := me.RegisterCodec(webrtc.RTPCodecParameters{
+			RTPCodecCapability: webrtc.RTPCodecCapability{
+				MimeType:     webrtc.MimeTypeH264,
+				ClockRate:    90000,
+				Channels:     0,
+				SDPFmtpLine:  c.fmtp,
+				RTCPFeedback: fb,
+			},
+			PayloadType: c.pt,
+		}, webrtc.RTPCodecTypeVideo); err != nil {
+			return nil, err
+		}
 	}
 
 	ir := &interceptor.Registry{}
@@ -174,7 +223,7 @@ func NewEngine(cfg Config) (*Engine, error) {
 		})
 	}
 	if cfg.PublicIP != "" {
-		if parsed := net.ParseIP(cfg.PublicIP); parsed != nil {
+		if parsed := net.ParseIP(cfg.PublicIP); parsed != nil && !lanhub.IsTailscaleOrCGNATIP(parsed) {
 			if !allowedIPs[parsed.String()] {
 				se.SetNAT1To1IPs([]string{parsed.String()}, webrtc.ICECandidateTypeHost)
 			}
@@ -321,6 +370,7 @@ func (e *Engine) StatusReadOnly() SessionStatus {
 		Width:          defaultStreamWidth,
 		Height:         defaultStreamHeight,
 		FPS:            defaultStreamFPS,
+		Quality:        defaultQuality,
 		WebRTCPort:     e.webrtcPort,
 		TCPAvailable:   e.tcpLn != nil,
 		SelectedScreen: sel,
@@ -362,15 +412,17 @@ func (e *Engine) getOrCreateHostSession() (*HostDesktopSession, error) {
 		selectedScreen = screens[len(screens)-1].Index
 	}
 
+	qp := resolveQualityProfile(defaultQuality)
 	s := &HostDesktopSession{
 		engine:         e,
 		stateDir:       e.cfg.StateDir,
 		realHome:       realHome,
-		width:          defaultStreamWidth,
-		height:         defaultStreamHeight,
-		captureWidth:   defaultStreamWidth,
-		captureHeight:  defaultStreamHeight,
-		fps:            defaultStreamFPS,
+		width:          qp.MaxWidth,
+		height:         qp.MaxHeight,
+		captureWidth:   qp.MaxWidth,
+		captureHeight:  qp.MaxHeight,
+		fps:            qp.FPS,
+		quality:        qp.Name,
 		videoTrack:     track,
 		screens:        screens,
 		selectedScreen: selectedScreen,
@@ -379,8 +431,10 @@ func (e *Engine) getOrCreateHostSession() (*HostDesktopSession, error) {
 		inputStopCh:    make(chan struct{}),
 		inputWakeCh:    make(chan struct{}, 1),
 		inputQueue:     make(chan InputEvent, 64),
+		keyQueue:       make(chan InputEvent, 64),
 	}
 	go s.inputWorkerLoop()
+	go s.keyWorkerLoop()
 	e.hostSession = s
 	e.mu.Unlock()
 	return s, nil
@@ -394,6 +448,7 @@ type HostDesktopSession struct {
 	width      int
 	height     int
 	fps        int
+	quality    string
 	videoTrack *webrtc.TrackLocalStaticSample
 
 	mu             sync.Mutex
@@ -412,13 +467,12 @@ type HostDesktopSession struct {
 	captureCancel  context.CancelFunc
 	captureDone    chan struct{}
 	peers          map[*webrtc.PeerConnection]struct{}
-	lastIDR        []byte
-	pliRequested   atomic.Bool
 	lastActiveAt   time.Time
 
 	inputMu      sync.Mutex
 	pendingMove  *InputEvent
 	inputQueue   chan InputEvent
+	keyQueue     chan InputEvent
 	inputWakeCh  chan struct{}
 	inputStopCh  chan struct{}
 	inputStopped bool
@@ -454,6 +508,7 @@ func (s *HostDesktopSession) Status() SessionStatus {
 		CaptureWidth:   s.captureWidth,
 		CaptureHeight:  s.captureHeight,
 		FPS:            s.fps,
+		Quality:        s.quality,
 		Encoder:        s.encoder,
 		FramesSent:     atomic.LoadUint64(&s.framesSent),
 		PeerCount:      atomic.LoadInt32(&s.peerCount),
@@ -494,6 +549,14 @@ func (s *HostDesktopSession) attachDesktopLocked() {
 			s.xauthPath = xauth
 			s.captureWidth = rw
 			s.captureHeight = rh
+			qp := resolveQualityProfile(s.quality)
+			if rw <= qp.MaxWidth && rh <= qp.MaxHeight {
+				s.width = rw
+				s.height = rh
+			} else {
+				s.width = qp.MaxWidth
+				s.height = qp.MaxHeight
+			}
 			s.captureNote = s.engine.cjkFontNote
 			s.desktopReady = true
 			return
@@ -506,6 +569,14 @@ func (s *HostDesktopSession) attachDesktopLocked() {
 			s.xauthPath = xauth
 			s.captureWidth = cw
 			s.captureHeight = ch
+			qp := resolveQualityProfile(s.quality)
+			if cw <= qp.MaxWidth && ch <= qp.MaxHeight {
+				s.width = cw
+				s.height = ch
+			} else {
+				s.width = qp.MaxWidth
+				s.height = qp.MaxHeight
+			}
 			s.captureNote = joinNotes(s.engine.cjkFontNote, deNote)
 			s.desktopReady = true
 			return
@@ -590,6 +661,34 @@ func (s *HostDesktopSession) SetScreenIndex(idx int) error {
 	}
 	s.mu.Unlock()
 
+	s.stopCaptureOnly()
+	return s.EnsureStarted()
+}
+
+func (s *HostDesktopSession) SetQuality(name string) error {
+	qp := resolveQualityProfile(name)
+	s.mu.Lock()
+	changed := s.quality != qp.Name || s.fps != qp.FPS
+	s.quality = qp.Name
+	s.fps = qp.FPS
+	// Compute stream output size without upscaling smaller headless displays
+	w, h := qp.MaxWidth, qp.MaxHeight
+	if s.captureWidth > 0 && s.captureHeight > 0 && (s.mode == "headless_x11" || s.mode == "native_xorg") {
+		if s.captureWidth <= w && s.captureHeight <= h {
+			w, h = s.captureWidth, s.captureHeight
+		}
+	}
+	if w != s.width || h != s.height {
+		s.width = w
+		s.height = h
+		changed = true
+	}
+	wasRunning := s.running
+	s.mu.Unlock()
+
+	if !changed || !wasRunning {
+		return nil
+	}
 	s.stopCaptureOnly()
 	return s.EnsureStarted()
 }
@@ -711,15 +810,22 @@ func (s *HostDesktopSession) buildFFmpegArgs(forceStandby bool) (args []string, 
 	sel := s.selectedScreen
 	w, h, fps := s.width, s.height, s.fps
 	capW, capH := s.captureWidth, s.captureHeight
+	qp := resolveQualityProfile(s.quality)
 	s.mu.Unlock()
 
 	if capW <= 0 || capH <= 0 {
 		capW, capH = w, h
 	}
+	gop := maxInt(15, fps) // 1 keyframe/sec for fast recovery without mid-GOP stale IDR corruption
 
 	if !forceStandby && (mode == "native_xorg" || mode == "headless_x11") && disp != "" {
 		ffArgs := []string{
 			"-hide_banner", "-loglevel", "error",
+			// Input low-latency flags MUST precede -i so x11grab does zero input probing/buffering
+			"-probesize", "32",
+			"-analyzeduration", "0",
+			"-fflags", "+nobuffer+flush_packets",
+			"-flags", "low_delay",
 			"-f", "x11grab",
 			"-framerate", strconv.Itoa(fps),
 			"-video_size", fmt.Sprintf("%dx%d", capW, capH),
@@ -728,29 +834,30 @@ func (s *HostDesktopSession) buildFFmpegArgs(forceStandby bool) (args []string, 
 		}
 		if capW != w || capH != h {
 			ffArgs = append(ffArgs,
-				"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:flags=fast_bilinear,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=#10131A,format=yuv420p", w, h, w, h),
+				"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=#10131A,format=yuv420p", w, h, w, h),
 			)
+		} else {
+			ffArgs = append(ffArgs, "-vf", "format=yuv420p")
 		}
 		ffArgs = append(ffArgs,
-			"-r", strconv.Itoa(fps),
 			"-c:v", "libx264",
-			"-preset", "ultrafast",
+			"-preset", "superfast",
 			"-tune", "zerolatency",
-			"-profile:v", "baseline",
-			"-level", "4.0",
+			"-profile:v", "main",
+			"-level", "4.2",
 			"-pix_fmt", "yuv420p",
 			"-bf", "0",
-			"-g", "60",
-			"-x264-params", "aud=1:sliced-threads=0:rc-lookahead=0:sync-lookahead=0:bframes=0",
-			"-b:v", "3000k",
-			"-maxrate", "3600k",
-			"-bufsize", "500k",
-			"-fflags", "nobuffer",
-			"-flags", "low_delay",
+			"-g", strconv.Itoa(gop),
+			"-keyint_min", strconv.Itoa(maxInt(10, gop/2)),
+			"-crf", strconv.Itoa(qp.CRF),
+			"-maxrate", fmt.Sprintf("%dk", qp.MaxRateKbps),
+			"-bufsize", fmt.Sprintf("%dk", qp.BufSizeKbps),
+			// sliced-threads=1 encodes each frame in parallel across slices with ZERO frame-queue latency!
+			"-x264-params", "sliced-threads=1:slices=4:rc-lookahead=0:sync-lookahead=0:bframes=0:repeat-headers=1",
 			"-flush_packets", "1",
-			"-f", "h264", "pipe:1",
+			"-f", "flv", "pipe:1",
 		)
-		return ffArgs, buildRealUbuntuEnv(s.realHome, disp, xauth), fmt.Sprintf("libx264 (%s %s)", mode, disp), true
+		return ffArgs, buildRealUbuntuEnv(s.realHome, disp, xauth), fmt.Sprintf("libx264-main (%s %s · %s)", mode, disp, qp.Name), true
 	}
 
 	if !forceStandby && mode == "macos_screen" && len(screens) > 0 {
@@ -760,40 +867,45 @@ func (s *HostDesktopSession) buildFFmpegArgs(forceStandby bool) (args []string, 
 		avDev := screens[sel].AVDevice
 		return []string{
 			"-hide_banner", "-loglevel", "error",
+			"-probesize", "32",
+			"-analyzeduration", "0",
+			"-fflags", "+nobuffer+flush_packets",
+			"-flags", "low_delay",
 			"-f", "avfoundation",
 			"-capture_cursor", "1",
 			"-framerate", strconv.Itoa(fps),
 			"-i", fmt.Sprintf("%d:none", avDev),
-			"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=#10131A,format=yuv420p", w, h, w, h),
-			"-r", strconv.Itoa(fps),
+			"-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:flags=bicubic,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=#10131A,format=yuv420p", w, h, w, h),
 			"-c:v", "h264_videotoolbox",
 			"-realtime", "true",
 			"-allow_sw", "1",
-			"-profile:v", "baseline",
+			"-profile:v", "main",
 			"-bf", "0",
-			"-g", "48",
-			"-b:v", "3200k",
-			"-bsf:v", "h264_metadata=aud=insert",
-			"-f", "h264", "pipe:1",
-		}, os.Environ(), fmt.Sprintf("h264_videotoolbox (%s)", screens[sel].Label), true
+			"-g", strconv.Itoa(gop),
+			"-b:v", fmt.Sprintf("%dk", qp.MacBitrateK),
+			"-maxrate", fmt.Sprintf("%dk", qp.MaxRateKbps),
+			"-flush_packets", "1",
+			"-f", "flv", "pipe:1",
+		}, os.Environ(), fmt.Sprintf("h264_videotoolbox (%s · %s)", screens[sel].Label, qp.Name), true
 	}
 
 	return []string{
 		"-hide_banner", "-loglevel", "error",
 		"-re",
 		"-f", "lavfi",
-		"-i", fmt.Sprintf("color=c=#171A23:s=%dx%d:r=12", 960, 540),
+		"-i", fmt.Sprintf("color=c=#171A23:s=%dx%d:r=15", 960, 540),
 		"-c:v", "libx264",
 		"-preset", "ultrafast",
 		"-tune", "zerolatency",
-		"-profile:v", "baseline",
+		"-profile:v", "main",
 		"-level", "4.0",
 		"-pix_fmt", "yuv420p",
 		"-bf", "0",
-		"-g", "24",
-		"-x264-params", "aud=1:sliced-threads=0",
+		"-g", "15",
+		"-x264-params", "sliced-threads=1:rc-lookahead=0:sync-lookahead=0:bframes=0:repeat-headers=1",
 		"-b:v", "450k",
-		"-f", "h264", "pipe:1",
+		"-flush_packets", "1",
+		"-f", "flv", "pipe:1",
 	}, os.Environ(), "libx264 (standby)", false
 }
 
@@ -818,6 +930,122 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 
 func (c *cappedBuffer) String() string {
 	return c.buf.String()
+}
+
+// parseAVCCConfig extracts SPS/PPS NALUs and the AVCC NALU length-prefix size (typically 4)
+// from an ISO/IEC 14496-15 AVCDecoderConfigurationRecord inside an FLV AVC sequence header.
+func parseAVCCConfig(cfg []byte) (spsList [][]byte, ppsList [][]byte, nalLenSize int) {
+	nalLenSize = 4
+	if len(cfg) < 7 {
+		return nil, nil, nalLenSize
+	}
+	nalLenSize = int(cfg[4]&0x03) + 1
+	if nalLenSize < 1 || nalLenSize > 4 {
+		nalLenSize = 4
+	}
+	pos := 5
+	numSPS := int(cfg[pos] & 0x1F)
+	pos++
+	for i := 0; i < numSPS && pos+2 <= len(cfg); i++ {
+		n := int(binary.BigEndian.Uint16(cfg[pos : pos+2]))
+		pos += 2
+		if pos+n > len(cfg) {
+			break
+		}
+		if n > 0 {
+			spsList = append(spsList, append([]byte(nil), cfg[pos:pos+n]...))
+		}
+		pos += n
+	}
+	if pos >= len(cfg) {
+		return spsList, ppsList, nalLenSize
+	}
+	numPPS := int(cfg[pos])
+	pos++
+	for i := 0; i < numPPS && pos+2 <= len(cfg); i++ {
+		n := int(binary.BigEndian.Uint16(cfg[pos : pos+2]))
+		pos += 2
+		if pos+n > len(cfg) {
+			break
+		}
+		if n > 0 {
+			ppsList = append(ppsList, append([]byte(nil), cfg[pos:pos+n]...))
+		}
+		pos += n
+	}
+	return spsList, ppsList, nalLenSize
+}
+
+// avccToAnnexB converts one complete length-prefixed AVCC video frame from an FLV tag into a
+// self-contained Annex-B Access Unit (prepending cached SPS/PPS on keyframes for instant decode).
+func avccToAnnexB(avcc []byte, nalLenSize int, isKeyframe bool, spsList, ppsList [][]byte) []byte {
+	if nalLenSize < 1 || nalLenSize > 4 {
+		nalLenSize = 4
+	}
+	var out bytes.Buffer
+	out.Grow(len(avcc) + 128)
+
+	hasInlineSPS := false
+	hasInlinePPS := false
+	for p := 0; p+nalLenSize <= len(avcc); {
+		n := 0
+		for i := 0; i < nalLenSize; i++ {
+			n = (n << 8) | int(avcc[p+i])
+		}
+		p += nalLenSize
+		if n <= 0 || p+n > len(avcc) {
+			break
+		}
+		ut := avcc[p] & 0x1F
+		if ut == 7 {
+			hasInlineSPS = true
+		} else if ut == 8 {
+			hasInlinePPS = true
+		}
+		p += n
+	}
+
+	if isKeyframe {
+		if !hasInlineSPS {
+			for _, sps := range spsList {
+				out.Write(annexBStartCode)
+				out.Write(sps)
+			}
+		}
+		if !hasInlinePPS {
+			for _, pps := range ppsList {
+				out.Write(annexBStartCode)
+				out.Write(pps)
+			}
+		}
+	}
+
+	hasVCL := false
+	for p := 0; p+nalLenSize <= len(avcc); {
+		n := 0
+		for i := 0; i < nalLenSize; i++ {
+			n = (n << 8) | int(avcc[p+i])
+		}
+		p += nalLenSize
+		if n <= 0 || p+n > len(avcc) {
+			break
+		}
+		nal := avcc[p : p+n]
+		p += n
+		ut := nal[0] & 0x1F
+		if ut == 9 { // Skip redundant AUD inside Access Unit
+			continue
+		}
+		if ut == 1 || ut == 5 {
+			hasVCL = true
+		}
+		out.Write(annexBStartCode)
+		out.Write(nal)
+	}
+	if !hasVCL {
+		return nil
+	}
+	return out.Bytes()
 }
 
 func (s *HostDesktopSession) runOneFFmpegStream(ctx context.Context, args []string, env []string) (bool, error) {
@@ -850,163 +1078,106 @@ func (s *HostDesktopSession) runOneFFmpegStream(ctx context.Context, args []stri
 		}
 	}()
 
-	frameDur := time.Second / time.Duration(maxInt(1, s.fps))
-	var cachedSPS, cachedPPS []byte
-	var frameBuf bytes.Buffer
-	hasSlice := false
-	isIDRFrame := false
+	s.mu.Lock()
+	nominalDur := time.Second / time.Duration(maxInt(1, s.fps))
+	s.mu.Unlock()
 
-	flushAccessUnit := func() {
-		if !hasSlice {
-			return
-		}
-		payload := append([]byte(nil), frameBuf.Bytes()...)
-		frameBuf.Reset()
-		hasSlice = false
+	br := bufio.NewReaderSize(stdout, 128*1024)
 
-		if isIDRFrame {
-			s.mu.Lock()
-			s.lastIDR = payload
-			s.mu.Unlock()
-			s.pliRequested.Store(false)
-		} else if s.pliRequested.Swap(false) {
-			s.mu.Lock()
-			idr := s.lastIDR
-			s.mu.Unlock()
-			if len(idr) > 0 {
-				_ = s.videoTrack.WriteSample(media.Sample{
-					Data:     idr,
-					Duration: time.Millisecond,
-				})
-			}
+	// Read 9-byte FLV header + 4-byte PreviousTagSize0
+	var flvHdr [13]byte
+	if _, rErr := io.ReadFull(br, flvHdr[:]); rErr != nil {
+		wErr := cmd.Wait()
+		if errMsg := strings.TrimSpace(errBuf.String()); errMsg != "" && wErr != nil {
+			return false, errors.New(errMsg)
 		}
-		isIDRFrame = false
-		firstFrame.Store(true)
-		atomic.AddUint64(&s.framesSent, 1)
-		_ = s.videoTrack.WriteSample(media.Sample{
-			Data:     payload,
-			Duration: frameDur,
-		})
+		return false, wErr
 	}
-
-	chunkCh := make(chan []byte, 32)
-	go func() {
-		defer close(chunkCh)
-		buf := make([]byte, 64*1024)
-		for {
-			n, rErr := stdout.Read(buf)
-			if n > 0 {
-				cp := make([]byte, n)
-				copy(cp, buf[:n])
-				select {
-				case chunkCh <- cp:
-				case <-streamCtx.Done():
-					return
-				}
-			}
-			if rErr != nil {
-				return
-			}
-		}
-	}()
-
-	processCompleteNAL := func(nalData []byte) {
-		if len(nalData) == 0 {
-			return
-		}
-		unitType := h264reader.NalUnitType(nalData[0] & 0x1F)
-		switch unitType {
-		case h264reader.NalUnitType(9): // AUD
-			flushAccessUnit()
-		case h264reader.NalUnitTypeSPS:
-			cachedSPS = append([]byte(nil), nalData...)
-		case h264reader.NalUnitTypePPS:
-			cachedPPS = append([]byte(nil), nalData...)
-		case h264reader.NalUnitTypeCodedSliceIdr, h264reader.NalUnitTypeCodedSliceNonIdr:
-			isFirstSlice := len(nalData) > 1 && (nalData[1]&0x80) != 0
-			if hasSlice && isFirstSlice {
-				flushAccessUnit()
-			}
-			if !hasSlice && unitType == h264reader.NalUnitTypeCodedSliceIdr {
-				isIDRFrame = true
-				if len(cachedSPS) > 0 {
-					frameBuf.Write(annexBStartCode)
-					frameBuf.Write(cachedSPS)
-				}
-				if len(cachedPPS) > 0 {
-					frameBuf.Write(annexBStartCode)
-					frameBuf.Write(cachedPPS)
-				}
-			}
-			frameBuf.Write(annexBStartCode)
-			frameBuf.Write(nalData)
-			hasSlice = true
+	if flvHdr[0] != 'F' || flvHdr[1] != 'L' || flvHdr[2] != 'V' {
+		cancel()
+		_ = cmd.Wait()
+		return false, errors.New("unexpected non-FLV pipe output from ffmpeg")
+	}
+	dataOffset := binary.BigEndian.Uint32(flvHdr[5:9])
+	if dataOffset > 9 {
+		extra := int64(dataOffset - 9)
+		if _, sErr := io.CopyN(io.Discard, br, extra); sErr != nil {
+			cancel()
+			_ = cmd.Wait()
+			return false, sErr
 		}
 	}
 
-	var rawAcc []byte
-	drainStartCodes := func(flushTrailing bool) {
-		for {
-			scIdx, scLen := findAnnexBStartCode(rawAcc, 0)
-			if scIdx < 0 {
-				if flushTrailing {
-					rawAcc = rawAcc[:0]
-				}
-				return
-			}
-			nextIdx, _ := findAnnexBStartCode(rawAcc, scIdx+scLen)
-			if nextIdx < 0 {
-				if flushTrailing {
-					nal := rawAcc[scIdx+scLen:]
-					rawAcc = rawAcc[:0]
-					processCompleteNAL(nal)
-					flushAccessUnit()
-				} else if scIdx > 0 {
-					rawAcc = rawAcc[scIdx:]
-				}
-				return
-			}
-			nal := rawAcc[scIdx+scLen : nextIdx]
-			rawAcc = rawAcc[nextIdx:]
-			processCompleteNAL(nal)
-		}
-	}
+	var (
+		tagHdr     [11]byte
+		prevSize   [4]byte
+		payloadBuf []byte
+		spsList    [][]byte
+		ppsList    [][]byte
+		nalLenSize = 4
+		lastEmit   time.Time
+	)
 
-	idleFlush := time.NewTimer(time.Hour)
-	if !idleFlush.Stop() {
-		select {
-		case <-idleFlush.C:
-		default:
+	for {
+		if _, rErr := io.ReadFull(br, tagHdr[:]); rErr != nil {
+			break
 		}
-	}
-	defer idleFlush.Stop()
-
-	loopActive := true
-	for loopActive {
-		select {
-		case <-streamCtx.Done():
-			loopActive = false
-		case chunk, ok := <-chunkCh:
-			if !ok {
-				drainStartCodes(true)
-				loopActive = false
+		tagType := tagHdr[0]
+		dataSize := int(tagHdr[1])<<16 | int(tagHdr[2])<<8 | int(tagHdr[3])
+		if dataSize < 0 || dataSize > 16<<20 {
+			break
+		}
+		if cap(payloadBuf) < dataSize {
+			payloadBuf = make([]byte, dataSize)
+		} else {
+			payloadBuf = payloadBuf[:dataSize]
+		}
+		if dataSize > 0 {
+			if _, rErr := io.ReadFull(br, payloadBuf); rErr != nil {
 				break
 			}
-			rawAcc = append(rawAcc, chunk...)
-			drainStartCodes(false)
-			if len(chunkCh) == 0 && len(rawAcc) > 4 {
-				if !idleFlush.Stop() {
-					select {
-					case <-idleFlush.C:
-					default:
-					}
+		}
+		if _, rErr := io.ReadFull(br, prevSize[:]); rErr != nil {
+			break
+		}
+
+		// Video tag (0x09) with AVC codecID (7)
+		if tagType != 0x09 || dataSize < 5 {
+			continue
+		}
+		frameType := (payloadBuf[0] >> 4) & 0x0F
+		codecID := payloadBuf[0] & 0x0F
+		if codecID != 7 {
+			continue
+		}
+		avcPacketType := payloadBuf[1]
+		switch avcPacketType {
+		case 0: // AVC sequence header (avcC)
+			spsList, ppsList, nalLenSize = parseAVCCConfig(payloadBuf[5:])
+		case 1: // Exact single complete video frame (Access Unit) — ZERO wait timer, ZERO truncation!
+			isKey := frameType == 1
+			sample := avccToAnnexB(payloadBuf[5:], nalLenSize, isKey, spsList, ppsList)
+			if len(sample) == 0 {
+				continue
+			}
+			now := time.Now()
+			dur := nominalDur
+			if !lastEmit.IsZero() {
+				if d := now.Sub(lastEmit); d >= 2*time.Millisecond && d <= 150*time.Millisecond {
+					dur = d
+				} else if d < 2*time.Millisecond {
+					dur = 2 * time.Millisecond
+				} else {
+					dur = 150 * time.Millisecond
 				}
-				idleFlush.Reset(1100 * time.Microsecond)
 			}
-		case <-idleFlush.C:
-			if len(chunkCh) == 0 && len(rawAcc) > 0 {
-				drainStartCodes(true)
-			}
+			lastEmit = now
+			firstFrame.Store(true)
+			atomic.AddUint64(&s.framesSent, 1)
+			_ = s.videoTrack.WriteSample(media.Sample{
+				Data:     sample,
+				Duration: dur,
+			})
 		}
 	}
 
@@ -1018,10 +1189,13 @@ func (s *HostDesktopSession) runOneFFmpegStream(ctx context.Context, args []stri
 }
 
 // HandleOffer completes a non-trickle WebRTC SDP Offer/Answer handshake for an authenticated human operator.
-func (e *Engine) HandleOffer(offerSDP string, screenIdx int) (string, SessionStatus, error) {
+func (e *Engine) HandleOffer(offerSDP string, screenIdx int, quality string) (string, SessionStatus, error) {
 	sess, err := e.getOrCreateHostSession()
 	if err != nil {
 		return "", SessionStatus{}, err
+	}
+	if strings.TrimSpace(quality) != "" {
+		_ = sess.SetQuality(quality)
 	}
 	if screenIdx >= 0 {
 		_ = sess.SetScreenIndex(screenIdx)
@@ -1048,17 +1222,11 @@ func (e *Engine) HandleOffer(offerSDP string, screenIdx int) (string, SessionSta
 		return "", SessionStatus{}, err
 	}
 
+	// Drain incoming RTCP feedback so Pion's NACK interceptor processes retransmissions promptly.
 	go func() {
 		for {
-			pkts, _, rtcpErr := rtpSender.ReadRTCP()
-			if rtcpErr != nil {
+			if _, _, rtcpErr := rtpSender.ReadRTCP(); rtcpErr != nil {
 				return
-			}
-			for _, pkt := range pkts {
-				switch pkt.(type) {
-				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
-					sess.pliRequested.Store(true)
-				}
 			}
 		}
 	}()
@@ -1087,7 +1255,6 @@ func (e *Engine) HandleOffer(offerSDP string, screenIdx int) (string, SessionSta
 				atomic.AddInt32(&sess.peerCount, 1)
 				sess.touch()
 			}
-			sess.pliRequested.Store(true)
 		case webrtc.PeerConnectionStateDisconnected:
 			if counted.CompareAndSwap(true, false) {
 				atomic.AddInt32(&sess.peerCount, -1)
@@ -1294,6 +1461,7 @@ func (e *Engine) RegisterRoutes(mux *http.ServeMux) {
 				SDP         string `json:"sdp"`
 				Type        string `json:"type"`
 				ScreenIndex *int   `json:"screen_index"`
+				Quality     string `json:"quality"`
 			}
 			if err := json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&req); err != nil {
 				writeRDPJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
@@ -1303,7 +1471,7 @@ func (e *Engine) RegisterRoutes(mux *http.ServeMux) {
 			if req.ScreenIndex != nil {
 				sIdx = *req.ScreenIndex
 			}
-			ansSDP, st, err := e.HandleOffer(req.SDP, sIdx)
+			ansSDP, st, err := e.HandleOffer(req.SDP, sIdx, req.Quality)
 			if err != nil {
 				writeRDPJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 				return
@@ -1314,6 +1482,29 @@ func (e *Engine) RegisterRoutes(mux *http.ServeMux) {
 				"sdp":    ansSDP,
 				"status": st,
 			})
+
+		case "quality":
+			if r.Method != http.MethodPost {
+				writeRDPJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+				return
+			}
+			var req struct {
+				Quality string `json:"quality"`
+			}
+			if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+				writeRDPJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			sess, err := e.getOrCreateHostSession()
+			if err != nil {
+				writeRDPJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			if err := sess.SetQuality(req.Quality); err != nil {
+				writeRDPJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			writeRDPJSON(w, http.StatusOK, map[string]any{"ok": true, "status": sess.Status()})
 
 		case "screen":
 			if r.Method != http.MethodPost {

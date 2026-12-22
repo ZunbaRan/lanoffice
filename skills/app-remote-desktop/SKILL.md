@@ -6,7 +6,7 @@ license: Apache-2.0
 
 # `app-remote-desktop` — On-Demand Host Remote Console (Stealth Skill)
 
-`app-remote-desktop` provides an on-demand **WebRTC + H.264 Host Remote Desktop Console** (`/rdp/`) so the human operator can directly control the Ubuntu (or macOS) host machine over LAN or Tailscale even when no physical monitor is attached.
+`app-remote-desktop` provides an on-demand **WebRTC + H.264 Host Remote Desktop Console** (`/rdp/`) so the human operator can directly control the Ubuntu (or macOS) host machine over the **local LAN** (strictly direct LAN IPv4 — never Tailscale) even when no physical monitor is attached.
 
 ---
 
@@ -56,7 +56,7 @@ remote-desktop status
 
 - **Native Xorg vs Headless Ubuntu**:
   - On Ubuntu with an active native `Xorg` session, `remote-desktop` attaches directly to that display.
-  - On headless Ubuntu servers (no monitor attached), `remote-desktop` boots a persistent `1440×810` X11 desktop running as the real host user with their real `$HOME`, automatically launching the installed desktop environment (`XFCE4` / `MATE` / `LXQt` / `LXDE`, or `Openbox` + terminal).
+  - On headless Ubuntu servers (no monitor attached), `remote-desktop` boots a persistent `1920×1080` X11 desktop running as the real host user with their real `$HOME`, automatically launching the installed desktop environment (`XFCE4` / `MATE` / `LXQt` / `LXDE`, or `Openbox` + terminal).
   - For a full Ubuntu taskbar, application menu, and file manager on minimal headless Ubuntu servers:
     ```bash
     sudo apt-get update && sudo apt-get install -y xfce4 dbus-x11 xvfb xdotool x11-xserver-utils x11-utils ffmpeg fonts-noto-cjk

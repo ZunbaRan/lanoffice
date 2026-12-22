@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/ZunbaRan/lanoffice/pkg/lanhub"
 )
 
 const HostSecretHeader = "X-LanOffice-Host-Secret"
@@ -156,11 +158,14 @@ func isAllowedLoopbackHostHeader(hostport string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// ResolvePublicBaseURL lets UAT / Tailscale / reverse-proxy deployments override the auto-detected LAN IP.
+// ResolvePublicBaseURL lets intranet reverse-proxy deployments override the auto-detected LAN IP,
+// while strictly rejecting Tailscale/CGNAT addresses (100.64.0.0/10 and *.ts.net) so links always stay on LAN.
 func ResolvePublicBaseURL(fallbackLANBase string) string {
 	for _, envName := range []string{"LANOFFICE_PUBLIC_URL", "LANOFFICE_BASE_URL"} {
 		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
-			return strings.TrimRight(v, "/")
+			if !lanhub.IsTailscaleOrCGNATURL(v) {
+				return strings.TrimRight(v, "/")
+			}
 		}
 	}
 	cfgPath := filepath.Join(defaultStateDir(), "config.json")
@@ -168,8 +173,11 @@ func ResolvePublicBaseURL(fallbackLANBase string) string {
 		var cfg struct {
 			PublicURL string `json:"public_url"`
 		}
-		if json.Unmarshal(b, &cfg) == nil && strings.TrimSpace(cfg.PublicURL) != "" {
-			return strings.TrimRight(strings.TrimSpace(cfg.PublicURL), "/")
+		if json.Unmarshal(b, &cfg) == nil {
+			v := strings.TrimSpace(cfg.PublicURL)
+			if v != "" && !lanhub.IsTailscaleOrCGNATURL(v) {
+				return strings.TrimRight(v, "/")
+			}
 		}
 	}
 	return strings.TrimRight(fallbackLANBase, "/")
