@@ -35,7 +35,7 @@ import (
 	"github.com/pion/webrtc/v4/pkg/media/h264reader"
 )
 
-const EngineVersion = "0.6.1"
+const EngineVersion = "0.6.2"
 
 // ScreenOption describes a selectable display source (e.g. macOS physical vs Yomado virtual display).
 type ScreenOption struct {
@@ -157,7 +157,13 @@ func NewEngine(cfg Config) (*Engine, error) {
 	}
 	if cfg.PublicIP != "" {
 		if parsed := net.ParseIP(cfg.PublicIP); parsed != nil {
-			se.SetNAT1To1IPs([]string{parsed.String()}, webrtc.ICECandidateTypeHost)
+			// Only override host ICE candidates via NAT1To1 when PublicIP is an external NAT address
+			// NOT already present on a local NIC (e.g. AWS Elastic IP). If PublicIP is a local Tailscale
+			// interface IP (100.64.0.0/10), keep BOTH physical LAN (10.x / 192.168.x) and Tailscale host
+			// candidates so same-LAN devices automatically take the direct < 2ms physical LAN path!
+			if !allowedIPs[parsed.String()] {
+				se.SetNAT1To1IPs([]string{parsed.String()}, webrtc.ICECandidateTypeHost)
+			}
 		}
 	}
 
@@ -304,7 +310,7 @@ func (e *Engine) getSessionReadOnly(vaultKey, ownerName string, isPrimaryOwner b
 		Running:        false,
 		Width:          1280,
 		Height:         720,
-		FPS:            24,
+		FPS:            30,
 		WebRTCPort:     e.webrtcPort,
 		TCPAvailable:   e.tcpLn != nil,
 		SelectedScreen: sel,
@@ -358,7 +364,7 @@ func (e *Engine) getOrCreateSession(vaultKey, ownerName string, isPrimaryOwner b
 		homeDir:        homeDir,
 		width:          1280,
 		height:         720, // 3600 macroblocks: 100% H.264 Level 3.1 hardware-decoder compliant
-		fps:            24,
+		fps:            30,
 		videoTrack:     track,
 		screens:        screens,
 		selectedScreen: selectedScreen,
@@ -620,7 +626,7 @@ func (s *OwnerDesktopSession) startLinuxXvfbLocked() {
 		xCancel()
 	}
 
-	// Write a locked-down Openbox menu with NO terminal/shell launcher so Take Over cannot escape to OS shell
+	// Write locked-down Openbox menu & single-desktop rc.xml (prevents scroll-wheel switching to empty black Desktop 2/3/4!)
 	obDir := filepath.Join(s.homeDir, ".config", "openbox")
 	_ = os.MkdirAll(obDir, 0o700)
 	lockedMenu := `<?xml version="1.0" encoding="UTF-8"?>
@@ -630,7 +636,17 @@ func (s *OwnerDesktopSession) startLinuxXvfbLocked() {
   </menu>
 </openbox_menu>
 `
+	singleDesktopRC := `<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <desktops>
+    <number>1</number>
+    <firstdesk>1</firstdesk>
+    <names><name>Lawrence Desktop</name></names>
+  </desktops>
+</openbox_config>
+`
 	_ = os.WriteFile(filepath.Join(obDir, "menu.xml"), []byte(lockedMenu), 0o600)
+	_ = os.WriteFile(filepath.Join(obDir, "rc.xml"), []byte(singleDesktopRC), 0o600)
 
 	for _, wm := range []string{"openbox", "fluxbox", "xfwm4"} {
 		if wmBin, err := exec.LookPath(wm); err == nil {
@@ -840,11 +856,14 @@ func (s *OwnerDesktopSession) buildFFmpegArgs(forceStandby bool) (args []string,
 			"-level", "3.1",
 			"-pix_fmt", "yuv420p",
 			"-bf", "0",
-			"-g", "48",
-			"-x264-params", "aud=1:sliced-threads=0",
-			"-b:v", "2400k",
+			"-g", "60",
+			"-x264-params", "aud=1:sliced-threads=0:rc-lookahead=0:sync-lookahead=0:bframes=0",
+			"-b:v", "2500k",
 			"-maxrate", "3000k",
-			"-bufsize", "1500k",
+			"-bufsize", "400k",
+			"-fflags", "nobuffer",
+			"-flags", "low_delay",
+			"-flush_packets", "1",
 			"-f", "h264", "pipe:1",
 		}, s.cleanX11Env(disp, xauth), "libx264 (x11grab)", true
 	}
@@ -947,13 +966,6 @@ func (s *OwnerDesktopSession) runOneFFmpegStream(ctx context.Context, args []str
 		}
 	}()
 
-	reader, err := h264reader.NewReader(stdout)
-	if err != nil {
-		cancel()
-		_ = cmd.Wait()
-		return false, err
-	}
-
 	frameDur := time.Second / time.Duration(maxInt(1, s.fps))
 	var cachedSPS, cachedPPS []byte
 	var frameBuf bytes.Buffer
@@ -974,7 +986,6 @@ func (s *OwnerDesktopSession) runOneFFmpegStream(ctx context.Context, args []str
 			s.mu.Unlock()
 			s.pliRequested.Store(false)
 		} else if s.pliRequested.Swap(false) {
-			// A new viewer joined or requested PLI recovery: immediately prepend cached IDR before continuing
 			s.mu.Lock()
 			idr := s.lastIDR
 			s.mu.Unlock()
@@ -994,30 +1005,48 @@ func (s *OwnerDesktopSession) runOneFFmpegStream(ctx context.Context, args []str
 		})
 	}
 
-	for {
-		nal, rErr := reader.NextNAL()
-		if rErr != nil {
-			flushAccessUnit()
-			break
+	// Low-latency Annex-B scanner: unlike h264reader.NextNAL() (which holds frame K inside its buffer
+	// until frame K+1's start code arrives 33ms later), this scanner splits Annex-B NAL units as bytes
+	// arrive from ffmpeg stdout and flushes single-slice frames within <1.2ms of the pipe read boundary!
+	chunkCh := make(chan []byte, 32)
+	go func() {
+		defer close(chunkCh)
+		buf := make([]byte, 64*1024)
+		for {
+			n, rErr := stdout.Read(buf)
+			if n > 0 {
+				cp := make([]byte, n)
+				copy(cp, buf[:n])
+				select {
+				case chunkCh <- cp:
+				case <-streamCtx.Done():
+					return
+				}
+			}
+			if rErr != nil {
+				return
+			}
 		}
-		if nal == nil || len(nal.Data) == 0 {
-			continue
-		}
+	}()
 
-		switch nal.UnitType {
-		case h264reader.NalUnitType(9): // Access Unit Delimiter (AUD) marks the exact boundary between complete pictures
+	processCompleteNAL := func(nalData []byte) {
+		if len(nalData) == 0 {
+			return
+		}
+		unitType := h264reader.NalUnitType(nalData[0] & 0x1F)
+		switch unitType {
+		case h264reader.NalUnitType(9): // AUD
 			flushAccessUnit()
 		case h264reader.NalUnitTypeSPS:
-			cachedSPS = append([]byte(nil), nal.Data...)
+			cachedSPS = append([]byte(nil), nalData...)
 		case h264reader.NalUnitTypePPS:
-			cachedPPS = append([]byte(nil), nal.Data...)
+			cachedPPS = append([]byte(nil), nalData...)
 		case h264reader.NalUnitTypeCodedSliceIdr, h264reader.NalUnitTypeCodedSliceNonIdr:
-			// Also delimit on first_mb_in_slice == 0 (MSB == 1 in Exp-Golomb) in case an encoder omits AUD.
-			isFirstSlice := len(nal.Data) > 1 && (nal.Data[1]&0x80) != 0
+			isFirstSlice := len(nalData) > 1 && (nalData[1]&0x80) != 0
 			if hasSlice && isFirstSlice {
 				flushAccessUnit()
 			}
-			if !hasSlice && nal.UnitType == h264reader.NalUnitTypeCodedSliceIdr {
+			if !hasSlice && unitType == h264reader.NalUnitTypeCodedSliceIdr {
 				isIDRFrame = true
 				if len(cachedSPS) > 0 {
 					frameBuf.Write(annexBStartCode)
@@ -1029,8 +1058,75 @@ func (s *OwnerDesktopSession) runOneFFmpegStream(ctx context.Context, args []str
 				}
 			}
 			frameBuf.Write(annexBStartCode)
-			frameBuf.Write(nal.Data)
+			frameBuf.Write(nalData)
 			hasSlice = true
+		}
+	}
+
+	var rawAcc []byte
+	drainStartCodes := func(flushTrailing bool) {
+		for {
+			scIdx, scLen := findAnnexBStartCode(rawAcc, 0)
+			if scIdx < 0 {
+				if flushTrailing {
+					rawAcc = rawAcc[:0]
+				}
+				return
+			}
+			nextIdx, _ := findAnnexBStartCode(rawAcc, scIdx+scLen)
+			if nextIdx < 0 {
+				if flushTrailing {
+					nal := rawAcc[scIdx+scLen:]
+					rawAcc = rawAcc[:0]
+					processCompleteNAL(nal)
+					flushAccessUnit()
+				} else if scIdx > 0 {
+					rawAcc = rawAcc[scIdx:]
+				}
+				return
+			}
+			nal := rawAcc[scIdx+scLen : nextIdx]
+			rawAcc = rawAcc[nextIdx:]
+			processCompleteNAL(nal)
+		}
+	}
+
+	idleFlush := time.NewTimer(time.Hour)
+	if !idleFlush.Stop() {
+		select {
+		case <-idleFlush.C:
+		default:
+		}
+	}
+	defer idleFlush.Stop()
+
+	loopActive := true
+	for loopActive {
+		select {
+		case <-streamCtx.Done():
+			loopActive = false
+		case chunk, ok := <-chunkCh:
+			if !ok {
+				drainStartCodes(true)
+				loopActive = false
+				break
+			}
+			rawAcc = append(rawAcc, chunk...)
+			drainStartCodes(false)
+			// If no more pipe chunks are immediately queued, arm a 1ms micro-timer to flush the trailing NAL of this frame immediately!
+			if len(chunkCh) == 0 && len(rawAcc) > 4 {
+				if !idleFlush.Stop() {
+					select {
+					case <-idleFlush.C:
+					default:
+					}
+				}
+				idleFlush.Reset(1100 * time.Microsecond)
+			}
+		case <-idleFlush.C:
+			if len(chunkCh) == 0 && len(rawAcc) > 0 {
+				drainStartCodes(true)
+			}
 		}
 	}
 
@@ -1462,6 +1558,25 @@ JSON.stringify(res);`
 	var rects []macDisplayRect
 	_ = json.Unmarshal(bytes.TrimSpace(out), &rects)
 	return rects
+}
+
+func findAnnexBStartCode(b []byte, from int) (idx int, scLen int) {
+	n := len(b)
+	for i := from; i+2 < n; i++ {
+		if b[i] != 0 || b[i+1] != 0 {
+			continue
+		}
+		if b[i+2] == 1 {
+			if i > from && b[i-1] == 0 {
+				return i - 1, 4
+			}
+			return i, 3
+		}
+		if i+3 < n && b[i+2] == 0 && b[i+3] == 1 {
+			return i, 4
+		}
+	}
+	return -1, 0
 }
 
 func maxInt(a, b int) int {

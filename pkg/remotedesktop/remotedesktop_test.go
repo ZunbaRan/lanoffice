@@ -116,6 +116,9 @@ func TestRDPLoopbackSecretAndXAuthority(t *testing.T) {
 	if err != nil || st.Mode().Perm() != 0o600 || st.Size() < 32 {
 		t.Fatalf("expected 0600 non-empty .Xauthority file, got mode=%v size=%d err=%v", st.Mode().Perm(), st.Size(), err)
 	}
+	if parsedCookie := readFirstMITCookie(xauthPath); string(parsedCookie) != "0123456789abcdef" {
+		t.Fatalf("readFirstMITCookie = %q, want 0123456789abcdef", string(parsedCookie))
+	}
 
 	secret := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	eng, err := NewEngine(Config{

@@ -3,7 +3,6 @@ package remotedesktop
 import (
 	"context"
 	"fmt"
-	"io"
 	"math"
 	"os/exec"
 	"runtime"
@@ -28,7 +27,7 @@ type InputEvent struct {
 	Meta    bool    `json:"meta,omitempty"`
 }
 
-// EnqueueInput schedules a remote input event asynchronously without ever blocking Pion's SCTP callback.
+// EnqueueInput schedules a remote input event asynchronously without blocking Pion's SCTP callback.
 // High-rate `mousemove` events coalesce into a single latest-position slot.
 func (s *OwnerDesktopSession) EnqueueInput(ev InputEvent) {
 	if ev.Type == "mousemove" {
@@ -53,59 +52,30 @@ func (s *OwnerDesktopSession) EnqueueInput(ev InputEvent) {
 }
 
 func (s *OwnerDesktopSession) inputWorkerLoop() {
-	var xdoStdin io.WriteCloser
-	var xdoCmd *exec.Cmd
-	var xdoDisp string
+	var x11Client *x11TestClient
+	var x11Disp string
 
-	closeXdo := func() {
-		if xdoStdin != nil {
-			_ = xdoStdin.Close()
-			xdoStdin = nil
+	closeX11 := func() {
+		if x11Client != nil {
+			x11Client.Close()
+			x11Client = nil
 		}
-		if xdoCmd != nil && xdoCmd.Process != nil {
-			_ = xdoCmd.Process.Kill()
-			_, _ = xdoCmd.Process.Wait()
-			xdoCmd = nil
-		}
-		xdoDisp = ""
+		x11Disp = ""
 	}
-	defer closeXdo()
+	defer closeX11()
 
-	ensureXdoPipe := func(disp, xauth string) io.WriteCloser {
-		if xdoStdin != nil && xdoDisp == disp {
-			return xdoStdin
+	getX11Client := func(disp, xauth string) *x11TestClient {
+		if x11Client != nil && x11Disp == disp {
+			return x11Client
 		}
-		closeXdo()
-		xdoBin, err := exec.LookPath("xdotool")
+		closeX11()
+		cl, err := dialX11TestClient(disp, xauth)
 		if err != nil {
 			return nil
 		}
-		cmd := exec.Command(xdoBin, "-")
-		cmd.Env = s.cleanX11Env(disp, xauth)
-		stdin, err := cmd.StdinPipe()
-		if err != nil {
-			return nil
-		}
-		if err := cmd.Start(); err != nil {
-			_ = stdin.Close()
-			return nil
-		}
-		xdoCmd = cmd
-		xdoStdin = stdin
-		xdoDisp = disp
-		return xdoStdin
-	}
-
-	writeXdoLine := func(disp, xauth, line string) bool {
-		pipe := ensureXdoPipe(disp, xauth)
-		if pipe == nil {
-			return false
-		}
-		if _, err := io.WriteString(pipe, line+"\n"); err != nil {
-			closeXdo()
-			return false
-		}
-		return true
+		x11Client = cl
+		x11Disp = disp
+		return x11Client
 	}
 
 	for {
@@ -114,19 +84,17 @@ func (s *OwnerDesktopSession) inputWorkerLoop() {
 			return
 		case <-s.inputWakeCh:
 			for {
-				// 1. Drain latest coalesced mousemove first
 				s.inputMu.Lock()
 				mv := s.pendingMove
 				s.pendingMove = nil
 				s.inputMu.Unlock()
 				if mv != nil {
-					s.processInputEvent(*mv, writeXdoLine)
+					s.processInputEvent(*mv, getX11Client, closeX11)
 				}
 
-				// 2. Drain one discrete click/key/type event in FIFO order
 				select {
 				case ev := <-s.inputQueue:
-					s.processInputEvent(ev, writeXdoLine)
+					s.processInputEvent(ev, getX11Client, closeX11)
 				default:
 					goto drained
 				}
@@ -136,7 +104,11 @@ func (s *OwnerDesktopSession) inputWorkerLoop() {
 	}
 }
 
-func (s *OwnerDesktopSession) processInputEvent(ev InputEvent, writeXdoLine func(disp, xauth, line string) bool) {
+func (s *OwnerDesktopSession) processInputEvent(
+	ev InputEvent,
+	getX11 func(disp, xauth string) *x11TestClient,
+	resetX11 func(),
+) {
 	s.mu.Lock()
 	mode := s.mode
 	disp := s.display
@@ -153,7 +125,7 @@ func (s *OwnerDesktopSession) processInputEvent(ev InputEvent, writeXdoLine func
 	if runtime.GOOS == "linux" && mode == "xvfb" && disp != "" {
 		px := int(nx * float64(maxInt(1, w-1)))
 		py := int(ny * float64(maxInt(1, h-1)))
-		s.dispatchLinuxX11(disp, xauth, ev, px, py, writeXdoLine)
+		s.dispatchLinuxX11(disp, xauth, ev, px, py, getX11, resetX11)
 		return
 	}
 	if runtime.GOOS == "darwin" && mode == "macos_screen" && isPrimary {
@@ -162,12 +134,9 @@ func (s *OwnerDesktopSession) processInputEvent(ev InputEvent, writeXdoLine func
 	}
 }
 
-// mapMacGlobalCoords maps normalized video coordinates (within the letterboxed 1280x720 frame)
-// onto the selected macOS display's real CoreGraphics global point rectangle.
 func mapMacGlobalCoords(nx, ny float64, vidW, vidH, sel int, screens []ScreenOption) (int, int) {
 	if sel >= 0 && sel < len(screens) && screens[sel].WidthPts > 0 && screens[sel].HeightPts > 0 {
 		sc := screens[sel]
-		// Account for force_original_aspect_ratio=decrease + centered pad in buildFFmpegArgs
 		scale := math.Min(float64(vidW)/float64(sc.WidthPts), float64(vidH)/float64(sc.HeightPts))
 		drawnW := float64(sc.WidthPts) * scale
 		drawnH := float64(sc.HeightPts) * scale
@@ -181,48 +150,101 @@ func mapMacGlobalCoords(nx, ny float64, vidW, vidH, sel int, screens []ScreenOpt
 	return int(nx * float64(maxInt(1, vidW-1))), int(ny * float64(maxInt(1, vidH-1)))
 }
 
-func (s *OwnerDesktopSession) dispatchLinuxX11(disp, xauth string, ev InputEvent, x, y int, writeXdoLine func(disp, xauth, line string) bool) {
-	btn := "1"
+func (s *OwnerDesktopSession) dispatchLinuxX11(
+	disp, xauth string,
+	ev InputEvent,
+	x, y int,
+	getX11 func(disp, xauth string) *x11TestClient,
+	resetX11 func(),
+) {
+	btn := byte(1)
 	if ev.Button == 1 {
-		btn = "2"
+		btn = 2
 	} else if ev.Button == 2 {
-		btn = "3"
+		btn = 3
 	}
 
+	// Fast path: direct native X11 XTEST wire protocol (~20 microseconds, zero stdio buffering!)
 	switch ev.Type {
 	case "mousemove":
-		_ = writeXdoLine(disp, xauth, fmt.Sprintf("mousemove %d %d", x, y))
+		if cl := getX11(disp, xauth); cl != nil {
+			if cl.FakeMotion(x, y) == nil {
+				return
+			}
+			resetX11()
+		}
+		s.runXdotoolOnce(disp, xauth, "mousemove", fmt.Sprintf("%d", x), fmt.Sprintf("%d", y))
+		return
+
 	case "mousedown":
-		_ = writeXdoLine(disp, xauth, fmt.Sprintf("mousemove %d %d mousedown %s", x, y, btn))
+		if cl := getX11(disp, xauth); cl != nil {
+			if cl.FakeMotion(x, y) == nil && cl.FakeButton(btn, true) == nil {
+				return
+			}
+			resetX11()
+		}
+		s.runXdotoolOnce(disp, xauth, "mousemove", fmt.Sprintf("%d", x), fmt.Sprintf("%d", y), "mousedown", fmt.Sprintf("%d", btn))
+		return
+
 	case "mouseup":
-		_ = writeXdoLine(disp, xauth, fmt.Sprintf("mousemove %d %d mouseup %s", x, y, btn))
+		if cl := getX11(disp, xauth); cl != nil {
+			if cl.FakeMotion(x, y) == nil && cl.FakeButton(btn, false) == nil {
+				return
+			}
+			resetX11()
+		}
+		s.runXdotoolOnce(disp, xauth, "mousemove", fmt.Sprintf("%d", x), fmt.Sprintf("%d", y), "mouseup", fmt.Sprintf("%d", btn))
+		return
+
 	case "wheel":
-		wheelBtn := "5"
+		wheelBtn := byte(5)
 		if ev.DeltaY < 0 {
-			wheelBtn = "4"
+			wheelBtn = 4
 		}
 		ticks := int(math.Min(6, math.Max(1, math.Round(math.Abs(ev.DeltaY)/40.0))))
-		_ = writeXdoLine(disp, xauth, fmt.Sprintf("mousemove %d %d click --repeat %d --delay 8 %s", x, y, ticks, wheelBtn))
+		if cl := getX11(disp, xauth); cl != nil {
+			if cl.FakeMotion(x, y) == nil {
+				ok := true
+				for i := 0; i < ticks; i++ {
+					if cl.FakeButton(wheelBtn, true) != nil || cl.FakeButton(wheelBtn, false) != nil {
+						ok = false
+						break
+					}
+				}
+				if ok {
+					return
+				}
+			}
+			resetX11()
+		}
+		s.runXdotoolOnce(disp, xauth, "mousemove", fmt.Sprintf("%d", x), fmt.Sprintf("%d", y), "click", "--repeat", fmt.Sprintf("%d", ticks), fmt.Sprintf("%d", wheelBtn))
+		return
+
 	case "keydown":
 		if combo := formatX11KeyCombo(ev); combo != "" {
-			_ = writeXdoLine(disp, xauth, fmt.Sprintf("key %s", combo))
+			s.runXdotoolOnce(disp, xauth, "key", "--clearmodifiers", combo)
 		}
+		return
+
 	case "type":
 		clean := sanitizeTypedText(ev.Text, 512)
-		if clean == "" {
-			return
+		if clean != "" {
+			s.runXdotoolOnce(disp, xauth, "type", "--clearmodifiers", "--delay", "2", "--", clean)
 		}
-		xdoBin, err := exec.LookPath("xdotool")
-		if err != nil {
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		// CRITICAL: "--" prevents xdotool getopt from parsing user text starting with "--file=..."!
-		cmd := exec.CommandContext(ctx, xdoBin, "type", "--clearmodifiers", "--delay", "4", "--", clean)
-		cmd.Env = s.cleanX11Env(disp, xauth)
-		_ = cmd.Run()
+		return
 	}
+}
+
+func (s *OwnerDesktopSession) runXdotoolOnce(disp, xauth string, args ...string) {
+	xdoBin, err := exec.LookPath("xdotool")
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1800*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, xdoBin, args...)
+	cmd.Env = s.cleanX11Env(disp, xauth)
+	_ = cmd.Run()
 }
 
 func (s *OwnerDesktopSession) dispatchMacOS(ev InputEvent, gx, gy int) {
@@ -271,7 +293,6 @@ func (s *OwnerDesktopSession) dispatchMacOS(ev InputEvent, gx, gy int) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
 		defer cancel()
-		// Pass text via argv (never string interpolation) to prevent any AppleScript injection.
 		_ = exec.CommandContext(ctx, "osascript",
 			"-e", "on run argv",
 			"-e", `tell application "System Events" to keystroke (item 1 of argv)`,

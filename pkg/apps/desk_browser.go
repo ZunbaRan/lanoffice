@@ -564,7 +564,7 @@ func (m *DeskBrowserManager) ServeStreamWS(w http.ResponseWriter, r *http.Reques
 	dialCtx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	upstreamURL := fmt.Sprintf("ws://127.0.0.1:%d/?pacing=ack&maxFps=14", port)
 	upstreamWS, err := lanhub.DialWS(dialCtx, upstreamURL, map[string]string{
-		"Origin": "http://127.0.0.1",
+		"Origin": fmt.Sprintf("http://127.0.0.1:%d", port),
 	})
 	cancel()
 	if err != nil {

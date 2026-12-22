@@ -373,6 +373,11 @@ button, select, input { font-family: inherit; }
       };
 
       pc.ontrack = (ev) => {
+        // Zero-latency playout hint tells Chromium/WebRTC to render decoded frames immediately without broadcast jitter buffering
+        if (ev.receiver) {
+          try { ev.receiver.playoutDelayHint = 0; } catch (_) {}
+          try { ev.receiver.jitterBufferTarget = 0; } catch (_) {}
+        }
         const video = $("rdpVideo");
         if (ev.streams && ev.streams[0]) {
           video.srcObject = ev.streams[0];

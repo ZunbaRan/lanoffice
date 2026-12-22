@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const RuntimeVersion = "0.6.1"
+const RuntimeVersion = "0.6.2"
 
 // Service exposes both the authenticated loopback management API (/api/v1/apps/...) used by the
 // `artifacts-app` CLI and the standalone single-app browser surface (/app/<token>/<app_id>/...).
