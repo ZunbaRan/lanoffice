@@ -79,9 +79,11 @@ cd "${SRC_DIR}"
 ./scripts/build-office.sh
 ln -sf "${SRC_DIR}/bin/lanoffice" "${BIN_DIR}/lanoffice"
 ln -sf "${SRC_DIR}/bin/artifacts-app" "${BIN_DIR}/artifacts-app"
+[[ -x "${SRC_DIR}/bin/remote-desktop" ]] && ln -sf "${SRC_DIR}/bin/remote-desktop" "${BIN_DIR}/remote-desktop"
 if [[ -d "${HOME}/.lawrence/bin" ]]; then
   ln -sf "${SRC_DIR}/bin/lanoffice" "${HOME}/.lawrence/bin/lanoffice"
   ln -sf "${SRC_DIR}/bin/artifacts-app" "${HOME}/.lawrence/bin/artifacts-app"
+  [[ -x "${SRC_DIR}/bin/remote-desktop" ]] && ln -sf "${SRC_DIR}/bin/remote-desktop" "${HOME}/.lawrence/bin/remote-desktop"
 fi
 rm -rf "${STATE_DIR}/office-dist" && ln -sf "${SRC_DIR}/web/office-dist" "${STATE_DIR}/office-dist"
 cp "${SRC_DIR}/skills/lanoffice/SKILL.md" "${HOME}/.agents/skills/lanoffice/SKILL.md"

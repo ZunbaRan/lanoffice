@@ -58,10 +58,11 @@ func TestScaffoldCheckAndPlainFolderIsolation(t *testing.T) {
 		"字数统计",
 		"富文本写作",
 		"Markdown 源码",
-		"划词批注",
+		"sel-comment-btn",
 		"@Lawrence",
 		"修订建议",
-		"批注讨论",
+		"LoComments.mountStudio",
+		"lo-rail-mount",
 		"--surface-subtle",
 		"data-collab-anchor",
 		"_api/events",
@@ -71,7 +72,10 @@ func TestScaffoldCheckAndPlainFolderIsolation(t *testing.T) {
 		}
 	}
 	if strings.Contains(htmlStr, "让 Agent 润色/改写") {
-		t.Errorf("EditorHTML must keep only 划词批注 without standalone 让 Agent 润色/改写 button")
+		t.Errorf("EditorHTML must keep only the selection comment entry without a standalone 让 Agent 润色/改写 button")
+	}
+	if strings.Contains(htmlStr, "批注") {
+		t.Errorf("EditorHTML must call comments 评论 everywhere; 批注 is reserved for native Office annotations")
 	}
 	if strings.Contains(htmlStr, "https://cdn.") || strings.Contains(htmlStr, "https://unpkg.") || strings.Contains(htmlStr, "https://jsdelivr") {
 		t.Errorf("EditorHTML must not contain external CDN dependencies")

@@ -182,4 +182,26 @@ func TestGenericBaseRuntimeAndAppIsolation(t *testing.T) {
 	if !strings.Contains(txt, "Skill: app-demo") || !strings.Contains(txt, "ONLY the `app-demo` skill") {
 		t.Fatalf("expected dispatch envelope to target ONLY app-demo skill, got:\n%s", txt)
 	}
+
+	// Verify Desk overview endpoint & zero-console human activity translation
+	ovResp, err := http.Get(srv.URL + "/app/" + meta1.AccessToken + "/demo/api/desk/overview")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ovData map[string]any
+	_ = json.NewDecoder(ovResp.Body).Decode(&ovData)
+	_ = ovResp.Body.Close()
+	if ovResp.StatusCode != http.StatusOK || ovData["ok"] != true {
+		t.Fatalf("expected 200 ok from /desk/overview, got %d (%v)", ovResp.StatusCode, ovData)
+	}
+
+	tr := TranslateHumanToolActivity("bash", "", map[string]any{
+		"command": `agent-browser --session owner-luhuanyu open "https://www.mofcom.gov.cn/article/123?secret=xyz"`,
+	})
+	if tr.Phase != "browsing" || !tr.ActiveBrowser || strings.Contains(tr.StatusEN, "secret=xyz") || !strings.Contains(tr.StatusEN, "www.mofcom.gov.cn") {
+		t.Fatalf("unexpected human translation for agent-browser: %+v", tr)
+	}
+	if gotSess := BrowserSessionForVault("owner-luhuanyu"); gotSess != "owner-luhuanyu" {
+		t.Fatalf("BrowserSessionForVault = %q, want owner-luhuanyu", gotSess)
+	}
 }

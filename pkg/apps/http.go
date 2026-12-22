@@ -16,22 +16,31 @@ import (
 // Service exposes both the loopback management API (/api/v1/apps/...) used by the
 // `artifacts-app` CLI and the standalone single-app browser surface (/app/<token>/<app_id>/...).
 type Service struct {
-	Store     *Store
-	Registry  *Registry
-	Resolver  *OwnerResolver
-	Bridge    *SessionBridge
-	LocalBase string
-	LANBase   string
+	Store             *Store
+	Registry          *Registry
+	Resolver          *OwnerResolver
+	Bridge            *SessionBridge
+	Presence          *DeskPresenceMonitor
+	DeskBrowser       *DeskBrowserManager
+	RDPProxy          *RemoteDesktopProxy
+	WorkspaceDocsFunc func(workspaceDir string) []DeskDocSummary
+	LocalBase         string
+	LANBase           string
 }
 
 func NewService(store *Store, registry *Registry, resolver *OwnerResolver, localBase, lanBase string) *Service {
+	presence := NewDeskPresenceMonitor(store, resolver)
+	presence.Start()
 	return &Service{
-		Store:     store,
-		Registry:  registry,
-		Resolver:  resolver,
-		Bridge:    NewSessionBridge(store, resolver),
-		LocalBase: strings.TrimRight(localBase, "/"),
-		LANBase:   strings.TrimRight(lanBase, "/"),
+		Store:       store,
+		Registry:    registry,
+		Resolver:    resolver,
+		Bridge:      NewSessionBridge(store, resolver),
+		Presence:    presence,
+		DeskBrowser: NewDeskBrowserManager(store),
+		RDPProxy:    NewRemoteDesktopProxy(),
+		LocalBase:   strings.TrimRight(localBase, "/"),
+		LANBase:     strings.TrimRight(lanBase, "/"),
 	}
 }
 
@@ -421,6 +430,14 @@ func (svc *Service) serveAppAPI(w http.ResponseWriter, r *http.Request, meta Vau
 			writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "dispatch": rec})
 			return
 		}
+
+	case "desk":
+		svc.handleDeskAPI(w, r, meta, segs[1:])
+		return
+
+	case "rdp":
+		svc.handleRDPAPI(w, r, meta, segs[1:])
+		return
 	}
 
 	writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown app runtime endpoint"})
@@ -437,7 +454,11 @@ func (svc *Service) handleSSE(w http.ResponseWriter, r *http.Request, vaultKey, 
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	ch, unsub := svc.Store.Subscribe(vaultKey, appID)
+	subApp := appID
+	if r.URL.Query().Get("scope") == "vault" {
+		subApp = ""
+	}
+	ch, unsub := svc.Store.Subscribe(vaultKey, subApp)
 	defer unsub()
 
 	_, _ = fmt.Fprintf(w, "data: {\"type\":\"connected\",\"vault_key\":%q,\"app_id\":%q}\n\n", vaultKey, appID)
@@ -466,4 +487,138 @@ func (svc *Service) handleSSE(w http.ResponseWriter, r *http.Request, vaultKey, 
 			flusher.Flush()
 		}
 	}
+}
+
+func (svc *Service) isPrimaryHostOwner(meta VaultMeta) bool {
+	if meta.VaultKey == "host-default" {
+		return true
+	}
+	for _, cid := range meta.LinkedContacts {
+		if cid == 1 {
+			return true
+		}
+	}
+	if meta.ActiveBinding.ContactID == 1 {
+		return true
+	}
+	vaults := svc.Store.ListVaults()
+	return len(vaults) == 1 && vaults[0].VaultKey == meta.VaultKey
+}
+
+func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta VaultMeta, segs []string) {
+	if len(segs) == 0 || segs[0] == "overview" {
+		if r.Method != http.MethodGet {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "GET required"})
+			return
+		}
+		presence := defaultIdlePresence()
+		if svc.Presence != nil {
+			presence = svc.Presence.Snapshot(meta)
+		}
+		browserSt := DeskBrowserStatus{SessionName: BrowserSessionForVault(meta.VaultKey)}
+		if svc.DeskBrowser != nil {
+			browserSt = svc.DeskBrowser.Status(meta.VaultKey)
+		}
+
+		// Gather strictly this Owner's personal desk items
+		calEvents, _ := svc.Store.ListCollection(meta.VaultKey, "calendar", "events")
+		subArticles, _ := svc.Store.ListCollection(meta.VaultKey, "subscriptions", "articles")
+		formsList, _ := svc.Store.ListCollection(meta.VaultKey, "form", "forms")
+
+		var wsDocs []DeskDocSummary
+		if svc.WorkspaceDocsFunc != nil {
+			wsDocs = svc.WorkspaceDocsFunc(meta.ActiveBinding.WorkspaceDir)
+		}
+		if wsDocs == nil {
+			wsDocs = []DeskDocSummary{}
+		}
+
+		installedApps := map[string]string{}
+		for _, m := range svc.Registry.List() {
+			installedApps[m.ID] = fmt.Sprintf("/app/%s/%s", meta.AccessToken, m.ID)
+		}
+		_, rdpSkillInstalled := installedApps["remote-desktop"]
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":       true,
+			"owner":    meta,
+			"presence": presence,
+			"browser":  browserSt,
+			"desk_items": map[string]any{
+				"events":         limitMaps(calEvents, 4),
+				"articles":       limitMaps(subArticles, 3),
+				"forms":          limitMaps(formsList, 3),
+				"workspace_docs": wsDocs,
+			},
+			"app_links": installedApps,
+			"remote_desktop": map[string]any{
+				"installed":        rdpSkillInstalled,
+				"binary_available": svc.RDPProxy != nil && svc.RDPProxy.BinaryAvailable(),
+				"url":              installedApps["remote-desktop"],
+			},
+		})
+		return
+	}
+
+	if segs[0] == "browser" && len(segs) >= 2 {
+		if svc.DeskBrowser == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "browser manager unavailable"})
+			return
+		}
+		switch segs[1] {
+		case "status":
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "browser": svc.DeskBrowser.Status(meta.VaultKey)})
+			return
+		case "open":
+			if r.Method != http.MethodPost {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+				return
+			}
+			var req struct {
+				URL string `json:"url"`
+			}
+			if err := decodeJSON(r, &req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			st, err := svc.DeskBrowser.Open(meta.VaultKey, req.URL)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "browser": st})
+			return
+		case "close":
+			if r.Method != http.MethodPost {
+				writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+				return
+			}
+			_ = svc.DeskBrowser.Close(meta.VaultKey)
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "browser": svc.DeskBrowser.Status(meta.VaultKey)})
+			return
+		case "ws":
+			svc.DeskBrowser.ServeStreamWS(w, r, meta)
+			return
+		}
+	}
+
+	writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown desk endpoint"})
+}
+
+func (svc *Service) handleRDPAPI(w http.ResponseWriter, r *http.Request, meta VaultMeta, segs []string) {
+	if svc.RDPProxy == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "remote desktop proxy not configured"})
+		return
+	}
+	svc.RDPProxy.ServeHTTP(w, r, meta, svc.Store.RootDir(), svc.isPrimaryHostOwner(meta), strings.Join(segs, "/"))
+}
+
+func limitMaps(in []map[string]any, n int) []map[string]any {
+	if len(in) == 0 {
+		return []map[string]any{}
+	}
+	if len(in) <= n {
+		return in
+	}
+	return in[:n]
 }

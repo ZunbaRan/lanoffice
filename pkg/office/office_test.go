@@ -148,7 +148,7 @@ func TestHTTPBridgeInjection(t *testing.T) {
 	if strings.Contains(body, "Content-Security-Policy") {
 		t.Fatalf("expected restrictive Electron CSP meta tag to be stripped")
 	}
-	for _, want := range []string{`/_lan/collab-overlay.js`, `/office/bridge/docs-bridge.js`, `/office/bridge/lan-collab.js`} {
+	for _, want := range []string{`/_lan/collab-overlay.js`, `/_lan/lo-comments.css`, `/_lan/lo-comments.js`, `/office/bridge/docs-bridge.js`, `/office/bridge/lan-collab.js`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing injected script %q", want)
 		}

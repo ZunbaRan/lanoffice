@@ -29,7 +29,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.5.2"
+const Version = "0.6.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -476,6 +476,50 @@ func runServe(args []string) {
 	}
 	appsResolver := apps.NewOwnerResolver("", "", *opencodeURL)
 	appsSvc := apps.NewService(appsStore, appsRegistry, appsResolver, localBase, lanBase)
+	appsSvc.WorkspaceDocsFunc = func(workspaceDir string) []apps.DeskDocSummary {
+		cleanDir := strings.TrimSpace(workspaceDir)
+		if cleanDir == "" {
+			return nil
+		}
+		absDir, err := filepath.Abs(cleanDir)
+		if err != nil {
+			absDir = cleanDir
+		}
+		var out []apps.DeskDocSummary
+		for _, rec := range officeStore.List() {
+			if rec.WorkspacePath == absDir || rec.WorkDir == absDir {
+				out = append(out, apps.DeskDocSummary{
+					ID:          rec.ID,
+					Title:       rec.Name,
+					Kind:        string(rec.Kind),
+					Family:      "office",
+					OpenURL:     fmt.Sprintf("/office/%s/?doc=%s", rec.Kind, rec.ID),
+					UpdatedAtMs: rec.UpdatedAtMs,
+				})
+			}
+		}
+		for _, it := range studioSrv.ListOpen() {
+			wsInfo := office.ResolveWorkspaceInfo(it.Root, officeStore.OfficeDir())
+			if wsInfo.Path == absDir {
+				openPath := fmt.Sprintf("/%s/%s/", it.Type, it.Token)
+				lanLink := lanBase + openPath
+				if shareInfo, err := studioSrv.GetLANShare(it.Root); err == nil && shareInfo.Token != "" {
+					lanLink = fmt.Sprintf("%s/s/%s", lanBase, shareInfo.Token)
+				}
+				out = append(out, apps.DeskDocSummary{
+					ID:      it.ID,
+					Title:   it.Title,
+					Kind:    it.Type,
+					Family:  "studio",
+					OpenURL: lanLink,
+				})
+			}
+		}
+		if len(out) > 6 {
+			out = out[:6]
+		}
+		return out
+	}
 	appsSvc.RegisterRoutes(mux)
 
 	// 4. Unified Workspace Control API (/api/v1/...) with Option B Case-Level LAN Isolation
@@ -686,6 +730,10 @@ func runServe(args []string) {
 				"url":            localBase + openPath,
 				"lan_url":        lanLink,
 			}
+			openCmts, awaitingAgent, updatedAtMs := studioSrv.HubSignals(it.ID)
+			entry["open_comment_count"] = openCmts
+			entry["agent_pending_count"] = awaitingAgent
+			entry["updated_at_ms"] = updatedAtMs
 			if isHost {
 				entry["root"] = it.Root
 				entry["workspace_path"] = wsInfo.Path

@@ -44,6 +44,10 @@ type FileRecord struct {
 	Version          int    `json:"version"`
 	CommentSeq       int    `json:"comment_seq"`
 	OpenCommentCount int    `json:"open_comment_count"`
+	// PendingApproval counts comment threads waiting for the host to approve an Agent run;
+	// AgentRunning counts threads the Agent is currently working on.
+	PendingApproval  int    `json:"pending_approval,omitempty"`
+	AgentRunning     int    `json:"agent_pending_count,omitempty"`
 	UpdatedAtMs      int64  `json:"updated_at_ms"`
 	UpdatedBy        string `json:"updated_by,omitempty"`
 	RoomID           string `json:"room_id"`
@@ -495,6 +499,20 @@ func (s *Store) countOpenCommentsLocked(id string) int {
 	return n
 }
 
+// countAgentSignalsLocked counts open threads waiting on host approval and threads
+// the Agent is currently running, for the workbench card markers.
+func (s *Store) countAgentSignalsLocked(id string) (pendingApproval, running int) {
+	for _, c := range s.meta.Comments[id] {
+		switch c.AIStatus {
+		case "pending_approval":
+			pendingApproval++
+		case "running":
+			running++
+		}
+	}
+	return pendingApproval, running
+}
+
 func (s *Store) indexFileLocked(id, fullPath, name string, kind Kind, workDir string, inPlace bool) (*FileRecord, error) {
 	info, err := os.Stat(fullPath)
 	if err != nil {
@@ -739,6 +757,7 @@ func (s *Store) List() []FileRecord {
 		cp := *rec
 		cp.CommentSeq = s.meta.CommentSeqs[cp.ID]
 		cp.OpenCommentCount = s.countOpenCommentsLocked(cp.ID)
+		cp.PendingApproval, cp.AgentRunning = s.countAgentSignalsLocked(cp.ID)
 		if s.hub != nil {
 			if rm := s.hub.GetRoom(cp.RoomID); rm != nil {
 				cp.PeerCount = rm.Summary().PeerCount

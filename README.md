@@ -2,7 +2,7 @@
 
 **Zero-cloud, Apache-2.0 Local & LAN Workspace Suite for AI Agents — structured as a multi-skill repository.**
 
-This repository combines **LAN collaborative document & canvas tools (`lanoffice`)** with a **business-agnostic personal App runtime base (`artifacts-app`)** and **independent mobile- & desktop-ready App Skills (`app-calendar`, `app-subscriptions`, `app-form`)** — all powered by a single pure-Go host daemon (~11 MB, zero cloud, zero Docker, zero Electron).
+This repository combines **LAN collaborative document & canvas tools (`lanoffice`)** with a **business-agnostic personal App runtime base (`artifacts-app`)**, **independent mobile- & desktop-ready App Skills (`app-calendar`, `app-subscriptions`, `app-form`, `app-desk`)**, and an **optional WebRTC + H.264 Remote Desktop engine (`app-remote-desktop`)** — zero cloud, zero Docker required, Apache-2.0.
 
 ---
 
@@ -16,6 +16,8 @@ Every skill under `skills/` is **completely self-contained and optional**. Insta
 | **`app-calendar`** | [`skills/app-calendar/SKILL.md`](skills/app-calendar/SKILL.md) | `artifacts-app` | **Standalone Visual Calendar App**: Mobile-first Day view + Desktop 7-column Week, Month, and Agenda views, silent real-time Owner persistence, conflict detection, and explicit **"Sync & Check with Lawrence"** callback. |
 | **`app-subscriptions`** | [`skills/app-subscriptions/SKILL.md`](skills/app-subscriptions/SKILL.md) | `artifacts-app` | **Standalone Scheduled Subscriptions & RSS Reader App**: Prompt- & URL-driven recurring monitors backed by native `lawrence schedule` cron recipes, rendered as an RSS card feed opening into cited Markdown synthesis articles. |
 | **`app-form`** | [`skills/app-form/SKILL.md`](skills/app-form/SKILL.md) | `artifacts-app` | **Standalone Interactive Form & Decision Card App**: Mobile-friendly schema-driven questionnaires, intake forms, and multi-option approval cards that submit structured JSON directly back into the bound Lawrence session. |
+| **`app-desk`** | [`skills/app-desk/SKILL.md`](skills/app-desk/SKILL.md) | `artifacts-app` | **Lawrence's Desk (Presence & Live Browser Collaboration)**: Warm, console-free personal desk showing what Lawrence is doing in human language, Owner-scoped desk items, live `agent-browser --session <owner>` viewport streaming on macOS & headless Linux UAT, and one-click QR/login human takeover. |
+| **`app-remote-desktop`** | [`skills/app-remote-desktop/SKILL.md`](skills/app-remote-desktop/SKILL.md) | `remote-desktop` | **WebRTC + H.264 Full Remote Desktop**: Optional standalone `pion/webrtc` + H.264 engine with single-port ICE-UDP/TCP firewall traversal, WebRTC `DataChannel` mouse/keyboard takeover, per-Owner isolated `Xvfb` desktops on Linux UAT, and `VideoToolbox` hardware H.264 on macOS. |
 
 > **Pure Background App Runtime Base**: `artifacts-app` (`pkg/apps` + `cmd/artifacts-app`) is a pure background container (not installed as a skill itself). It provides per-Owner storage (`window.appRuntime.storage` / `window.storage`), dynamic `app.json` + `ui/index.html` discovery, SSE live sync, Retina mobile/desktop screenshots, and targeted single-skill Lawrence session callbacks. Adding a new App Skill requires **zero Go code changes and zero binary recompilation**.
 
@@ -27,9 +29,11 @@ Every skill under `skills/` is **completely self-contained and optional**. Insta
 .
 ├── cmd/
 │   ├── lanoffice/            # CLI & shared host-level singleton daemon (:7890)
-│   └── artifacts-app/        # Generic background App Runtime CLI (open, store, col, app, capture)
+│   ├── artifacts-app/        # Generic background App Runtime CLI (open, store, col, app, capture)
+│   └── remote-desktop/       # Optional standalone WebRTC + H.264 Remote Desktop daemon (:7892 / :7893)
 ├── pkg/
-│   ├── apps/                 # Pure generic Owner Vault store, dynamic App Registry, runtime.js SDK & session bridge
+│   ├── apps/                 # Owner Vault store, dynamic App Registry, Desk presence/browser WS bridge & RDP proxy
+│   ├── remotedesktop/        # Pure-Go pion/webrtc H.264 Annex-B RTP pipeline, ICE-UDP/TCP mux & X11/macOS input
 │   ├── office/               # Strict Office store, OOXML delta sync, CDP Retina capture & comment bridge
 │   ├── artifacts/            # 7 pure-Go lightweight Studio editors & collaborative theme bridge
 │   ├── lanhub/               # 30Hz LAN WebSocket room hub, cursor presence & UDP discovery
@@ -38,7 +42,9 @@ Every skill under `skills/` is **completely self-contained and optional**. Insta
 │   ├── lanoffice/            # Independent Skill: LAN Collaborative Office & Visual Artifacts
 │   ├── app-calendar/         # Independent App Skill: Standalone Calendar (SKILL.md + app.json + ui/index.html)
 │   ├── app-subscriptions/    # Independent App Skill: Standalone Subscriptions RSS Reader
-│   └── app-form/             # Independent App Skill: Standalone Interactive Form & Decision Card
+│   ├── app-form/             # Independent App Skill: Standalone Interactive Form & Decision Card
+│   ├── app-desk/             # Independent App Skill: Lawrence's Desk (Presence + Live Browser + Takeover)
+│   └── app-remote-desktop/   # Independent App Skill: WebRTC + H.264 Full Remote Desktop
 ├── web/                      # Hub landing page, collab overlay SDK & static GenOffice dist
 └── docs/                     # Architecture, roadmap & strict Office engine benchmark records
 ```
@@ -63,6 +69,12 @@ lawrence skill global enable app-subscriptions
 
 lawrence skill install ZunbaRan/lanoffice --skillId app-form --scope global --force
 lawrence skill global enable app-form
+
+lawrence skill install ZunbaRan/lanoffice --skillId app-desk --scope global --force
+lawrence skill global enable app-desk
+
+lawrence skill install ZunbaRan/lanoffice --skillId app-remote-desktop --scope global --force
+lawrence skill global enable app-remote-desktop
 ```
 
 ### 2. Generic Skills CLI (`Claude Code`, `Codex`, `OpenCode`, `Antigravity`, `Agent Lite`)

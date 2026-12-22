@@ -102,25 +102,7 @@
       background: var(--m3-surface);
     }
 
-    /* ---------- Top Header (Borderless Surface Chrome) ---------- */
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      min-height: 48px;
-      padding: 7px 14px 4px;
-      background: var(--m3-surface);
-      border: none;
-      z-index: 20;
-    }
-    .brand-area {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-      flex: 1 1 240px;
-    }
+    /* ---------- Top Header (layout lives in the shared Studio chrome) ---------- */
     .seed-dot {
       width: 7px;
       height: 7px;
@@ -150,6 +132,7 @@
       color: var(--m3-on-primary-container);
       font-weight: 600;
     }
+    .badge[hidden] { display: none; }
     .badge.pass { background: var(--pass-bg); color: var(--pass); }
     .badge.warn { background: var(--warn-bg); color: var(--warn); }
     .badge.reject { background: var(--reject-bg); color: var(--reject); }
@@ -176,12 +159,6 @@
       box-shadow: var(--m3-elev-1);
     }
 
-    .top-center {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
     .seg {
       display: inline-flex;
       align-items: center;
@@ -219,13 +196,6 @@
       box-shadow: none;
     }
 
-    .top-actions {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 7px;
-      flex: 1 1 220px;
-    }
     .btn {
       border: 1px solid var(--m3-outline);
       background: transparent;
@@ -441,19 +411,19 @@
     .workspace.rail-collapsed .right-rail {
       display: none;
     }
-    @media (max-width: 1080px) {
-      .workspace {
-        grid-template-columns: 204px minmax(0, 1fr) 286px;
-      }
+    /* Below 1100px the shared chrome turns the rail into an overlay drawer. */
+    @media (max-width: 1100px) {
+      .workspace,
       .workspace.rail-collapsed {
         grid-template-columns: 204px minmax(0, 1fr);
       }
     }
     @media (max-width: 820px) {
-      .workspace {
+      .workspace,
+      .workspace.rail-collapsed {
         grid-template-columns: minmax(0, 1fr);
       }
-      .left-rail, .right-rail { display: none; }
+      .left-rail { display: none; }
     }
 
     /* ---------- Left Rail (Borderless on Surface) ---------- */
@@ -883,18 +853,7 @@
       outline: none;
     }
 
-    /* ---------- Right Rail (24px SurfaceLow + 2px Underline Tabs + Flat Rows) ---------- */
-    .right-rail {
-      background: var(--m3-low);
-      border-radius: 24px;
-      margin: 0 10px 10px 0;
-      border: none;
-      box-shadow: none;
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      overflow: hidden;
-    }
+    /* ---------- Right Rail (shell from shared chrome; tabs: 评论 / 修订建议) ---------- */
     .rail-tabs {
       display: flex;
       align-items: center;
@@ -926,8 +885,10 @@
       border-bottom-color: var(--m3-primary);
       box-shadow: none;
     }
+    .rail-body[hidden] { display: none; }
     .rail-body {
       flex: 1;
+      min-height: 0;
       overflow-y: auto;
       padding: 8px 16px 16px;
       display: flex;
@@ -1015,18 +976,6 @@
       -webkit-box-orient: vertical;
       overflow: hidden;
       word-break: break-word;
-    }
-    .msg-item {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      font-size: 12.5px;
-    }
-    .msg-meta {
-      display: flex;
-      justify-content: space-between;
-      font-size: 11px;
-      color: var(--m3-ink-3);
     }
     .composer-box {
       border: none;
@@ -1178,7 +1127,7 @@
         <span class="lo-type-label">轻文档</span>
         <input type="text" class="doc-title-input" id="doc-title-input" value="协作云文档" aria-label="文档标题" />
         <span class="badge pass" id="save-status">已保存</span>
-        <span class="badge" id="role-pill" style="display:none"></span>
+        <span class="badge" id="role-pill" hidden></span>
       </div>
 
       <div class="top-center lo-tb-center">
@@ -1190,10 +1139,10 @@
       </div>
 
       <div class="top-actions lo-tb-right">
-        <button type="button" class="lo-top-btn tonal active" id="toggle-comments-btn" title="展开/收起批注与修订栏">
+        <button type="button" class="lo-top-btn" id="toggle-comments-btn" title="展开/收起评论与修订栏" aria-pressed="false">
           <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          <span>批注</span>
-          <span class="lo-cnt-badge" id="top-cmt-count">0</span>
+          <span>评论</span>
+          <span class="lo-cnt-badge" id="top-cmt-count" hidden>0</span>
         </button>
         <input type="file" id="import-file-input" accept=".docx,.md,.markdown,.txt" style="display:none" />
         <div class="dropdown lo-more-wrap" id="export-dropdown">
@@ -1292,7 +1241,7 @@
               class="rich-surface"
               contenteditable="true"
               spellcheck="false"
-              data-placeholder="在此输入正文内容，选中任意文字可发起划词批注（输入 @Lawrence 可召唤 AI 协作）…"
+              data-placeholder="在此输入正文内容，选中任意文字可发表评论（输入 @Lawrence 可召唤 AI 协作）…"
             ></div>
           </section>
 
@@ -1312,39 +1261,40 @@
       </main>
 
       <!-- Right Rail -->
-      <aside class="right-rail" id="right-rail">
+      <aside class="right-rail lo-rail" id="right-rail" aria-label="评论与修订建议">
         <div class="rail-tabs" data-al-tabs role="tablist">
-          <button type="button" class="rail-tab-btn active" id="rail-btn-comments" data-rail="comments">
-            批注讨论 (<span id="cmt-count">0</span>)
+          <button type="button" class="rail-tab-btn active" id="rail-btn-comments" data-rail="comments" role="tab">
+            评论 (<span id="cmt-count">0</span>)
           </button>
-          <button type="button" class="rail-tab-btn" id="rail-btn-suggestions" data-rail="suggestions">
+          <button type="button" class="rail-tab-btn" id="rail-btn-suggestions" data-rail="suggestions" role="tab">
             修订建议 (<span id="sug-count">0</span>)
           </button>
-          <button type="button" class="lo-rail-x" id="close-rail-btn" style="margin-left:auto" title="关闭批注栏" aria-label="关闭批注栏">
+          <button type="button" class="lo-rail-x" id="close-rail-btn" style="margin-left:auto" title="关闭评论栏" aria-label="关闭评论栏">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
-        <div class="rail-body al-scroll-fade" id="rail-body"></div>
+        <div class="lo-rail-mount" id="lo-rail-mount"></div>
+        <div class="rail-body al-scroll-fade" id="rail-body" hidden></div>
       </aside>
     </div>
   </div>
 
   <!-- Floating Text Selection Bar (Unified Comment + @Lawrence Model) -->
   <div class="selection-bar" id="selection-bar">
-    <button type="button" class="btn sm tonal" id="sel-comment-btn">划词批注</button>
+    <button type="button" class="btn sm tonal" id="sel-comment-btn">评论</button>
   </div>
 
   <!-- Modal for Selection Comment / Rename Tab -->
   <div class="modal-backdrop" id="modal-backdrop">
     <div class="modal-card">
-      <h3 class="modal-title" id="modal-title">划词批注</h3>
+      <h3 class="modal-title" id="modal-title">评论</h3>
       <div class="quote-chip" id="modal-quote" style="display:none"></div>
-      <textarea class="textarea-sm" id="modal-textarea" placeholder="输入批注内容，输入 @Lawrence 可提问或要求修改正文…"></textarea>
+      <textarea class="textarea-sm" id="modal-textarea" data-lo-mention placeholder="输入评论，输入 @Lawrence 可提问或要求修改正文…"></textarea>
       <div class="card-actions" style="justify-content:space-between;align-items:center;">
         <button type="button" class="btn sm ghost" id="modal-at-btn" title="插入 @Lawrence">@Lawrence</button>
         <div style="display:flex;gap:8px;margin-left:auto;">
           <button type="button" class="btn" id="modal-cancel-btn">取消</button>
-          <button type="button" class="btn primary" id="modal-submit-btn">提交</button>
+          <button type="button" class="btn primary" id="modal-submit-btn">发布</button>
         </div>
       </div>
     </div>
@@ -1382,7 +1332,8 @@
         modalAction: null,
         renameTabId: '',
         manualSuggestOpen: false,
-        submittingComment: false
+        submittingComment: false,
+        rail: null
       };
 
       function dedupeCommentThreads(list) {
@@ -1406,22 +1357,8 @@
         state.comments = list;
       }
 
-      function insertAtLawrence(el) {
-        if (!el) return;
-        const ins = '@Lawrence ';
-        if ((el.value || '').includes('@Lawrence')) {
-          el.focus();
-          return;
-        }
-        const s = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
-        const e = typeof el.selectionEnd === 'number' ? el.selectionEnd : el.value.length;
-        const prefix = s > 0 && !/\s$/.test(el.value.slice(0, s)) ? ' ' : '';
-        const next = el.value.slice(0, s) + prefix + ins + el.value.slice(e);
-        el.value = next;
-        const pos = s + prefix.length + ins.length;
-        el.focus();
-        try { el.setSelectionRange(pos, pos); } catch (_) {}
-      }
+      let agentName = 'Lawrence';
+      const railPref = window.LoComments.railPref(location.pathname);
 
       const $ = (id) => document.getElementById(id);
 
@@ -2072,23 +2009,20 @@
         });
 
         if (!editable) {
-          setSaveBadge('warn', canCommentDoc() ? '评审批注模式' : '只读浏览');
+          setSaveBadge('', canCommentDoc() ? '仅可评论' : '只读浏览');
         } else if (!state.dirty && !state.saving) {
           setSaveBadge('pass', '已保存');
         }
 
         const role = viewerRole();
         const rolePill = $('role-pill');
-        if (role !== 'owner') {
-          rolePill.style.display = 'inline-block';
-          const roleText = role === 'editor' ? '协同编辑' : role === 'commenter' ? '评审批注' : '只读浏览';
-          rolePill.textContent = (state.session?.viewer?.name || '协作成员') + ' · ' + roleText;
-        } else {
-          rolePill.style.display = 'none';
-        }
+        rolePill.hidden = role === 'owner';
+        rolePill.textContent = role === 'editor' ? '可编辑' : role === 'commenter' ? '可评论' : '只读';
+        state.rail?.refresh();
       }
 
       function renderTabs() {
+        state.rail?.refreshAnchor();
         const list = $('tab-list');
         const tabs = Array.isArray(state.doc.tabs) ? state.doc.tabs : [];
         const editable = canEditDoc();
@@ -2179,13 +2113,18 @@
         const decidedSugs = sugs.filter((s) => s.status !== 'open');
         const openCmts = (Array.isArray(state.comments) ? state.comments : []).filter((t) => t.status !== 'resolved');
 
+        const pending = openCmts.length + openSugs.length;
+        const onSuggestions = state.rightRail === 'suggestions';
         $('sug-count').textContent = String(openSugs.length);
         $('cmt-count').textContent = String(openCmts.length);
-        if ($('top-cmt-count')) $('top-cmt-count').textContent = String(openCmts.length + openSugs.length);
-        $('rail-btn-suggestions').classList.toggle('active', state.rightRail === 'suggestions');
-        $('rail-btn-comments').classList.toggle('active', state.rightRail === 'comments');
+        $('top-cmt-count').textContent = String(pending);
+        $('top-cmt-count').hidden = pending === 0;
+        $('rail-btn-suggestions').classList.toggle('active', onSuggestions);
+        $('rail-btn-comments').classList.toggle('active', !onSuggestions);
+        $('lo-rail-mount').hidden = onSuggestions;
 
         const body = $('rail-body');
+        body.hidden = !onSuggestions;
         const editable = canEditDoc();
         const commentable = canCommentDoc();
 
@@ -2215,7 +2154,7 @@
           }
 
           if (!openSugs.length) {
-            html += '<div class="empty-hint">当前暂无待处理的修订建议。<br/>可在正文中划选任意段落发起「划词批注」并输入 @Lawrence 协助审阅或改写。</div>';
+            html += '<div class="empty-hint">当前暂无待处理的修订建议。<br/>可在正文中划选任意段落发表评论，并输入 @' + escapeHtml(agentName) + ' 协助审阅或改写。</div>';
           } else {
             html += openSugs.map((s) => {
               const tabName = tabTitleMap[s.tabId] || s.tabId || '正文';
@@ -2260,70 +2199,13 @@
               '</details>';
           }
           body.innerHTML = html;
-          return;
         }
-
-        // Comments Rail
-        let cmtHtml = '';
-        if (commentable) {
-          cmtHtml +=
-            '<div class="composer-box">' +
-              '<textarea class="textarea-sm" id="quick-comment-input" placeholder="输入批注或讨论，输入 @Lawrence 可提问或要求修改文档…"></textarea>' +
-              '<div class="card-actions" style="justify-content:space-between;align-items:center;">' +
-                '<button type="button" class="btn sm ghost" id="quick-at-btn" title="插入 @Lawrence">@Lawrence</button>' +
-                '<button type="button" class="btn sm tonal" id="quick-comment-btn">添加批注</button>' +
-              '</div>' +
-            '</div>';
-        }
-
-        if (!openCmts.length) {
-          cmtHtml += '<div class="empty-hint">暂无未解决的批注讨论。<br/>可在正文中划选任意句子点击「划词批注」（输入 @Lawrence 可召唤 AI 协作），或直接在上方输入框发起讨论。</div>';
-        } else {
-          cmtHtml += openCmts.map((t) => {
-            const msgs = Array.isArray(t.messages) ? t.messages : [];
-            const quoteText = t.detail || t.label || '';
-            return (
-              '<div class="card" data-thread-id="' + escapeHtml(t.id) + '" data-collab-anchor="comment:' + escapeHtml(t.n) + '">' +
-                '<div class="card-head">' +
-                  '<button type="button" class="btn sm tonal" aria-label="#' + escapeHtml(t.n) + ' 批注" data-locate-quote="' + escapeHtml(quoteText) + '">#' + escapeHtml(t.n) + '</button>' +
-                  '<div style="display:flex;gap:5px;">' +
-                    (commentable ? '<button type="button" class="btn sm ghost" data-cmt-act="resolve" data-thread-id="' + escapeHtml(t.id) + '">解决</button>' : '') +
-                  '</div>' +
-                '</div>' +
-                (quoteText ? '<div class="quote-chip">' + escapeHtml(quoteText) + '</div>' : '') +
-                msgs.map((m) =>
-                  '<div class="msg-item">' +
-                    '<div class="msg-meta">' +
-                      '<strong style="color:var(--m3-ink);">' + escapeHtml(m.author?.name || '协作成员') + '</strong>' +
-                      '<span>' + escapeHtml(formatShortTime(m.at)) + '</span>' +
-                    '</div>' +
-                    '<div>' + escapeHtml(m.text || '') + '</div>' +
-                  '</div>'
-                ).join('') +
-                (commentable
-                  ? '<div style="display:flex;gap:5px;margin-top:4px;">' +
-                      '<input type="text" class="text-input" data-reply-input="' + escapeHtml(t.id) + '" placeholder="回复此批注（可 @Lawrence 追问）…" />' +
-                      '<button type="button" class="btn sm tonal" data-cmt-act="reply" data-thread-id="' + escapeHtml(t.id) + '">回复</button>' +
-                    '</div>'
-                  : '') +
-              '</div>'
-            );
-          }).join('');
-        }
-        body.innerHTML = cmtHtml;
       }
 
-      function formatShortTime(iso) {
-        if (!iso) return '';
-        try {
-          const d = new Date(iso);
-          if (isNaN(d.getTime())) return '';
-          const hh = String(d.getHours()).padStart(2, '0');
-          const mm = String(d.getMinutes()).padStart(2, '0');
-          return hh + ':' + mm;
-        } catch (_) {
-          return '';
-        }
+      // Push the latest threads into the shared rail and refresh the counters.
+      function syncComments() {
+        state.rail?.setStudioThreads(state.comments);
+        renderRightRail();
       }
 
       function locateTextInEditor(snippet) {
@@ -2491,7 +2373,6 @@
         }
       });
 
-      let docsMotionSeq = 0;
       function setDocsBusy(el, busy) {
         if (!el) return;
         el.classList.toggle('al-text-shimmer', !!busy);
@@ -2535,15 +2416,17 @@
         const ws = document.querySelector('.workspace');
         if (!ws) return;
         ws.classList.toggle('rail-collapsed', collapsed);
-        $('toggle-comments-btn')?.classList.toggle('active', !collapsed);
-        $('toggle-comments-btn')?.classList.toggle('tonal', !collapsed);
+        const btn = $('toggle-comments-btn');
+        btn.classList.toggle('active', !collapsed);
+        btn.setAttribute('aria-pressed', String(!collapsed));
+        railPref.set(!collapsed);
       }
-      $('toggle-comments-btn')?.addEventListener('click', () => {
+      $('toggle-comments-btn').addEventListener('click', () => {
         const ws = document.querySelector('.workspace');
         setDocsRailCollapsed(!ws?.classList.contains('rail-collapsed'));
       });
-      $('close-rail-btn')?.addEventListener('click', () => setDocsRailCollapsed(true));
-      $('sel-comment-btn')?.addEventListener('click', () => setDocsRailCollapsed(false));
+      $('close-rail-btn').addEventListener('click', () => setDocsRailCollapsed(true));
+      setDocsRailCollapsed(!railPref.get());
 
       document.addEventListener('click', (e) => {
         if (!e.target.closest('#para-style-wrap')) {
@@ -2823,113 +2706,6 @@
             window.AgentLiteMotion?.blurSettle?.($('stage-inner'));
           }
           locateTextInEditor(sug.original || sug.anchorQuote || sug.replacement);
-          return;
-        }
-
-        const locQuoteBtn = e.target.closest('button[data-locate-quote]');
-        if (locQuoteBtn) {
-          locateTextInEditor(locQuoteBtn.dataset.locateQuote);
-          return;
-        }
-
-        if (e.target.id === 'quick-at-btn') {
-          insertAtLawrence($('quick-comment-input'));
-          return;
-        }
-
-        // Quick general comment
-        if (e.target.id === 'quick-comment-btn') {
-          if (state.submittingComment) return;
-          const inp = $('quick-comment-input');
-          const text = (inp?.value || '').trim();
-          if (!text) return;
-          const cur = activeTab();
-          state.submittingComment = true;
-          try {
-            if (state.dirty) await flushSaveNow();
-            const res = await apiJson('_api/comments/create', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({
-                input: {
-                  anchor: 'doc:' + cur.id,
-                  label: cur.title || '正文',
-                  location: { tabId: cur.id },
-                  text
-                }
-              })
-            });
-            if (inp) inp.value = '';
-            if (res && res.thread) upsertCommentThread(res.thread);
-            renderRightRail();
-            if (res?.thread?.id) {
-              const newCard = $('rail-body').querySelector('.card[data-thread-id="' + CSS.escape(res.thread.id) + '"]');
-              if (newCard) window.AgentLiteMotion?.sheenOnce?.(newCard, 'cmt:' + res.thread.id);
-            }
-            showToast('已添加批注');
-          } catch (err) {
-            showToast('添加批注失败：' + err.message);
-          } finally {
-            state.submittingComment = false;
-          }
-          return;
-        }
-
-        // Comment thread actions: reply / resolve / send-agent
-        const cmtBtn = e.target.closest('button[data-cmt-act]');
-        if (cmtBtn) {
-          const act = cmtBtn.dataset.cmtAct;
-          const threadId = cmtBtn.dataset.threadId;
-          if (!threadId) return;
-          try {
-            if (act === 'reply') {
-              if (state.submittingComment) return;
-              const inp = $('rail-body').querySelector('input[data-reply-input="' + CSS.escape(threadId) + '"]');
-              const text = (inp?.value || '').trim();
-              if (!text) return;
-              state.submittingComment = true;
-              try {
-                if (state.dirty) await flushSaveNow();
-                const res = await apiJson('_api/comments/reply', {
-                  method: 'POST',
-                  headers: { 'content-type': 'application/json' },
-                  body: JSON.stringify({ threadId, text })
-                });
-                if (inp) inp.value = '';
-                if (res && res.thread) upsertCommentThread(res.thread);
-                else await loadComments();
-                renderRightRail();
-              } finally {
-                state.submittingComment = false;
-              }
-            } else if (act === 'resolve') {
-              await apiJson('_api/comments/resolve', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ threadId, resolved: true })
-              });
-              await loadComments();
-              renderRightRail();
-              showToast('已标记批注为解决');
-            } else if (act === 'send-agent') {
-              const cardEl = cmtBtn.closest('.card');
-              setDocsBusy(cmtBtn, true);
-              try {
-                await flushSaveNow();
-                await apiJson('_api/comments/send', {
-                  method: 'POST',
-                  headers: { 'content-type': 'application/json' },
-                  body: JSON.stringify({ threadId })
-                });
-                window.AgentLiteMotion?.sheenOnce?.(cardEl || cmtBtn, 'cmt-send:' + threadId + ':' + (++docsMotionSeq));
-                showToast('已将该条批注发给 Agent 处理');
-              } finally {
-                setDocsBusy(cmtBtn, false);
-              }
-            }
-          } catch (err) {
-            showToast('操作失败：' + err.message);
-          }
         }
       });
 
@@ -3034,14 +2810,16 @@
         const ta = $('modal-textarea');
 
         if (action === 'comment') {
-          $('modal-title').textContent = '划词批注';
+          $('modal-title').textContent = '评论';
+          $('modal-submit-btn').textContent = '发布';
           quoteEl.style.display = 'block';
           quoteEl.textContent = '「' + quote + '」';
           if (atBtn) atBtn.style.display = 'inline-flex';
-          ta.placeholder = '输入批注内容，输入 @Lawrence 可提问或要求修改正文…';
+          ta.placeholder = '输入评论，输入 @' + agentName + ' 可提问或要求修改正文…';
           ta.value = initialValue || '';
         } else if (action === 'rename-tab') {
           $('modal-title').textContent = '重命名文档页签';
+          $('modal-submit-btn').textContent = '确定';
           quoteEl.style.display = 'none';
           if (atBtn) atBtn.style.display = 'none';
           ta.placeholder = '输入新的页签名称…';
@@ -3061,8 +2839,18 @@
         openModal('comment', '', state.selectedQuote);
       });
 
-      $('modal-at-btn')?.addEventListener('click', () => {
-        insertAtLawrence($('modal-textarea'));
+      $('modal-at-btn').addEventListener('click', () => {
+        window.LoComments.insertAgentMention($('modal-textarea'), agentName);
+      });
+      // Enter sends, Shift+Enter breaks the line; never while an IME is composing.
+      $('modal-textarea').addEventListener('keydown', (e) => {
+        if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          $('modal-submit-btn').click();
+        } else if (e.key === 'Escape') {
+          closeModal();
+        }
       });
 
       $('modal-cancel-btn').addEventListener('click', closeModal);
@@ -3118,13 +2906,10 @@
             });
             if (res && res.thread) upsertCommentThread(res.thread);
             state.rightRail = 'comments';
-            renderRightRail();
-            if (res?.thread?.id) {
-              const newCard = $('rail-body').querySelector('.card[data-thread-id="' + CSS.escape(res.thread.id) + '"]');
-              if (newCard) window.AgentLiteMotion?.sheenOnce?.(newCard, 'cmt:' + res.thread.id);
-            }
+            syncComments();
             closeModal();
-            showToast('已添加划词批注');
+            setDocsRailCollapsed(false);
+            if (res?.thread?.id) state.rail?.reveal(res.thread.id);
             return;
           }
         } catch (err) {
@@ -3157,7 +2942,64 @@
         } catch (_) {
           state.comments = [];
         }
+        syncComments();
       }
+
+      // ---------- Shared comment rail ----------
+
+      // A comment typed in the rail attaches to the current tab; quoted comments
+      // come from the selection bar + modal above.
+      async function createTabComment(text) {
+        const cur = activeTab();
+        if (state.dirty) await flushSaveNow();
+        const res = await apiJson('_api/comments/create', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            input: {
+              anchor: 'doc:' + cur.id,
+              label: cur.title || '正文',
+              location: { tabId: cur.id },
+              text
+            }
+          })
+        });
+        if (!res || !res.thread) throw new Error('服务器未返回评论');
+        upsertCommentThread(res.thread);
+        syncComments();
+        return res.thread;
+      }
+
+      async function jumpToThread(thread) {
+        const loc = thread.location || {};
+        const tabs = Array.isArray(state.doc.tabs) ? state.doc.tabs : [];
+        if (loc.tabId && loc.tabId !== state.activeTabId && tabs.some((t) => t.id === loc.tabId)) {
+          await flushSaveNow();
+          state.activeTabId = loc.tabId;
+          renderTabs();
+          applyEditModeLayout();
+          window.AgentLiteMotion?.blurSettle?.($('stage-inner'));
+        }
+        locateTextInEditor(loc.quote || thread.detail || '');
+      }
+
+      state.rail = window.LoComments.mountStudio($('lo-rail-mount'), {
+        docKey: location.pathname,
+        showTitle: false,
+        viewer: () => state.session?.viewer,
+        canComment: canCommentDoc,
+        anchor: () => ({ label: '页签：' + (activeTab()?.title || '正文') }),
+        emptyHint: '在正文中划选文字可针对原文发表评论，也可直接在下方输入。',
+        create: createTabComment,
+        reload: loadComments,
+        jump: jumpToThread
+      });
+      window.LoComments.fetchAgentName().then((name) => {
+        if (!name) return;
+        agentName = name;
+        $('modal-at-btn').textContent = '@' + name;
+        $('modal-at-btn').title = '插入 @' + name;
+      });
 
       function connectSSE() {
         const es = new EventSource('_api/events?client=' + encodeURIComponent(clientId));
@@ -3183,7 +3025,7 @@
             const threads = JSON.parse(ev.data || '[]');
             if (Array.isArray(threads)) {
               state.comments = dedupeCommentThreads(threads);
-              renderRightRail();
+              syncComments();
             }
           } catch (_) {}
         });
@@ -3199,7 +3041,7 @@
           showToast('加载文档失败：' + err.message);
         }
         applyEditModeLayout();
-        renderRightRail();
+        syncComments();
         connectSSE();
       })();
     })();

@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<title>Lawrence's Desk</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #FAFAFC;
+  --surface: #FFFFFF;
+  --surface-2: #F1F4F9;
+  --surface-hover: #F5F7FB;
+  --ink: #181B20;
+  --ink-2: #4E545F;
+  --muted: #868D99;
+  --border: #EAECF0;
+  --border-strong: #D5D9E2;
+  --brand: #2563EB;
+  --brand-hover: #1D4ED8;
+  --brand-ink: #FFFFFF;
+  --brand-soft: #EEF4FF;
+  --brand-soft-ink: #1D4ED8;
+  --accent: #4F46E5;
+  --accent-soft: #EEF2FF;
+  --green: #16A34A;
+  --green-soft: #ECFDF5;
+  --amber: #D97706;
+  --amber-soft: #FFFBEB;
+  --danger: #DC2626;
+  --danger-soft: #FEF2F2;
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-stage: 0 18px 44px rgba(15, 23, 42, 0.11), 0 2px 8px rgba(15, 23, 42, 0.05);
+  --radius: 14px;
+  --radius-sm: 9px;
+  --font: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15161A;
+    --surface: #1D1F25;
+    --surface-2: #262932;
+    --surface-hover: #242730;
+    --ink: #ECEEF3;
+    --ink-2: #B4BAC6;
+    --muted: #7E8594;
+    --border: #282B34;
+    --border-strong: #363A46;
+    --brand: #7CA4FA;
+    --brand-hover: #93B5FC;
+    --brand-ink: #101827;
+    --brand-soft: rgba(124, 164, 250, 0.15);
+    --brand-soft-ink: #93B5FC;
+    --accent: #93A3FC;
+    --accent-soft: rgba(129, 140, 248, 0.16);
+    --green: #22C55E;
+    --green-soft: rgba(34, 197, 94, 0.14);
+    --amber: #FBBF24;
+    --amber-soft: rgba(251, 191, 36, 0.14);
+    --danger: #F87171;
+    --danger-soft: rgba(248, 113, 113, 0.14);
+    --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.28);
+    --shadow-stage: 0 22px 54px rgba(0, 0, 0, 0.52);
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; min-height: 100%;
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font); -webkit-font-smoothing: antialiased;
+}
+button, input, textarea { font-family: inherit; }
+
+/* Topbar (LanOffice Design System) */
+.topbar {
+  height: 54px; padding: 0 20px; background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  position: sticky; top: 0; z-index: 40;
+}
+.brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; min-width: 0; }
+.logo {
+  width: 30px; height: 30px; border-radius: 8px;
+  background: var(--brand); color: var(--brand-ink);
+  display: grid; place-items: center; font-weight: 700; font-size: 14px; flex-shrink: 0;
+}
+.brand-title { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.owner-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 10px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  font-size: 12px; color: var(--ink-2); font-weight: 500; white-space: nowrap;
+}
+.owner-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+
+.top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.pill-btn {
+  height: 32px; padding: 0 13px; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+  font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;
+  cursor: pointer; text-decoration: none; white-space: nowrap;
+  transition: background 0.14s, border-color 0.14s, transform 0.08s;
+}
+.pill-btn:hover { background: var(--surface-hover); }
+.pill-btn.primary { background: var(--brand); color: var(--brand-ink); border-color: transparent; }
+.pill-btn.primary:hover { background: var(--brand-hover); }
+.pill-btn.accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.pill-btn.amber { background: var(--amber); color: #111827; border-color: transparent; }
+
+.lang-toggle {
+  display: inline-flex; border: 1px solid var(--border);
+  border-radius: 8px; overflow: hidden; background: var(--surface);
+}
+.lang-btn {
+  border: 0; background: transparent; padding: 5px 8px;
+  font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap;
+}
+.lang-btn.active { background: var(--ink); color: var(--surface); }
+
+/* Main Container */
+.desk-main {
+  max-width: 1160px; margin: 0 auto; padding: 24px 24px 64px;
+  display: flex; flex-direction: column; gap: 20px;
+}
+
+/* Presence Hero Card */
+.presence-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 20px 22px;
+  box-shadow: var(--shadow-card);
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  flex-wrap: wrap; position: relative; overflow: hidden;
+}
+.presence-left { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1; }
+
+.orb-wrap {
+  width: 52px; height: 52px; border-radius: 16px; position: relative;
+  background: var(--brand-soft); color: var(--brand-soft-ink);
+  display: grid; place-items: center; font-size: 21px; flex-shrink: 0;
+}
+.orb-ring {
+  position: absolute; inset: -3px; border-radius: 18px;
+  border: 2px solid transparent; pointer-events: none;
+}
+.presence-card.busy .orb-ring {
+  border-color: var(--brand);
+  animation: orbPulse 1.8s ease-in-out infinite;
+}
+@keyframes orbPulse {
+  0%, 100% { transform: scale(0.98); opacity: 0.9; }
+  50% { transform: scale(1.06); opacity: 0.35; }
+}
+
+.presence-text { min-width: 0; flex: 1; }
+.presence-eyebrow {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 4px;
+  font-size: 12px; font-weight: 600; color: var(--muted);
+}
+.phase-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  background: var(--green-soft); color: var(--green);
+}
+.presence-card.busy .phase-badge { background: var(--brand-soft); color: var(--brand-soft-ink); }
+.presence-headline {
+  font-size: 16.5px; font-weight: 700; color: var(--ink); line-height: 1.4;
+  word-break: break-word;
+}
+.moments-row {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 9px;
+}
+.moment-chip {
+  font-size: 11.5px; color: var(--ink-2); background: var(--surface-2);
+  padding: 3px 9px; border-radius: 999px; max-width: 300px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.nudge-box {
+  display: flex; align-items: center; gap: 7px; min-width: 260px;
+}
+.nudge-input {
+  flex: 1; height: 34px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink);
+  font-size: 12.5px; outline: none; min-width: 0;
+}
+.nudge-input:focus { border-color: var(--brand); }
+
+/* Live Browser Stage (Unfolds automatically when Lawrence opens a browser) */
+.stage-card {
+  background: var(--surface); border: 1px solid var(--border-strong);
+  border-radius: 16px; box-shadow: var(--shadow-stage);
+  overflow: hidden; display: none; flex-direction: column;
+  animation: stageOpen 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.stage-card.open { display: flex; }
+@keyframes stageOpen {
+  from { opacity: 0; transform: translateY(-6px) scale(0.992); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.stage-chrome {
+  padding: 10px 14px; background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex-wrap: wrap;
+}
+.chrome-left { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+.live-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+  background: var(--brand-soft); color: var(--brand-soft-ink); flex-shrink: 0;
+}
+.live-pill.takeover { background: var(--amber-soft); color: var(--amber); }
+.live-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+.url-bar {
+  display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1;
+  max-width: 560px; height: 30px; padding: 0 11px; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--border);
+  font-size: 12px; color: var(--ink-2);
+}
+.url-title { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.url-addr { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+
+.chrome-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+.takeover-banner {
+  display: none; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 14px; background: var(--amber-soft); border-bottom: 1px solid var(--border);
+  font-size: 12.5px; color: var(--ink); flex-wrap: wrap;
+}
+.takeover-banner.show { display: flex; }
+
+.mobile-kbd-bar {
+  display: none; align-items: center; gap: 7px; padding: 8px 14px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.mobile-kbd-bar.show { display: flex; }
+.mobile-kbd-bar input {
+  flex: 1; height: 32px; padding: 0 10px; border-radius: 7px;
+  border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink); font-size: 13px;
+}
+
+.viewport-wrap {
+  position: relative; width: 100%; background: #0F1117;
+  aspect-ratio: 16 / 10; max-height: 70vh;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden; user-select: none;
+}
+.viewport-wrap.takeover-active { cursor: pointer; outline: 2px solid var(--amber); outline-offset: -2px; }
+#browserCanvas {
+  width: 100%; height: 100%; object-fit: contain; display: block; outline: none;
+}
+.viewport-placeholder {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 8px;
+  color: #94A3B8; font-size: 13px; pointer-events: none;
+}
+
+/* Virtual Lawrence Cursor inside Live Browser Stage */
+.lawrence-cursor {
+  position: absolute; left: 52%; top: 44%; pointer-events: none;
+  display: none; align-items: flex-start; gap: 4px; z-index: 10;
+  transition: left 0.55s cubic-bezier(0.22, 1, 0.36, 1), top 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lawrence-cursor.visible { display: flex; }
+.cursor-arrow {
+  width: 16px; height: 16px; color: #2563EB;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+}
+.cursor-tag {
+  background: #2563EB; color: #FFFFFF; font-size: 11px; font-weight: 700;
+  padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4); margin-top: 10px;
+}
+
+/* Quick URL Modal */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(15, 23, 42, 0.4);
+  z-index: 80; display: none; align-items: center; justify-content: center; padding: 16px;
+}
+.modal-backdrop.open { display: flex; }
+.modal-card {
+  width: 100%; max-width: 440px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px;
+  box-shadow: var(--shadow-stage); display: flex; flex-direction: column; gap: 12px;
+}
+.modal-card h3 { margin: 0; font-size: 15px; }
+.modal-card input {
+  width: 100%; height: 36px; padding: 0 11px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink); font-size: 13.5px;
+}
+
+/* Personal Desk Cards Grid */
+.section-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 2px 2px 0;
+}
+.desk-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
+}
+.desk-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px 18px;
+  box-shadow: var(--shadow-card); display: flex; flex-direction: column; gap: 12px;
+  min-width: 0;
+}
+.card-hdr {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.card-title-row {
+  display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700;
+}
+.card-ico {
+  width: 28px; height: 28px; border-radius: 8px;
+  display: grid; place-items: center; font-size: 14px; flex-shrink: 0;
+}
+.ico-cal { background: #EAF2FF; color: #2563EB; }
+.ico-sub { background: #F3ECFF; color: #7C3AED; }
+.ico-doc { background: #E8F8EE; color: #16A34A; }
+.card-link {
+  font-size: 12px; font-weight: 600; color: var(--brand); text-decoration: none; white-space: nowrap;
+}
+.card-link:hover { text-decoration: underline; }
+
+.item-list { display: flex; flex-direction: column; gap: 8px; }
+.desk-item {
+  padding: 9px 11px; border-radius: var(--radius-sm);
+  background: var(--bg); border: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 3px;
+  text-decoration: none; color: inherit; transition: border-color 0.12s, background 0.12s;
+}
+a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover); }
+.item-title {
+  font-size: 13px; font-weight: 600; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.item-sub {
+  font-size: 11.5px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.empty-note {
+  font-size: 12.5px; color: var(--muted); padding: 14px 4px; text-align: center; line-height: 1.5;
+}
+
+.toast {
+  position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+  background: #181B20; color: #FFFFFF; padding: 8px 15px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 500; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
+  z-index: 100; display: none; white-space: nowrap;
+}
+.toast.show { display: block; }
+
+@media (max-width: 920px) {
+  .desk-grid { grid-template-columns: 1fr; }
+  .desk-main { padding: 14px 14px 48px; }
+  .topbar { padding: 0 12px; }
+  .owner-pill { display: none; }
+  .nudge-box { width: 100%; }
+}
+@media (max-width: 640px) {
+  .topbar {
+    height: auto; min-height: 50px; padding: 8px 12px;
+    flex-wrap: wrap; gap: 8px;
+  }
+  .brand-title { font-size: 14.5px; }
+  .top-actions { gap: 6px; flex-wrap: wrap; }
+  .top-actions .pill-btn { height: 29px; padding: 0 10px; font-size: 11.5px; }
+  .stage-chrome { padding: 9px 11px; gap: 8px; }
+  .chrome-left { flex-basis: 100%; width: 100%; }
+  .chrome-actions { width: 100%; justify-content: flex-end; }
+  .chrome-actions .pill-btn { height: 29px; padding: 0 10px; font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">✦</div>
+    <span class="brand-title" id="brandTitle">Lawrence's Desk</span>
+    <span class="owner-pill" id="ownerPill"><span class="owner-dot"></span><span id="ownerName">Owner</span></span>
+  </div>
+  <div class="top-actions">
+    <a class="pill-btn accent" id="rdpLinkBtn" href="#" style="display:none"></a>
+    <button type="button" class="pill-btn" id="openBrowserBtn"></button>
+    <div class="lang-toggle">
+      <button type="button" class="lang-btn active" data-lang="en">EN</button>
+      <button type="button" class="lang-btn" data-lang="zh">中文</button>
+    </div>
+  </div>
+</header>
+
+<main class="desk-main">
+  <!-- 1. Ambient Presence Card (Zero Console) -->
+  <section class="presence-card" id="presenceCard">
+    <div class="presence-left">
+      <div class="orb-wrap">
+        <div class="orb-ring"></div>
+        <span id="orbIcon">✦</span>
+      </div>
+      <div class="presence-text">
+        <div class="presence-eyebrow">
+          <span id="eyebrowLabel">LAWRENCE PRESENCE</span>
+          <span class="phase-badge" id="phaseBadge">Ready</span>
+        </div>
+        <div class="presence-headline" id="presenceHeadline">At the desk — all caught up and ready whenever you need.</div>
+        <div class="moments-row" id="momentsRow"></div>
+      </div>
+    </div>
+    <form class="nudge-box" id="nudgeForm">
+      <input type="text" class="nudge-input" id="nudgeInput" />
+      <button type="submit" class="pill-btn primary" id="nudgeBtn"></button>
+    </form>
+  </section>
+
+  <!-- 2. Live Browser Stage (Auto-unfolds when Lawrence uses browser) -->
+  <section class="stage-card" id="stageCard">
+    <div class="stage-chrome">
+      <div class="chrome-left">
+        <span class="live-pill" id="livePill"><span class="live-dot"></span><span id="liveLabel">Live Browser</span></span>
+        <div class="url-bar">
+          <span>🔒</span>
+          <span class="url-title" id="stagePageTitle">Browser</span>
+          <span class="url-addr" id="stagePageUrl"></span>
+        </div>
+      </div>
+      <div class="chrome-actions">
+        <button type="button" class="pill-btn" id="takeoverBtn"></button>
+        <button type="button" class="pill-btn" id="kbdToggleBtn" style="display:none"></button>
+        <button type="button" class="pill-btn primary" id="handbackBtn" style="display:none"></button>
+        <button type="button" class="pill-btn" id="closeBrowserBtn" title="Close"></button>
+      </div>
+    </div>
+
+    <div class="takeover-banner" id="takeoverBanner">
+      <span id="takeoverHint"></span>
+      <button type="button" class="pill-btn" id="exitTakeoverBtn"></button>
+    </div>
+
+    <div class="mobile-kbd-bar" id="mobileKbdBar">
+      <input type="text" id="mobileTypeInput" />
+      <button type="button" class="pill-btn primary" id="mobileSendTextBtn"></button>
+      <button type="button" class="pill-btn" id="mobileEnterBtn">↵ Enter</button>
+    </div>
+
+    <div class="viewport-wrap" id="viewportWrap">
+      <canvas id="browserCanvas" width="1280" height="800" tabindex="0"></canvas>
+      <div class="viewport-placeholder" id="viewportPlaceholder">Connecting to Lawrence's live browser view…</div>
+      <div class="lawrence-cursor" id="lawrenceCursor">
+        <svg class="cursor-arrow" viewBox="0 0 24 24" fill="currentColor"><path d="M4 3l16 7.5-7.2 2.1L10.5 20 4 3z"/></svg>
+        <span class="cursor-tag">✦ Lawrence</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Personal Owner Desk Surface -->
+  <div class="section-head">
+    <span id="deskSurfaceLabel">ON YOUR DESK</span>
+  </div>
+
+  <section class="desk-grid">
+    <!-- Card 1: Upcoming Schedule -->
+    <div class="desk-card">
+      <div class="card-hdr">
+        <div class="card-title-row"><span class="card-ico ico-cal">📅</span><span id="calCardTitle">Today & Upcoming</span></div>
+        <a class="card-link" id="calOpenLink" href="#" style="display:none"></a>
+      </div>
+      <div class="item-list" id="calList"></div>
+    </div>
+
+    <!-- Card 2: Intelligence Briefings -->
+    <div class="desk-card">
+      <div class="card-hdr">
+        <div class="card-title-row"><span class="card-ico ico-sub">🗞️</span><span id="subCardTitle">Latest Briefings</span></div>
+        <a class="card-link" id="subOpenLink" href="#" style="display:none"></a>
+      </div>
+      <div class="item-list" id="subList"></div>
+    </div>
+
+    <!-- Card 3: Active Workspace Documents & Forms -->
+    <div class="desk-card">
+      <div class="card-hdr">
+        <div class="card-title-row"><span class="card-ico ico-doc">📂</span><span id="docCardTitle">Active Files & Forms</span></div>
+      </div>
+      <div class="item-list" id="docList"></div>
+    </div>
+  </section>
+</main>
+
+<!-- Open Browser Modal -->
+<div class="modal-backdrop" id="openUrlModal">
+  <form class="modal-card" id="openUrlForm">
+    <h3 id="modalHeading">Open Webpage on Lawrence's Desk</h3>
+    <input type="text" id="modalUrlInput" placeholder="https://example.com" required />
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="pill-btn" id="modalCancelBtn">Cancel</button>
+      <button type="submit" class="pill-btn primary" id="modalGoBtn">Open</button>
+    </div>
+  </form>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const I18N = {
+    en: {
+      brand: "Lawrence's Desk",
+      rdpBtn: "Remote Desktop ↗",
+      openBrowser: "🌐 Open Webpage",
+      eyebrow: "LAWRENCE AT WORK",
+      phaseIdle: "Ready",
+      phaseBusy: "Focused",
+      phaseBrowsing: "Browsing",
+      nudgePlaceholder: "Leave a note or instruction for Lawrence…",
+      nudgeBtn: "Send",
+      liveBrowser: "Live Browser",
+      inControl: "You're in Control",
+      takeOver: "✋ Take Over",
+      typeBtn: "⌨️ Type",
+      handBack: "✦ Hand Back to Lawrence",
+      closeBrowser: "Hide",
+      takeoverHint: "Control active — sign in, scan QR, or verify on the page, then hand back to Lawrence.",
+      exitTakeover: "Watch Only",
+      typePlaceholder: "Type or paste text into focused field…",
+      sendText: "Insert",
+      connectingView: "Connecting to Lawrence's live browser view…",
+      deskSurface: "ON YOUR DESK",
+      calTitle: "Schedule",
+      subTitle: "Intelligence Briefings",
+      docTitle: "Active Files & Forms",
+      openApp: "Open →",
+      emptyCal: "No upcoming events on your desk yet.",
+      emptySub: "No intelligence briefings published yet.",
+      emptyDoc: "No active documents or pending forms right now.",
+      modalHeading: "Open Webpage on Lawrence's Desk",
+      cancel: "Cancel",
+      open: "Open",
+      sentToast: "Sent to Lawrence",
+      handedBackToast: "Handed back — Lawrence is continuing"
+    },
+    zh: {
+      brand: "Lawrence 的书桌",
+      rdpBtn: "完整远程桌面 ↗",
+      openBrowser: "🌐 打开网页",
+      eyebrow: "LAWRENCE 在场状态",
+      phaseIdle: "待命中",
+      phaseBusy: "专注处理中",
+      phaseBrowsing: "浏览网页中",
+      nudgePlaceholder: "给书桌前的 Lawrence 留句话…",
+      nudgeBtn: "发送",
+      liveBrowser: "浏览器实况",
+      inControl: "你正在接管操作",
+      takeOver: "✋ 我来操作一下",
+      typeBtn: "⌨️ 输入文字",
+      handBack: "✦ 交还给 Lawrence",
+      closeBrowser: "收起",
+      takeoverHint: "已开启临时接管 — 你可直接点击画面、扫码登录或完成验证，完成后点「交还给 Lawrence」。",
+      exitTakeover: "退回观看",
+      typePlaceholder: "输入或粘贴文字到当前网页输入框…",
+      sendText: "填入",
+      connectingView: "正在连接 Lawrence 的实时浏览器画面…",
+      deskSurface: "案头物件（仅你可见）",
+      calTitle: "近期日程",
+      subTitle: "订阅简报",
+      docTitle: "正在跟进的文档与表单",
+      openApp: "打开 →",
+      emptyCal: "案头暂无近期日程安排。",
+      emptySub: "案头暂无已汇总的订阅简报。",
+      emptyDoc: "当前暂无挂载文档或待填表单。",
+      modalHeading: "在 Lawrence 的书桌上打开网页",
+      cancel: "取消",
+      open: "打开",
+      sentToast: "已发给 Lawrence",
+      handedBackToast: "已交还给 Lawrence 继续处理"
+    }
+  };
+
+  const PHASE_ICONS = {
+    idle: "✦",
+    thinking: "💭",
+    reading: "📖",
+    writing: "✍️",
+    searching: "🔎",
+    browsing: "🌐"
+  };
+
+  let lang = localStorage.getItem("lanoffice_app_lang") || "en";
+  if (!I18N[lang]) lang = "en";
+
+  const state = {
+    overview: null,
+    takeover: false,
+    ws: null,
+    wsConnecting: false,
+    deviceWidth: 1280,
+    deviceHeight: 800,
+    hasFrame: false,
+    currentUrl: "",
+    currentTitle: "",
+    h264Decoder: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function apiBase() {
+    const p = location.pathname.replace(/\/+$/, "");
+    return p + "/api";
+  }
+
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  function applyStaticLabels() {
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    document.title = t("brand");
+    $("brandTitle").textContent = t("brand");
+    $("rdpLinkBtn").textContent = t("rdpBtn");
+    $("openBrowserBtn").textContent = t("openBrowser");
+    $("eyebrowLabel").textContent = t("eyebrow");
+    $("nudgeInput").placeholder = t("nudgePlaceholder");
+    $("nudgeBtn").textContent = t("nudgeBtn");
+    $("takeoverBtn").textContent = t("takeOver");
+    $("kbdToggleBtn").textContent = t("typeBtn");
+    $("handbackBtn").textContent = t("handBack");
+    $("closeBrowserBtn").textContent = t("closeBrowser");
+    $("takeoverHint").textContent = t("takeoverHint");
+    $("exitTakeoverBtn").textContent = t("exitTakeover");
+    $("mobileTypeInput").placeholder = t("typePlaceholder");
+    $("mobileSendTextBtn").textContent = t("sendText");
+    if (!state.hasFrame) $("viewportPlaceholder").textContent = t("connectingView");
+    $("deskSurfaceLabel").textContent = t("deskSurface");
+    $("calCardTitle").textContent = t("calTitle");
+    $("subCardTitle").textContent = t("subTitle");
+    $("docCardTitle").textContent = t("docTitle");
+    $("calOpenLink").textContent = t("openApp");
+    $("subOpenLink").textContent = t("openApp");
+    $("modalHeading").textContent = t("modalHeading");
+    $("modalCancelBtn").textContent = t("cancel");
+    $("modalGoBtn").textContent = t("open");
+    document.querySelectorAll(".lang-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.lang === lang);
+    });
+  }
+
+  function renderPresence() {
+    const p = state.overview?.presence || {};
+    const busy = !!p.busy;
+    const phase = p.phase || "idle";
+    $("presenceCard").classList.toggle("busy", busy);
+    $("orbIcon").textContent = PHASE_ICONS[phase] || "✦";
+    $("phaseBadge").textContent = phase === "browsing" ? t("phaseBrowsing") : (busy ? t("phaseBusy") : t("phaseIdle"));
+    const headline = lang === "zh"
+      ? (p.status_zh || "案头一切就绪，随时待命。")
+      : (p.status_en || "At the desk — all caught up and ready whenever you need.");
+    $("presenceHeadline").textContent = headline;
+
+    const moments = Array.isArray(p.recent_moments) ? p.recent_moments : [];
+    const seenMoments = new Set();
+    const uniqueMoments = [];
+    for (const m of moments) {
+      const txt = lang === "zh" ? (m.text_zh || m.text_en) : (m.text_en || m.text_zh);
+      if (!txt || seenMoments.has(txt)) continue;
+      seenMoments.add(txt);
+      uniqueMoments.push({ m, txt });
+      if (uniqueMoments.length >= 4) break;
+    }
+    $("momentsRow").innerHTML = uniqueMoments.map(({ m, txt }) => {
+      const d = m.at_ms ? new Date(m.at_ms) : null;
+      const hm = d ? (String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") + " · ") : "";
+      return `<span class="moment-chip" title="${esc(txt)}">${esc(hm + txt)}</span>`;
+    }).join("");
+
+    updateVirtualCursor();
+  }
+
+  function updateVirtualCursor() {
+    const cur = $("lawrenceCursor");
+    const p = state.overview?.presence || {};
+    const show = !state.takeover && state.hasFrame && (p.phase === "browsing" || p.active_browser);
+    cur.classList.toggle("visible", !!show);
+    if (show) {
+      const spots = {
+        open: [48, 28],
+        type: [44, 38],
+        click: [54, 52],
+        scroll: [62, 60],
+        read: [50, 45]
+      };
+      const [lx, ly] = spots[p.browser_action] || [52, 46];
+      cur.style.left = lx + "%";
+      cur.style.top = ly + "%";
+    }
+  }
+
+  function renderDeskCards() {
+    const ov = state.overview;
+    if (!ov) return;
+
+    $("ownerName").textContent = ov.owner?.display_name || ov.owner?.vault_key || "Owner";
+
+    const rdp = ov.remote_desktop || {};
+    if (rdp.installed && rdp.url) {
+      $("rdpLinkBtn").href = rdp.url;
+      $("rdpLinkBtn").style.display = "inline-flex";
+    } else {
+      $("rdpLinkBtn").style.display = "none";
+    }
+
+    const links = ov.app_links || {};
+    if (links.calendar) {
+      $("calOpenLink").href = links.calendar;
+      $("calOpenLink").style.display = "inline";
+    }
+    if (links.subscriptions) {
+      $("subOpenLink").href = links.subscriptions;
+      $("subOpenLink").style.display = "inline";
+    }
+
+    const items = ov.desk_items || {};
+    const events = Array.isArray(items.events) ? items.events : [];
+    $("calList").innerHTML = events.length
+      ? events.slice(0, 3).map((ev) => {
+          const when = String(ev.start_at || "").replace("T", " ").slice(0, 16);
+          const loc = ev.location ? (" · " + ev.location) : "";
+          return `<a class="desk-item" href="${esc(links.calendar || "#")}">
+            <div class="item-title">${esc(ev.title || "Untitled Event")}</div>
+            <div class="item-sub">${esc(when + loc)}</div>
+          </a>`;
+        }).join("")
+      : `<div class="empty-note">${esc(t("emptyCal"))}</div>`;
+
+    const articles = Array.isArray(items.articles) ? items.articles : [];
+    $("subList").innerHTML = articles.length
+      ? articles.slice(0, 3).map((ar) => {
+          const sum = ar.summary || ar.subtitle || "";
+          return `<a class="desk-item" href="${esc(links.subscriptions || "#")}">
+            <div class="item-title">${esc(ar.title || "Briefing")}</div>
+            <div class="item-sub">${esc(sum)}</div>
+          </a>`;
+        }).join("")
+      : `<div class="empty-note">${esc(t("emptySub"))}</div>`;
+
+    const docs = Array.isArray(items.workspace_docs) ? items.workspace_docs : [];
+    const forms = (Array.isArray(items.forms) ? items.forms : []).filter((f) => f.status !== "submitted");
+    const combined = [];
+    forms.forEach((f) => {
+      const href = links.form ? `${links.form}?id=${encodeURIComponent(f.id)}` : "#";
+      combined.push(`<a class="desk-item" href="${esc(href)}">
+        <div class="item-title">📋 ${esc(f.title || f.id)}</div>
+        <div class="item-sub">${esc(lang === "zh" ? "待填写表单" : "Pending interactive form")}</div>
+      </a>`);
+    });
+    docs.forEach((d) => {
+      const badge = d.family === "office" ? "📄" : "🎨";
+      combined.push(`<a class="desk-item" href="${esc(d.open_url || "#")}" target="_blank" rel="noopener">
+        <div class="item-title">${badge} ${esc(d.title || d.id)}</div>
+        <div class="item-sub">${esc(String(d.kind || "").toUpperCase())}</div>
+      </a>`);
+    });
+    $("docList").innerHTML = combined.length
+      ? combined.slice(0, 4).join("")
+      : `<div class="empty-note">${esc(t("emptyDoc"))}</div>`;
+  }
+
+  function syncStageVisibility() {
+    const b = state.overview?.browser || {};
+    const active = !!b.active;
+    $("stageCard").classList.toggle("open", active);
+    if (active) {
+      state.currentUrl = b.url || state.currentUrl;
+      state.currentTitle = b.title || state.currentTitle || "Browser";
+      $("stagePageTitle").textContent = state.currentTitle;
+      $("stagePageUrl").textContent = state.currentUrl;
+      ensureStreamWS();
+    } else {
+      closeStreamWS();
+      setTakeoverUI(false);
+    }
+  }
+
+  function setTakeoverUI(on) {
+    state.takeover = !!on;
+    $("livePill").classList.toggle("takeover", state.takeover);
+    $("liveLabel").textContent = state.takeover ? t("inControl") : t("liveBrowser");
+    $("takeoverBtn").style.display = state.takeover ? "none" : "inline-flex";
+    $("kbdToggleBtn").style.display = state.takeover ? "inline-flex" : "none";
+    $("handbackBtn").style.display = state.takeover ? "inline-flex" : "none";
+    $("takeoverBanner").classList.toggle("show", state.takeover);
+    if (!state.takeover) $("mobileKbdBar").classList.remove("show");
+    $("viewportWrap").classList.toggle("takeover-active", state.takeover);
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ type: "takeover", enabled: state.takeover }));
+    }
+    if (state.takeover) {
+      $("browserCanvas").focus();
+    }
+    updateVirtualCursor();
+  }
+
+  // Live Browser WebSocket (supports both adaptive JPEG frames & WebCodecs H.264 chunks)
+  function ensureStreamWS() {
+    if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${proto}//${location.host}${apiBase()}/desk/browser/ws`;
+    const ws = new WebSocket(wsUrl);
+    state.ws = ws;
+
+    const canvas = $("browserCanvas");
+    const ctx = canvas.getContext("2d");
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "config", pacing: "ack", maxFps: 14 }));
+      if (state.takeover) {
+        ws.send(JSON.stringify({ type: "takeover", enabled: true }));
+      }
+    };
+
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (!msg || !msg.type) return;
+
+      if (msg.type === "frame" && msg.data) {
+        const meta = msg.metadata || {};
+        if (meta.deviceWidth > 0 && meta.deviceHeight > 0) {
+          state.deviceWidth = meta.deviceWidth;
+          state.deviceHeight = meta.deviceHeight;
+          if (canvas.width !== meta.deviceWidth || canvas.height !== meta.deviceHeight) {
+            canvas.width = meta.deviceWidth;
+            canvas.height = meta.deviceHeight;
+          }
+        }
+        const img = new Image();
+        img.onload = () => {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          if (!state.hasFrame) {
+            state.hasFrame = true;
+            $("viewportPlaceholder").style.display = "none";
+            updateVirtualCursor();
+          }
+          if (ws.readyState === WebSocket.OPEN && typeof msg.seq === "number") {
+            ws.send(JSON.stringify({ type: "ack", seq: msg.seq }));
+          }
+        };
+        img.src = "data:image/jpeg;base64," + msg.data;
+        return;
+      }
+
+      // Reserved WebCodecs H.264 hardware decoder slot
+      if (msg.type === "h264_chunk" && msg.data && typeof window.VideoDecoder === "function") {
+        if (!state.h264Decoder) {
+          state.h264Decoder = new VideoDecoder({
+            output: (vf) => {
+              if (canvas.width !== vf.displayWidth || canvas.height !== vf.displayHeight) {
+                canvas.width = vf.displayWidth;
+                canvas.height = vf.displayHeight;
+              }
+              ctx.drawImage(vf, 0, 0);
+              vf.close();
+              state.hasFrame = true;
+              $("viewportPlaceholder").style.display = "none";
+            },
+            error: () => {}
+          });
+          state.h264Decoder.configure({ codec: msg.codec || "avc1.42E01F", optimizeForLatency: true });
+        }
+        const bin = Uint8Array.from(atob(msg.data), (c) => c.charCodeAt(0));
+        state.h264Decoder.decode(new EncodedVideoChunk({
+          type: msg.key ? "key" : "delta",
+          timestamp: (msg.timestamp || Date.now()) * 1000,
+          data: bin
+        }));
+        return;
+      }
+
+      if (msg.type === "url" && msg.url) {
+        state.currentUrl = msg.url;
+        $("stagePageUrl").textContent = msg.url;
+      } else if (msg.type === "tabs" && Array.isArray(msg.tabs)) {
+        const activeTab = msg.tabs.find((x) => x.active) || msg.tabs[0];
+        if (activeTab) {
+          if (activeTab.title) {
+            state.currentTitle = activeTab.title;
+            $("stagePageTitle").textContent = activeTab.title;
+          }
+          if (activeTab.url) {
+            state.currentUrl = activeTab.url;
+            $("stagePageUrl").textContent = activeTab.url;
+          }
+        }
+      }
+    };
+
+    ws.onclose = () => {
+      if (state.ws === ws) state.ws = null;
+    };
+  }
+
+  function closeStreamWS() {
+    if (state.ws) {
+      try { state.ws.close(); } catch (_) {}
+      state.ws = null;
+    }
+    state.hasFrame = false;
+    $("viewportPlaceholder").style.display = "flex";
+  }
+
+  // Coordinate mapping for human takeover clicks, wheel, and keyboard
+  function canvasCoords(clientX, clientY) {
+    const canvas = $("browserCanvas");
+    const rect = canvas.getBoundingClientRect();
+    const scale = Math.min(rect.width / state.deviceWidth, rect.height / state.deviceHeight);
+    const drawW = state.deviceWidth * scale;
+    const drawH = state.deviceHeight * scale;
+    const offX = rect.left + (rect.width - drawW) / 2;
+    const offY = rect.top + (rect.height - drawH) / 2;
+    const x = Math.round(Math.max(0, Math.min(state.deviceWidth - 1, (clientX - offX) / scale)));
+    const y = Math.round(Math.max(0, Math.min(state.deviceHeight - 1, (clientY - offY) / scale)));
+    return { x, y };
+  }
+
+  function sendWSInput(payload) {
+    if (!state.takeover || !state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+    state.ws.send(JSON.stringify(payload));
+  }
+
+  const canvasEl = $("browserCanvas");
+  canvasEl.addEventListener("mousedown", (e) => {
+    if (!state.takeover) return;
+    canvasEl.focus();
+    const { x, y } = canvasCoords(e.clientX, e.clientY);
+    const btn = e.button === 2 ? "right" : "left";
+    sendWSInput({ type: "input_mouse", eventType: "mouseMoved", x, y });
+    sendWSInput({ type: "input_mouse", eventType: "mousePressed", x, y, button: btn, clickCount: 1 });
+  });
+  canvasEl.addEventListener("mouseup", (e) => {
+    if (!state.takeover) return;
+    const { x, y } = canvasCoords(e.clientX, e.clientY);
+    const btn = e.button === 2 ? "right" : "left";
+    sendWSInput({ type: "input_mouse", eventType: "mouseReleased", x, y, button: btn, clickCount: 1 });
+  });
+  canvasEl.addEventListener("mousemove", (e) => {
+    if (!state.takeover) return;
+    const { x, y } = canvasCoords(e.clientX, e.clientY);
+    sendWSInput({ type: "input_mouse", eventType: "mouseMoved", x, y });
+  });
+  canvasEl.addEventListener("wheel", (e) => {
+    if (!state.takeover) return;
+    e.preventDefault();
+    const { x, y } = canvasCoords(e.clientX, e.clientY);
+    sendWSInput({ type: "input_mouse", eventType: "mouseWheel", x, y, deltaX: Math.round(e.deltaX), deltaY: Math.round(e.deltaY) });
+  }, { passive: false });
+  canvasEl.addEventListener("keydown", (e) => {
+    if (!state.takeover) return;
+    if (e.metaKey && (e.key === "r" || e.key === "l")) return;
+    e.preventDefault();
+    const text = e.key.length === 1 && !e.ctrlKey && !e.metaKey ? e.key : "";
+    sendWSInput({ type: "input_keyboard", eventType: "keyDown", key: e.key, code: e.code, text });
+  });
+  canvasEl.addEventListener("keyup", (e) => {
+    if (!state.takeover) return;
+    e.preventDefault();
+    sendWSInput({ type: "input_keyboard", eventType: "keyUp", key: e.key, code: e.code });
+  });
+
+  // UI Actions
+  document.querySelectorAll(".lang-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      lang = b.dataset.lang;
+      localStorage.setItem("lanoffice_app_lang", lang);
+      applyStaticLabels();
+      renderPresence();
+      renderDeskCards();
+      setTakeoverUI(state.takeover);
+    });
+  });
+
+  $("takeoverBtn").addEventListener("click", () => setTakeoverUI(true));
+  $("exitTakeoverBtn").addEventListener("click", () => setTakeoverUI(false));
+  $("kbdToggleBtn").addEventListener("click", () => {
+    $("mobileKbdBar").classList.toggle("show");
+    if ($("mobileKbdBar").classList.contains("show")) $("mobileTypeInput").focus();
+  });
+
+  $("mobileSendTextBtn").addEventListener("click", () => {
+    const val = $("mobileTypeInput").value;
+    if (!val || !state.takeover) return;
+    for (const ch of val) {
+      sendWSInput({ type: "input_keyboard", eventType: "keyDown", key: ch, text: ch });
+      sendWSInput({ type: "input_keyboard", eventType: "keyUp", key: ch });
+    }
+    $("mobileTypeInput").value = "";
+  });
+  $("mobileEnterBtn").addEventListener("click", () => {
+    sendWSInput({ type: "input_keyboard", eventType: "keyDown", key: "Enter", code: "Enter", text: "\r" });
+    sendWSInput({ type: "input_keyboard", eventType: "keyUp", key: "Enter", code: "Enter" });
+  });
+
+  $("handbackBtn").addEventListener("click", async () => {
+    setTakeoverUI(false);
+    if (window.appRuntime && typeof window.appRuntime.sendToLawrence === "function") {
+      try {
+        await window.appRuntime.sendToLawrence({
+          action: "desk_browser_handback",
+          title: "Browser Sign-In / Verification Completed on Desk",
+          prompt: `I finished interacting with the live browser on Lawrence's Desk (current page: ${state.currentTitle || "page"} — ${state.currentUrl || ""}). Please inspect the current browser session (--session ${state.overview?.browser?.session_name || ""}) and continue the task.`,
+          payload: {
+            session_name: state.overview?.browser?.session_name || "",
+            url: state.currentUrl,
+            title: state.currentTitle
+          }
+        });
+      } catch (_) {}
+    }
+    showToast(t("handedBackToast"));
+  });
+
+  $("closeBrowserBtn").addEventListener("click", async () => {
+    await fetch(`${apiBase()}/desk/browser/close`, { method: "POST" });
+    await refreshOverview();
+  });
+
+  $("openBrowserBtn").addEventListener("click", () => {
+    $("openUrlModal").classList.add("open");
+    setTimeout(() => $("modalUrlInput").focus(), 30);
+  });
+  $("modalCancelBtn").addEventListener("click", () => $("openUrlModal").classList.remove("open"));
+  $("openUrlModal").addEventListener("click", (e) => {
+    if (e.target === $("openUrlModal")) $("openUrlModal").classList.remove("open");
+  });
+  $("openUrlForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const url = $("modalUrlInput").value.trim();
+    if (!url) return;
+    $("modalGoBtn").disabled = true;
+    try {
+      const r = await fetch(`${apiBase()}/desk/browser/open`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url })
+      });
+      if (r.ok) {
+        $("openUrlModal").classList.remove("open");
+        $("modalUrlInput").value = "";
+        await refreshOverview();
+      }
+    } finally {
+      $("modalGoBtn").disabled = false;
+    }
+  });
+
+  $("nudgeForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = $("nudgeInput").value.trim();
+    if (!msg) return;
+    $("nudgeInput").value = "";
+    if (window.appRuntime && typeof window.appRuntime.sendToLawrence === "function") {
+      await window.appRuntime.sendToLawrence({
+        action: "desk_note",
+        title: "Note from Lawrence's Desk",
+        prompt: msg,
+        payload: { note: msg }
+      });
+      showToast(t("sentToast"));
+    }
+  });
+
+  async function refreshOverview() {
+    try {
+      const res = await fetch(`${apiBase()}/desk/overview`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.ok) {
+        state.overview = data;
+        renderPresence();
+        renderDeskCards();
+        syncStageVisibility();
+      }
+    } catch (_) {}
+  }
+
+  function connectVaultSSE() {
+    const es = new EventSource(`${apiBase()}/events?scope=vault`);
+    es.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data || "{}");
+        if (msg.type === "desk_presence" && msg.presence && state.overview) {
+          state.overview.presence = msg.presence;
+          renderPresence();
+          if (msg.presence.active_browser && !state.overview.browser?.active) {
+            refreshOverview();
+          }
+          return;
+        }
+        if (msg.type === "desk_browser" && msg.browser && state.overview) {
+          state.overview.browser = msg.browser;
+          syncStageVisibility();
+          return;
+        }
+        if (msg.type === "data_updated") {
+          refreshOverview();
+        }
+      } catch (_) {}
+    };
+  }
+
+  // Periodic light poll (5s) detects external `agent-browser --session <owner> open` CLI launches immediately
+  setInterval(async () => {
+    try {
+      const r = await fetch(`${apiBase()}/desk/browser/status`);
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d && d.browser && state.overview) {
+        const prev = !!state.overview.browser?.active;
+        const next = !!d.browser.active;
+        state.overview.browser = d.browser;
+        if (prev !== next || (next && d.browser.url !== state.currentUrl)) {
+          syncStageVisibility();
+        }
+      }
+    } catch (_) {}
+  }, 4500);
+
+  applyStaticLabels();
+  refreshOverview();
+  connectVaultSSE();
+})();
+</script>
+</body>
+</html>

@@ -165,11 +165,25 @@ func TestDeriskThemeBridgeChineseChromePatchAndPlainMarkdownIsolation(t *testing
 		`html:root[data-theme][data-al-skin="glass"]`,
 		`id="__agentlite_collab_boot__"`,
 		`/_lan/collab-overlay.js`,
+		`<link rel="stylesheet" href="/_lan/lo-comments.css">`,
+		`<script src="/_lan/lo-comments.js"></script>`,
+		`id="__lanoffice_studio_chrome__"`,
+		`id="__lanoffice_studio_identity__"`,
 		`crypto.randomUUID`,
 	} {
 		if !strings.Contains(injected, want) {
 			t.Fatalf("InjectEditorHTML missing expected 4-skin/collab bridge token %q", want)
 		}
+	}
+	// The shared comment rail replaced the per-editor DOM-patching scripts.
+	for _, gone := range []string{"__lanoffice_studio_mention__", "__lanoffice_studio_comments_polish", "lo-card-fold-btn"} {
+		if strings.Contains(injected, gone) {
+			t.Fatalf("InjectEditorHTML must not contain obsolete comment patch %q", gone)
+		}
+	}
+	// The rail script must load before the editor's own inline code mounts it.
+	if strings.Index(injected, "/_lan/lo-comments.js") > strings.Index(injected, "</head>") {
+		t.Fatalf("shared comment rail must be injected inside <head>")
 	}
 	if strings.Contains(injected, "__AL_CHROME_I18N_OBS__") {
 		t.Fatalf("InjectEditorHTML must not contain obsolete upstream-English MutationObserver dictionary hack")

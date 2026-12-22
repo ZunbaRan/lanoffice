@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<title>Lawrence Remote Desktop · WebRTC H.264</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #FAFAFC;
+  --surface: #FFFFFF;
+  --surface-2: #F1F4F9;
+  --surface-hover: #F5F7FB;
+  --ink: #181B20;
+  --ink-2: #4E545F;
+  --muted: #868D99;
+  --border: #EAECF0;
+  --border-strong: #D5D9E2;
+  --brand: #2563EB;
+  --brand-hover: #1D4ED8;
+  --brand-ink: #FFFFFF;
+  --brand-soft: #EEF4FF;
+  --brand-soft-ink: #1D4ED8;
+  --green: #16A34A;
+  --green-soft: #ECFDF5;
+  --amber: #D97706;
+  --amber-soft: #FFFBEB;
+  --danger: #DC2626;
+  --shadow-stage: 0 18px 44px rgba(15, 23, 42, 0.14);
+  --font: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121317;
+    --surface: #1A1C22;
+    --surface-2: #242730;
+    --surface-hover: #292D38;
+    --ink: #ECEEF3;
+    --ink-2: #B4BAC6;
+    --muted: #7E8594;
+    --border: #282B34;
+    --border-strong: #363A46;
+    --brand: #7CA4FA;
+    --brand-hover: #93B5FC;
+    --brand-ink: #101827;
+    --brand-soft: rgba(124, 164, 250, 0.15);
+    --brand-soft-ink: #93B5FC;
+    --green: #22C55E;
+    --green-soft: rgba(34, 197, 94, 0.15);
+    --amber: #FBBF24;
+    --amber-soft: rgba(251, 191, 36, 0.15);
+    --shadow-stage: 0 22px 56px rgba(0, 0, 0, 0.55);
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font); -webkit-font-smoothing: antialiased;
+}
+button, select, input { font-family: inherit; }
+
+.shell { display: flex; flex-direction: column; height: 100dvh; }
+
+.topbar {
+  height: 54px; min-height: 54px; padding: 0 18px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; }
+.logo {
+  width: 30px; height: 30px; border-radius: 8px;
+  background: var(--brand); color: var(--brand-ink);
+  display: grid; place-items: center; font-size: 15px; font-weight: 700; flex-shrink: 0;
+}
+.brand-title { font-size: 15px; font-weight: 700; }
+.badge-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 10px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600;
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-2);
+  white-space: nowrap;
+}
+.badge-pill.live { background: var(--green-soft); color: var(--green); border-color: transparent; }
+.badge-pill.control { background: var(--amber-soft); color: var(--amber); border-color: transparent; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+.top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.pill-btn {
+  height: 32px; padding: 0 13px; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+  font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;
+  cursor: pointer; text-decoration: none; white-space: nowrap;
+}
+.pill-btn:hover { background: var(--surface-hover); }
+.pill-btn.primary { background: var(--brand); color: var(--brand-ink); border-color: transparent; }
+.pill-btn.primary:hover { background: var(--brand-hover); }
+.select-sm {
+  height: 32px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+  font-size: 12px; font-weight: 600; outline: none;
+}
+
+.lang-toggle {
+  display: inline-flex; border: 1px solid var(--border);
+  border-radius: 8px; overflow: hidden; background: var(--surface);
+}
+.lang-btn {
+  border: 0; background: transparent; padding: 5px 8px;
+  font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap;
+}
+.lang-btn.active { background: var(--ink); color: var(--surface); }
+
+.banner-bar {
+  display: none; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 18px; background: var(--amber-soft); border-bottom: 1px solid var(--border);
+  font-size: 12.5px; color: var(--ink); flex-wrap: wrap;
+}
+.banner-bar.show { display: flex; }
+
+.kbd-bar {
+  display: none; align-items: center; gap: 8px;
+  padding: 7px 18px; background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.kbd-bar.show { display: flex; }
+.kbd-bar input {
+  flex: 1; height: 32px; padding: 0 11px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink); font-size: 13px;
+}
+
+.stage-wrap {
+  flex: 1; min-height: 0; padding: 14px 18px 18px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.video-frame {
+  position: relative; width: 100%; height: 100%; max-width: 1440px;
+  background: #0B0D12; border-radius: 14px; border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-stage); overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+}
+.video-frame.takeover-active { outline: 2px solid var(--amber); outline-offset: -2px; cursor: crosshair; }
+#rdpVideo {
+  width: 100%; height: 100%; object-fit: contain; display: block; outline: none;
+}
+.overlay-msg {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px;
+  color: #CBD5E1; font-size: 13.5px; text-align: center; padding: 20px;
+  background: rgba(11, 13, 18, 0.72);
+}
+.note-strip {
+  font-size: 11.5px; color: var(--muted); margin-top: 8px; text-align: center;
+}
+
+.toast {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+  background: #181B20; color: #FFFFFF; padding: 8px 15px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 500; z-index: 90; display: none; white-space: nowrap;
+}
+.toast.show { display: block; }
+
+@media (max-width: 768px) {
+  .topbar { padding: 0 10px; }
+  .hide-mobile { display: none !important; }
+  .stage-wrap { padding: 8px; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">🖥️</div>
+      <span class="brand-title" id="brandTitle">Remote Desktop</span>
+      <span class="badge-pill live" id="connBadge"><span class="dot"></span><span id="connText">Connecting…</span></span>
+      <span class="badge-pill hide-mobile" id="codecBadge">WebRTC · H.264</span>
+    </div>
+
+    <div class="top-actions">
+      <select class="select-sm" id="screenSelect" style="display:none"></select>
+      <a class="pill-btn hide-mobile" id="deskBackLink" href="#"></a>
+      <button type="button" class="pill-btn" id="takeoverBtn"></button>
+      <button type="button" class="pill-btn" id="kbdBtn" style="display:none"></button>
+      <button type="button" class="pill-btn primary" id="handbackBtn" style="display:none"></button>
+      <button type="button" class="pill-btn" id="fullscreenBtn" title="Fullscreen">⛶</button>
+      <div class="lang-toggle">
+        <button type="button" class="lang-btn active" data-lang="en">EN</button>
+        <button type="button" class="lang-btn" data-lang="zh">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="banner-bar" id="takeoverBanner">
+    <span id="takeoverHint"></span>
+    <button type="button" class="pill-btn" id="watchOnlyBtn"></button>
+  </div>
+
+  <div class="kbd-bar" id="kbdBar">
+    <input type="text" id="textInput" />
+    <button type="button" class="pill-btn primary" id="sendTextBtn"></button>
+    <button type="button" class="pill-btn" id="sendEnterBtn">↵ Enter</button>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="video-frame" id="videoFrame">
+      <video id="rdpVideo" autoplay playsinline muted tabindex="0"></video>
+      <div class="overlay-msg" id="overlayMsg">
+        <div id="overlayText">Negotiating WebRTC H.264 video stream…</div>
+        <button type="button" class="pill-btn primary" id="retryBtn" style="display:none">Reconnect</button>
+      </div>
+    </div>
+    <div class="note-strip" id="noteStrip"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const I18N = {
+    en: {
+      brand: "Remote Desktop",
+      connecting: "Connecting…",
+      live: "Live · H.264",
+      inControl: "In Control",
+      deskLink: "✦ Lawrence's Desk",
+      takeOver: "✋ Take Over",
+      typeBtn: "⌨️ Type",
+      handBack: "✦ Hand Back to Lawrence",
+      takeoverHint: "Remote input active — mouse & keyboard stream over WebRTC DataChannel. Hand back when ready.",
+      watchOnly: "Watch Only",
+      typePlaceholder: "Type or paste text to send to desktop…",
+      sendText: "Send",
+      negotiating: "Negotiating WebRTC H.264 video stream…",
+      reconnect: "Reconnect",
+      handedBack: "Handed back to Lawrence"
+    },
+    zh: {
+      brand: "Lawrence 远程桌面",
+      connecting: "连接中…",
+      live: "实况 · H.264",
+      inControl: "正在接管键鼠",
+      deskLink: "✦ 返回书桌",
+      takeOver: "✋ 我来操作一下",
+      typeBtn: "⌨️ 输入文字",
+      handBack: "✦ 交还给 Lawrence",
+      takeoverHint: "已开启键鼠控制（WebRTC DataChannel 直连）— 操作完成后点右侧「交还给 Lawrence」。",
+      watchOnly: "退回观看",
+      typePlaceholder: "输入或粘贴文字发送到远程桌面…",
+      sendText: "发送",
+      negotiating: "正在建立 WebRTC H.264 实时视频流…",
+      reconnect: "重新连接",
+      handedBack: "已交还给 Lawrence 继续操作"
+    }
+  };
+
+  let lang = localStorage.getItem("lanoffice_app_lang") || "en";
+  if (!I18N[lang]) lang = "en";
+
+  const state = {
+    pc: null,
+    dc: null,
+    takeover: false,
+    connected: false,
+    status: null,
+    statsTimer: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
+
+  function apiBase() {
+    const p = location.pathname.replace(/\/+$/, "");
+    return p + "/api/rdp";
+  }
+
+  function siblingDeskHref() {
+    return location.pathname.replace(/\/remote-desktop\/?$/, "/desk");
+  }
+
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  function applyLabels() {
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    document.title = t("brand") + " · WebRTC H.264";
+    $("brandTitle").textContent = t("brand");
+    $("deskBackLink").href = siblingDeskHref();
+    $("deskBackLink").textContent = t("deskLink");
+    $("takeoverBtn").textContent = t("takeOver");
+    $("kbdBtn").textContent = t("typeBtn");
+    $("handbackBtn").textContent = t("handBack");
+    $("takeoverHint").textContent = t("takeoverHint");
+    $("watchOnlyBtn").textContent = t("watchOnly");
+    $("textInput").placeholder = t("typePlaceholder");
+    $("sendTextBtn").textContent = t("sendText");
+    $("retryBtn").textContent = t("reconnect");
+    $("connText").textContent = state.takeover ? t("inControl") : (state.connected ? t("live") : t("connecting"));
+    $("connBadge").className = "badge-pill " + (state.takeover ? "control" : "live");
+    document.querySelectorAll(".lang-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.lang === lang);
+    });
+  }
+
+  function setTakeover(on) {
+    state.takeover = !!on;
+    $("takeoverBtn").style.display = state.takeover ? "none" : "inline-flex";
+    $("kbdBtn").style.display = state.takeover ? "inline-flex" : "none";
+    $("handbackBtn").style.display = state.takeover ? "inline-flex" : "none";
+    $("takeoverBanner").classList.toggle("show", state.takeover);
+    if (!state.takeover) $("kbdBar").classList.remove("show");
+    $("videoFrame").classList.toggle("takeover-active", state.takeover);
+    if (state.dc && state.dc.readyState === "open") {
+      state.dc.send(JSON.stringify({ type: "takeover", enabled: state.takeover }));
+    }
+    if (state.takeover) $("rdpVideo").focus();
+    applyLabels();
+  }
+
+  function renderStatusMeta(st) {
+    if (!st) return;
+    state.status = st;
+    const screens = Array.isArray(st.screens) ? st.screens : [];
+    const sel = $("screenSelect");
+    if (screens.length > 1) {
+      sel.style.display = "inline-block";
+      sel.innerHTML = screens.map((s) =>
+        `<option value="${s.index}" ${s.index === st.selected_screen ? "selected" : ""}>${s.label}</option>`
+      ).join("");
+    } else {
+      sel.style.display = "none";
+    }
+    const parts = [];
+    if (st.owner_name) parts.push(`Owner: ${st.owner_name}`);
+    if (st.display) parts.push(`Display ${st.display}`);
+    if (st.encoder) parts.push(st.encoder);
+    if (st.capture_note) parts.push(st.capture_note);
+    $("noteStrip").textContent = parts.join(" · ");
+  }
+
+  async function connectWebRTC(screenIndex) {
+    cleanupPC();
+    $("overlayMsg").style.display = "flex";
+    $("overlayText").textContent = t("negotiating");
+    $("retryBtn").style.display = "none";
+    state.connected = false;
+    applyLabels();
+
+    try {
+      const pc = new RTCPeerConnection({ iceServers: [] });
+      state.pc = pc;
+
+      pc.addTransceiver("video", { direction: "recvonly" });
+      const dc = pc.createDataChannel("input", { ordered: true });
+      state.dc = dc;
+      dc.onopen = () => {
+        if (state.takeover) {
+          dc.send(JSON.stringify({ type: "takeover", enabled: true }));
+        }
+      };
+
+      pc.ontrack = (ev) => {
+        const video = $("rdpVideo");
+        if (ev.streams && ev.streams[0]) {
+          video.srcObject = ev.streams[0];
+        } else {
+          const ms = new MediaStream([ev.track]);
+          video.srcObject = ms;
+        }
+        video.play().catch(() => {});
+      };
+
+      $("rdpVideo").onloadeddata = () => {
+        state.connected = true;
+        $("overlayMsg").style.display = "none";
+        applyLabels();
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "connected") {
+          state.connected = true;
+          applyLabels();
+        } else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+          state.connected = false;
+          $("overlayMsg").style.display = "flex";
+          $("overlayText").textContent = "Connection interrupted.";
+          $("retryBtn").style.display = "inline-flex";
+          applyLabels();
+        }
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await waitIceGathering(pc, 1500);
+
+      const body = { sdp: pc.localDescription.sdp, type: "offer" };
+      if (typeof screenIndex === "number") body.screen_index = screenIndex;
+
+      const res = await fetch(`${apiBase()}/offer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || ("HTTP " + res.status));
+      }
+      renderStatusMeta(data.status);
+      await pc.setRemoteDescription({ type: "answer", sdp: data.sdp });
+      startStatsLoop(pc);
+    } catch (err) {
+      $("overlayMsg").style.display = "flex";
+      $("overlayText").textContent = String(err.message || err);
+      $("retryBtn").style.display = "inline-flex";
+    }
+  }
+
+  function waitIceGathering(pc, timeoutMs) {
+    if (pc.iceGatheringState === "complete") return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, timeoutMs);
+      pc.addEventListener("icegatheringstatechange", function check() {
+        if (pc.iceGatheringState === "complete") {
+          clearTimeout(timer);
+          pc.removeEventListener("icegatheringstatechange", check);
+          resolve();
+        }
+      });
+    });
+  }
+
+  function startStatsLoop(pc) {
+    clearInterval(state.statsTimer);
+    let lastBytes = 0;
+    let lastTs = 0;
+    state.statsTimer = setInterval(async () => {
+      if (state.pc !== pc) return;
+      try {
+        const stats = await pc.getStats();
+        let fps = 0, w = 0, h = 0, kbps = 0, proto = "";
+        stats.forEach((r) => {
+          if (r.type === "inbound-rtp" && r.kind === "video") {
+            fps = Math.round(r.framesPerSecond || 0);
+            w = r.frameWidth || 0;
+            h = r.frameHeight || 0;
+            if (lastTs > 0 && r.timestamp > lastTs && r.bytesReceived >= lastBytes) {
+              kbps = Math.round(((r.bytesReceived - lastBytes) * 8) / (r.timestamp - lastTs));
+            }
+            lastBytes = r.bytesReceived || 0;
+            lastTs = r.timestamp || 0;
+          }
+          if (r.type === "candidate-pair" && r.state === "succeeded" && r.nominated) {
+            const loc = stats.get(r.localCandidateId);
+            if (loc && loc.protocol) proto = String(loc.protocol).toUpperCase();
+          }
+        });
+        const chunks = ["WebRTC · H.264"];
+        if (proto) chunks.push(proto);
+        if (w && h) chunks.push(`${w}×${h}`);
+        if (fps) chunks.push(`${fps} fps`);
+        if (kbps > 0) chunks.push(`${kbps} kbps`);
+        $("codecBadge").textContent = chunks.join(" · ");
+      } catch (_) {}
+    }, 2000);
+  }
+
+  function cleanupPC() {
+    clearInterval(state.statsTimer);
+    if (state.dc) { try { state.dc.close(); } catch (_) {} state.dc = null; }
+    if (state.pc) { try { state.pc.close(); } catch (_) {} state.pc = null; }
+  }
+
+  function normVideoCoords(clientX, clientY) {
+    const v = $("rdpVideo");
+    const rect = v.getBoundingClientRect();
+    const vw = v.videoWidth || 1280;
+    const vh = v.videoHeight || 800;
+    const scale = Math.min(rect.width / vw, rect.height / vh);
+    const dw = vw * scale;
+    const dh = vh * scale;
+    const ox = rect.left + (rect.width - dw) / 2;
+    const oy = rect.top + (rect.height - dh) / 2;
+    return {
+      nx: Math.max(0, Math.min(1, (clientX - ox) / Math.max(1, dw))),
+      ny: Math.max(0, Math.min(1, (clientY - oy) / Math.max(1, dh)))
+    };
+  }
+
+  function sendDC(obj) {
+    if (!state.takeover || !state.dc || state.dc.readyState !== "open") return;
+    state.dc.send(JSON.stringify(obj));
+  }
+
+  const vid = $("rdpVideo");
+  vid.addEventListener("mousemove", (e) => {
+    if (!state.takeover) return;
+    const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
+    sendDC({ type: "mousemove", nx, ny });
+  });
+  vid.addEventListener("mousedown", (e) => {
+    if (!state.takeover) return;
+    vid.focus();
+    const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
+    sendDC({ type: "mousedown", nx, ny, button: e.button });
+  });
+  vid.addEventListener("mouseup", (e) => {
+    if (!state.takeover) return;
+    const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
+    sendDC({ type: "mouseup", nx, ny, button: e.button });
+  });
+  vid.addEventListener("contextmenu", (e) => {
+    if (state.takeover) e.preventDefault();
+  });
+  vid.addEventListener("wheel", (e) => {
+    if (!state.takeover) return;
+    e.preventDefault();
+    const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
+    sendDC({ type: "wheel", nx, ny, dy: e.deltaY });
+  }, { passive: false });
+  vid.addEventListener("keydown", (e) => {
+    if (!state.takeover) return;
+    if (e.metaKey && (e.key === "r" || e.key === "l")) return;
+    e.preventDefault();
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+      sendDC({ type: "type", text: e.key });
+    } else {
+      sendDC({ type: "keydown", key: e.key });
+    }
+  });
+
+  document.querySelectorAll(".lang-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      lang = b.dataset.lang;
+      localStorage.setItem("lanoffice_app_lang", lang);
+      applyLabels();
+    });
+  });
+
+  $("takeoverBtn").addEventListener("click", () => setTakeover(true));
+  $("watchOnlyBtn").addEventListener("click", () => setTakeover(false));
+  $("kbdBtn").addEventListener("click", () => {
+    $("kbdBar").classList.toggle("show");
+    if ($("kbdBar").classList.contains("show")) $("textInput").focus();
+  });
+  $("sendTextBtn").addEventListener("click", () => {
+    const val = $("textInput").value;
+    if (!val) return;
+    sendDC({ type: "type", text: val });
+    $("textInput").value = "";
+  });
+  $("sendEnterBtn").addEventListener("click", () => sendDC({ type: "keydown", key: "Enter" }));
+  $("retryBtn").addEventListener("click", () => connectWebRTC());
+  $("screenSelect").addEventListener("change", (e) => {
+    connectWebRTC(parseInt(e.target.value, 10));
+  });
+  $("fullscreenBtn").addEventListener("click", () => {
+    const f = $("videoFrame");
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (f.requestFullscreen) f.requestFullscreen();
+  });
+
+  $("handbackBtn").addEventListener("click", async () => {
+    setTakeover(false);
+    if (window.appRuntime && typeof window.appRuntime.sendToLawrence === "function") {
+      try {
+        await window.appRuntime.sendToLawrence({
+          action: "remote_desktop_handback",
+          title: "Remote Desktop Action Completed",
+          prompt: "I completed my interaction on the Remote Desktop. Please inspect the current desktop state and continue.",
+          payload: { display: state.status?.display || "" }
+        });
+      } catch (_) {}
+    }
+    showToast(t("handedBack"));
+  });
+
+  applyLabels();
+  connectWebRTC();
+})();
+</script>
+</body>
+</html>

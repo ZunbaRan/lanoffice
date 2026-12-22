@@ -1,0 +1,10 @@
+{
+  "id": "desk",
+  "skill_id": "app-desk",
+  "title_en": "Lawrence's Desk",
+  "title_zh": "Lawrence 的书桌",
+  "description_en": "Personal live desk view to see what Lawrence is doing for you, watch live browser sessions with one-click QR/login takeover, and browse your desk items.",
+  "description_zh": "看见你的专属 Lawrence 正在忙什么：人话在场状态、个人案头物件、打开浏览器时的实况画面与一键扫码接管。",
+  "icon": "✦",
+  "version": "1.0.0"
+}

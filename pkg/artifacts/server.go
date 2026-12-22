@@ -738,6 +738,38 @@ func (s *Server) ListOpen() []OpenResult {
 	return out
 }
 
+// HubSignals reports the lightweight collaboration signals a workbench card shows
+// for an open artifact: open comment threads, threads still waiting on the Agent,
+// and the most recent modification time of the artifact folder's top-level files.
+func (s *Server) HubSignals(id string) (openComments, awaitingAgent int, updatedAtMs int64) {
+	art, ok := s.GetByID(id)
+	if !ok || art == nil {
+		return 0, 0, 0
+	}
+	if art.Comments != nil {
+		for _, t := range art.Comments.List(false) {
+			if t.Status == "resolved" {
+				continue
+			}
+			openComments++
+			if t.Agent != nil && t.Agent.Status == "delivered" && len(t.Messages) > 0 &&
+				t.Messages[len(t.Messages)-1].Author.Kind != "agent" {
+				awaitingAgent++
+			}
+		}
+	}
+	if entries, err := os.ReadDir(art.Root); err == nil {
+		for _, e := range entries {
+			if info, err := e.Info(); err == nil && !info.IsDir() {
+				if ms := info.ModTime().UnixMilli(); ms > updatedAtMs {
+					updatedAtMs = ms
+				}
+			}
+		}
+	}
+	return openComments, awaitingAgent, updatedAtMs
+}
+
 func (s *Server) GetByRoot(root string) (*OpenArtifact, bool) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
@@ -1512,16 +1544,9 @@ func (s *Server) dispatchHTTP(w http.ResponseWriter, r *http.Request, isLANListe
 		}
 	}
 
-	// 0. Multiplayer cursor & AI Agent trajectory overlay JS SDK: `/_lan/collab-overlay.js`
-	if rawPath == "_lan/collab-overlay.js" {
-		js := lanhub.CollabOverlayJS()
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.WriteHeader(http.StatusOK)
-		if r.Method != http.MethodHead {
-			_, _ = io.WriteString(w, js)
-		}
+	// 0. Shared `/_lan/*` front-end assets: multiplayer cursor & AI Agent trajectory
+	// overlay SDK (`collab-overlay.js`) and the unified comment rail (`lo-comments.js|css`).
+	if lanhub.ServeSharedAsset(w, r, rawPath) {
 		return nil
 	}
 
@@ -2340,11 +2365,12 @@ func (s *Server) handlePageAPI(art *OpenArtifact, route string, w http.ResponseW
 			return newHTTPError(405, "invalid", "POST only.", nil)
 		}
 		var body struct {
-			ThreadID   string         `json:"threadId"`
-			Text       string         `json:"text"`
-			To         []string       `json:"to"`
-			Assignee   *string        `json:"assignee"`
-			Annotation map[string]any `json:"annotation"`
+			ThreadID   string           `json:"threadId"`
+			Text       string           `json:"text"`
+			To         []string         `json:"to"`
+			Assignee   *string          `json:"assignee"`
+			Annotation map[string]any   `json:"annotation"`
+			ReplyTo    *CommentReplyRef `json:"replyTo"`
 		}
 		if err := readJSONBody(r, 20<<20, &body); err != nil {
 			return err
@@ -2355,7 +2381,7 @@ func (s *Server) handlePageAPI(art *OpenArtifact, route string, w http.ResponseW
 			_, aName, _ := agentIdentityForViewer(r, viewer)
 			author = CommentAuthor{Kind: "agent", Name: strings.TrimSpace(strings.TrimPrefix(aName, "✦"))}
 		}
-		thread, err := art.Comments.Reply(body.ThreadID, body.Text, author, body.To, body.Assignee, body.Annotation, false)
+		thread, err := art.Comments.ReplyTo(body.ThreadID, body.Text, author, body.To, body.Assignee, body.Annotation, false, body.ReplyTo)
 		if err != nil {
 			return err
 		}

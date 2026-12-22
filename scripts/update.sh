@@ -134,9 +134,15 @@ if command -v go >/dev/null 2>&1 && (cd "${SRC_DIR}" && GOTOOLCHAIN=auto ./scrip
 
   ln -sf "${SRC_DIR}/bin/lanoffice" "${BIN_DIR}/lanoffice"
   ln -sf "${SRC_DIR}/bin/artifacts-app" "${BIN_DIR}/artifacts-app"
+  if [[ -x "${SRC_DIR}/bin/remote-desktop" ]]; then
+    ln -sf "${SRC_DIR}/bin/remote-desktop" "${BIN_DIR}/remote-desktop"
+  fi
   if [[ -d "${LAWRENCE_BIN_DIR}" ]]; then
     ln -sf "${SRC_DIR}/bin/lanoffice" "${LAWRENCE_BIN_DIR}/lanoffice"
     ln -sf "${SRC_DIR}/bin/artifacts-app" "${LAWRENCE_BIN_DIR}/artifacts-app"
+    if [[ -x "${SRC_DIR}/bin/remote-desktop" ]]; then
+      ln -sf "${SRC_DIR}/bin/remote-desktop" "${LAWRENCE_BIN_DIR}/remote-desktop"
+    fi
   fi
   if [[ -d "${SRC_DIR}/web/office-dist" && -f "${SRC_DIR}/web/office-dist/docs/index.html" ]]; then
     rm -rf "${STATE_DIR}/office-dist"
@@ -148,7 +154,7 @@ else
 fi
 
 # 4. Refresh ONLY currently installed skills (preserving independent skill choices)
-ALL_SKILLS=("lanoffice" "app-calendar" "app-subscriptions" "app-form")
+ALL_SKILLS=("lanoffice" "app-calendar" "app-subscriptions" "app-form" "app-desk" "app-remote-desktop")
 SYNCED_SKILLS=()
 
 sync_skill_dir() {
@@ -188,6 +194,7 @@ fi
 # 5. Hot-restart running singleton daemon so embedded UI & runtime changes take effect immediately
 if [[ "${WAS_RUNNING}" -eq 1 && "${NO_RESTART}" -eq 0 ]]; then
   echo "[lanoffice-update] Restarting active LanOffice singleton daemon (preserving all Vaults & workspaces)..."
+  pkill -f "remote-desktop serve" >/dev/null 2>&1 || true
   "${BIN_DIR}/lanoffice" stop >/dev/null 2>&1 || true
   "${BIN_DIR}/lanoffice" ensure
 else

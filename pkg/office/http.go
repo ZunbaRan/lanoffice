@@ -694,7 +694,7 @@ func (svc *Service) handleOfficeSPA(w http.ResponseWriter, r *http.Request) {
 			bridgeScript = "rpc-bridge.js"
 		}
 		inject := fmt.Sprintf(
-			`<script src="/office/bridge/lan-polyfills.js"></script><script>window.__LANOFFICE_APP__=%q;</script><script src="/_lan/collab-overlay.js"></script><script src="/office/bridge/%s"></script><script src="/office/bridge/lan-collab.js"></script>`,
+			`<script src="/office/bridge/lan-polyfills.js"></script><script>window.__LANOFFICE_APP__=%q;</script><script src="/_lan/collab-overlay.js"></script><link rel="stylesheet" href="/_lan/lo-comments.css"><script src="/_lan/lo-comments.js"></script><script src="/office/bridge/%s"></script><script src="/office/bridge/lan-collab.js"></script>`,
 			app, bridgeScript,
 		)
 		if idx := strings.Index(html, `<head>`); idx >= 0 {

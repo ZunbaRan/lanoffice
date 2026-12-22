@@ -428,10 +428,7 @@ func (h *Hub) httpHandler() http.Handler {
 			return
 		}
 		p := strings.TrimPrefix(r.URL.Path, "/")
-		if p == "_lan/collab-overlay.js" {
-			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(CollabOverlayJS()))
+		if ServeSharedAsset(w, r, p) {
 			return
 		}
 		if p == "rooms" && r.Method == http.MethodGet {

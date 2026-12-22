@@ -14,5 +14,8 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ./bin/lanoffice ./cmd/lanof
 echo "[build] Building artifacts-app CLI -> ./bin/artifacts-app"
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ./bin/artifacts-app ./cmd/artifacts-app
 
-ls -lh ./bin/lanoffice ./bin/artifacts-app
+echo "[build] Building remote-desktop WebRTC H.264 CLI -> ./bin/remote-desktop"
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ./bin/remote-desktop ./cmd/remote-desktop
+
+ls -lh ./bin/lanoffice ./bin/artifacts-app ./bin/remote-desktop
 echo "[build] Done! Run './bin/lanoffice ensure' or './bin/artifacts-app ensure' to start the shared singleton daemon."
