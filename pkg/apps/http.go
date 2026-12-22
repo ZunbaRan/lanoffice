@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -81,14 +83,48 @@ func (svc *Service) handleResolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ev := strings.TrimSpace(ctx.ExplicitVault); ev != "" {
-		if existing, ok := svc.Store.VaultByKey(ev); ok {
-			writeJSON(w, http.StatusOK, svc.buildVaultEnvelope(existing))
-			return
-		}
+		meta := svc.resolveExplicitVault(ev, ctx)
+		writeJSON(w, http.StatusOK, svc.buildVaultEnvelope(meta))
+		return
 	}
 	resolved := svc.Resolver.Resolve(ctx)
 	meta := svc.Store.EnsureVault(resolved)
 	writeJSON(w, http.StatusOK, svc.buildVaultEnvelope(meta))
+}
+
+// resolveExplicitVault ensures that if a caller passes a legacy `contact-<id>` vault key
+// after that contact has been assigned a whitelist `lawrence_owner`, it transparently
+// redirects and merges into `owner-<name>` instead of resurrecting a duplicate `contact-<id>` directory.
+func (svc *Service) resolveExplicitVault(vaultKey string, ctx CallerContext) VaultMeta {
+	vk := strings.TrimSpace(vaultKey)
+	if strings.HasPrefix(vk, "contact-") {
+		if cid, err := strconv.Atoi(strings.TrimPrefix(vk, "contact-")); err == nil && cid > 0 {
+			c := ctx
+			c.ExplicitVault = ""
+			c.ExplicitOwner = ""
+			c.ContactID = cid
+			res := svc.Resolver.Resolve(c)
+			if res.Kind == "owner" && res.VaultKey != vk {
+				meta := svc.Store.EnsureVault(res)
+				_ = os.RemoveAll(filepath.Join(svc.Store.RootDir(), vk))
+				return meta
+			}
+		}
+	}
+	if existing, ok := svc.Store.VaultByKey(vk); ok {
+		return existing
+	}
+	return svc.Store.EnsureVault(ResolvedIdentity{
+		VaultKey:    vk,
+		Kind:        "owner",
+		DisplayName: vk,
+		Binding: SessionBinding{
+			ThreadID:     ctx.ThreadID,
+			ContactID:    ctx.ContactID,
+			WorkspaceDir: ctx.WorkspaceDir,
+			SessionID:    ctx.SessionID,
+		},
+	})
 }
 
 func (svc *Service) buildVaultEnvelope(meta VaultMeta) map[string]any {
@@ -167,14 +203,7 @@ func (svc *Service) handleVaultMgmt(w http.ResponseWriter, r *http.Request) {
 	}
 	vaultKey := parts[0]
 	appID := parts[2]
-	meta, ok := svc.Store.VaultByKey(vaultKey)
-	if !ok {
-		meta = svc.Store.EnsureVault(ResolvedIdentity{
-			VaultKey:    vaultKey,
-			Kind:        "owner",
-			DisplayName: vaultKey,
-		})
-	}
+	meta := svc.resolveExplicitVault(vaultKey, CallerContext{})
 	manifest, ok := svc.Registry.Get(appID)
 	if !ok {
 		// Allow headless CLI writes into an app namespace even before UI is registered

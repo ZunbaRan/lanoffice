@@ -98,6 +98,7 @@ ln -sf ~/.lanoffice-src/bin/lanoffice ~/.local/bin/lanoffice
 2. Save the form and generate its direct personal link:
 
 ```bash
+# Omit --vault in normal chat turns so artifacts-app automatically resolves the user's unified whitelist owner vault!
 artifacts-app col upsert --app form --col forms --prepend --file "$(pwd)/.tmp_form.json"
 rm -f "$(pwd)/.tmp_form.json"
 
