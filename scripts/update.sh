@@ -123,11 +123,8 @@ else
   git clone "https://github.com/${REPO}.git" "${SRC_DIR}"
 fi
 
-# 3. Build binaries (or fall back to prebuilt release assets if Go is unavailable)
-if command -v go >/dev/null 2>&1; then
-  echo "[lanoffice-update] Rebuilding Go binaries from ${SRC_DIR}..."
-  (cd "${SRC_DIR}" && ./scripts/build.sh)
-
+# 3. Build binaries (or fall back to prebuilt release assets if Go is unavailable or older than go.mod)
+if command -v go >/dev/null 2>&1 && (cd "${SRC_DIR}" && GOTOOLCHAIN=auto ./scripts/build.sh); then
   if [[ "${REBUILD_OFFICE}" -eq 1 || ! -f "${SRC_DIR}/web/office-dist/docs/index.html" ]]; then
     if command -v node >/dev/null 2>&1 && [[ -x "${SRC_DIR}/scripts/build-office.sh" ]]; then
       echo "[lanoffice-update] Building GenOffice web renderers..."
@@ -146,7 +143,7 @@ if command -v go >/dev/null 2>&1; then
     ln -sf "${SRC_DIR}/web/office-dist" "${STATE_DIR}/office-dist"
   fi
 else
-  echo "[lanoffice-update] Go toolchain not found; running prebuilt release installer..."
+  echo "[lanoffice-update] Local Go build unavailable or failed; running prebuilt release installer..."
   LANOFFICE_REPO="${REPO}" bash "${SRC_DIR}/scripts/install.sh"
 fi
 
