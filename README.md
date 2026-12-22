@@ -84,6 +84,8 @@ npx skills add ZunbaRan/lanoffice --skill lanoffice
 npx skills add ZunbaRan/lanoffice --skill app-calendar
 npx skills add ZunbaRan/lanoffice --skill app-subscriptions
 npx skills add ZunbaRan/lanoffice --skill app-form
+npx skills add ZunbaRan/lanoffice --skill app-desk
+npx skills add ZunbaRan/lanoffice --skill app-remote-desktop
 ```
 
 ### 3. Build Local Runtime Binaries From Source (macOS / Linux)
@@ -97,6 +99,7 @@ cd ~/.lanoffice-src
 mkdir -p ~/.local/bin ~/.lanoffice
 ln -sf ~/.lanoffice-src/bin/lanoffice ~/.local/bin/lanoffice
 ln -sf ~/.lanoffice-src/bin/artifacts-app ~/.local/bin/artifacts-app
+ln -sf ~/.lanoffice-src/bin/remote-desktop ~/.local/bin/remote-desktop
 rm -rf ~/.lanoffice/office-dist && ln -sf ~/.lanoffice-src/web/office-dist ~/.lanoffice/office-dist
 ```
 
@@ -127,6 +130,8 @@ lawrence skill install ZunbaRan/lanoffice --skillId lanoffice --scope global --f
 lawrence skill install ZunbaRan/lanoffice --skillId app-calendar --scope global --force
 lawrence skill install ZunbaRan/lanoffice --skillId app-subscriptions --scope global --force
 lawrence skill install ZunbaRan/lanoffice --skillId app-form --scope global --force
+lawrence skill install ZunbaRan/lanoffice --skillId app-desk --scope global --force
+lawrence skill install ZunbaRan/lanoffice --skillId app-remote-desktop --scope global --force
 ```
 
 ---

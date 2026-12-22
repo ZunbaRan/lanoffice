@@ -49,9 +49,15 @@ if curl -fsSL "${BASE_URL}/lanoffice-${OS}-${ARCH}" -o "${TMP_DIR}/lanoffice" \
   rm -f "${BIN_DIR}/lanoffice" "${BIN_DIR}/artifacts-app"
   mv "${TMP_DIR}/lanoffice" "${BIN_DIR}/lanoffice"
   mv "${TMP_DIR}/artifacts-app" "${BIN_DIR}/artifacts-app"
+  if curl -fsSL "${BASE_URL}/remote-desktop-${OS}-${ARCH}" -o "${TMP_DIR}/remote-desktop" 2>/dev/null; then
+    chmod +x "${TMP_DIR}/remote-desktop"
+    rm -f "${BIN_DIR}/remote-desktop"
+    mv "${TMP_DIR}/remote-desktop" "${BIN_DIR}/remote-desktop"
+  fi
   if [[ -d "${HOME}/.lawrence/bin" ]]; then
     ln -sf "${BIN_DIR}/lanoffice" "${HOME}/.lawrence/bin/lanoffice"
     ln -sf "${BIN_DIR}/artifacts-app" "${HOME}/.lawrence/bin/artifacts-app"
+    [[ -x "${BIN_DIR}/remote-desktop" ]] && ln -sf "${BIN_DIR}/remote-desktop" "${HOME}/.lawrence/bin/remote-desktop"
   fi
 
   rm -rf "${STATE_DIR}/office-dist"
