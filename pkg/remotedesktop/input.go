@@ -58,12 +58,37 @@ func (s *HostDesktopSession) EnqueueInput(ev InputEvent) {
 }
 
 func (s *HostDesktopSession) keyWorkerLoop() {
+	var x11Client *x11TestClient
+	var x11Disp string
+	closeX11 := func() {
+		if x11Client != nil {
+			x11Client.Close()
+			x11Client = nil
+		}
+		x11Disp = ""
+	}
+	defer closeX11()
+
+	getX11Client := func(disp, xauth string) *x11TestClient {
+		if x11Client != nil && x11Disp == disp {
+			return x11Client
+		}
+		closeX11()
+		cl, err := dialX11TestClient(disp, xauth)
+		if err != nil {
+			return nil
+		}
+		x11Client = cl
+		x11Disp = disp
+		return x11Client
+	}
+
 	for {
 		select {
 		case <-s.inputStopCh:
 			return
 		case ev := <-s.keyQueue:
-			s.processInputEvent(ev, func(string, string) *x11TestClient { return nil }, func() {})
+			s.processInputEvent(ev, getX11Client, closeX11)
 		}
 	}
 }
@@ -248,6 +273,14 @@ func (s *HostDesktopSession) dispatchLinuxX11(
 		return
 
 	case "keydown":
+		if cl := getX11(disp, xauth); cl != nil {
+			if handled, err := cl.FakeKeyCombo(ev); handled {
+				if err != nil {
+					resetX11()
+				}
+				return
+			}
+		}
 		if combo := formatX11KeyCombo(ev); combo != "" {
 			s.runXdotoolOnce(disp, xauth, "key", "--clearmodifiers", combo)
 		}
@@ -256,6 +289,14 @@ func (s *HostDesktopSession) dispatchLinuxX11(
 	case "type":
 		clean := sanitizeTypedText(ev.Text, 1024)
 		if clean != "" {
+			if cl := getX11(disp, xauth); cl != nil {
+				if handled, err := cl.FakeTypeASCII(clean); handled {
+					if err != nil {
+						resetX11()
+					}
+					return
+				}
+			}
 			s.runXdotoolOnce(disp, xauth, "type", "--clearmodifiers", "--delay", "2", "--", clean)
 		}
 		return

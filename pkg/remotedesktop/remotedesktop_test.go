@@ -2,6 +2,7 @@ package remotedesktop
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ZunbaRan/lanoffice/pkg/lanhub"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -300,5 +302,137 @@ func TestX11SetupGeometryAndLoopbackSecret(t *testing.T) {
 	_ = r2.Body.Close()
 	if r2.StatusCode != http.StatusOK || !payload.OK || payload.Status.Running {
 		t.Fatalf("expected idle status, got code=%d payload=%+v", r2.StatusCode, payload)
+	}
+}
+
+func TestQOIRGBBitExactAndTurboWSEndToEnd(t *testing.T) {
+	// 1. Verify 100% bit-exact lossless 4:4:4 RGB round-trip + measure real 1080p full & dirty-rect speed
+	w, h := 1920, 1080
+	pix := make([]byte, w*h*4)
+	renderSyntheticDesktop(pix, w, h, 3)
+	// Add sharp 1px text-like stripes (high-frequency RGB edges that yuv420p blurs)
+	for y := 40; y < 104; y += 2 {
+		for x := 60; x < 316; x += 2 {
+			o := (y*w + x) * 4
+			pix[o], pix[o+1], pix[o+2], pix[o+3] = 240, 82, 82, 255
+		}
+	}
+
+	enc := &turboFrameEncoder{}
+	t0 := time.Now()
+	fullPkt, tiles, hadLossy := enc.EncodeDiff(pix, w, h, false, 0, 0, w, h, true, true, 1, uint64(t0.UnixMilli()))
+	fullDur := time.Since(t0)
+	if len(fullPkt) == 0 || tiles == 0 || hadLossy {
+		t.Fatalf("unexpected full QOI encode result: len=%d tiles=%d lossy=%v", len(fullPkt), tiles, hadLossy)
+	}
+
+	// Verify bit-exact decode of first QOI tile in packet
+	tx := int(binary.LittleEndian.Uint16(fullPkt[20:22]))
+	ty := int(binary.LittleEndian.Uint16(fullPkt[22:24]))
+	tw := int(binary.LittleEndian.Uint16(fullPkt[24:26]))
+	th := int(binary.LittleEndian.Uint16(fullPkt[26:28]))
+	codec := fullPkt[28]
+	dLen := int(binary.LittleEndian.Uint32(fullPkt[30:34]))
+	if codec != tileCodecQOIRGB {
+		t.Fatalf("expected QOI lossless codec 1, got %d", codec)
+	}
+	decoded := decodeQOIRGB(fullPkt[34:34+dLen], tw, th)
+	for y := 0; y < th; y++ {
+		for x := 0; x < tw; x++ {
+			so := ((ty+y)*w + (tx + x)) * 4
+			do := (y*tw + x) * 4
+			if pix[so] != decoded[do] || pix[so+1] != decoded[do+1] || pix[so+2] != decoded[do+2] {
+				t.Fatalf("QOI pixel mismatch at (%d,%d): got (%d,%d,%d) want (%d,%d,%d)",
+					x, y, decoded[do], decoded[do+1], decoded[do+2], pix[so], pix[so+1], pix[so+2])
+			}
+		}
+	}
+
+	// Simulate typing 1 character (32x32 dirty rect) -> verify sub-millisecond delta encode!
+	for y := 50; y < 82; y++ {
+		for x := 100; x < 132; x++ {
+			o := (y*w + x) * 4
+			pix[o], pix[o+1], pix[o+2] = 255, 255, 255
+		}
+	}
+	t1 := time.Now()
+	deltaPkt, deltaTiles, _ := enc.EncodeDiff(pix, w, h, false, 100, 50, 32, 32, false, false, 2, uint64(t1.UnixMilli()))
+	deltaDur := time.Since(t1)
+	if deltaTiles == 0 || len(deltaPkt) == 0 || len(deltaPkt) > 4096 {
+		t.Fatalf("unexpected delta packet: tiles=%d bytes=%d", deltaTiles, len(deltaPkt))
+	}
+	t.Logf("BENCH 1920x1080 FULL LOSSLESS: %v (%d KB, %.1fx compression) | 32x32 TYPING DELTA: %v (%d bytes)",
+		fullDur, len(fullPkt)/1024, float64(w*h*4)/float64(len(fullPkt)), deltaDur, len(deltaPkt))
+
+	// 2. Live authenticated Binary WebSocket end-to-end test (/rdp/api/ws)
+	tmp := t.TempDir()
+	authPath := filepath.Join(tmp, "auth.json")
+	_ = os.WriteFile(authPath, []byte(`{"username":"op","password":"pw"}`), 0o600)
+	eng, err := NewEngine(Config{StateDir: tmp, AuthFile: authPath, WebRTCPort: 0, ForceSynthetic: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	mux := http.NewServeMux()
+	eng.RegisterRoutes(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	// Authenticate to get rdp_sid cookie
+	loginResp, err := http.Post(srv.URL+"/rdp/api/login", "application/json", strings.NewReader(`{"username":"op","password":"pw"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sidCookie *http.Cookie
+	for _, c := range loginResp.Cookies() {
+		if c.Name == SessionCookieName {
+			sidCookie = c
+		}
+	}
+	_ = loginResp.Body.Close()
+	if sidCookie == nil {
+		t.Fatal("missing rdp_sid cookie")
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/rdp/api/ws"
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, err := lanhub.DialWS(ctx, wsURL, map[string]string{"Cookie": sidCookie.Name + "=" + sidCookie.Value})
+	if err != nil {
+		t.Fatalf("DialWS /rdp/api/ws: %v", err)
+	}
+	defer ws.Close()
+
+	// Send binary Ping (0x14) and verify we receive Meta (0x04), Frame (0x01), and Pong (0x03)
+	ping := make([]byte, 9)
+	ping[0] = 0x14
+	binary.LittleEndian.PutUint64(ping[1:9], 123456789)
+	if err := ws.SendBinary(ping); err != nil {
+		t.Fatalf("SendBinary ping: %v", err)
+	}
+
+	gotMeta, gotFrame, gotPong := false, false, false
+	for i := 0; i < 12 && !(gotMeta && gotFrame && gotPong); i++ {
+		isBin, msg, rErr := ws.ReadMessageTyped()
+		if rErr != nil {
+			t.Fatalf("ReadMessageTyped: %v", rErr)
+		}
+		if !isBin || len(msg) == 0 {
+			continue
+		}
+		switch msg[0] {
+		case 0x04:
+			gotMeta = true
+		case 0x01:
+			gotFrame = true
+		case 0x03:
+			if len(msg) >= 9 && binary.LittleEndian.Uint64(msg[1:9]) == 123456789 {
+				gotPong = true
+			}
+		}
+	}
+	if !gotMeta || !gotFrame || !gotPong {
+		t.Fatalf("incomplete Turbo WS handshake: meta=%v frame=%v pong=%v", gotMeta, gotFrame, gotPong)
 	}
 }

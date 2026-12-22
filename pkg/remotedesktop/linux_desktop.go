@@ -255,7 +255,18 @@ func ensureHeadlessUbuntuDesktop(stateDir, realHome string, width, height int) (
 	}
 
 	geom := fmt.Sprintf("%dx%dx24", width, height)
-	xvfb := exec.Command(xvfbBin, "-displayfd", "3", "-screen", "0", geom, "-auth", xauthPath, "-nolisten", "tcp")
+	xvfb := exec.Command(
+		xvfbBin,
+		"-displayfd", "3",
+		"-screen", "0", geom,
+		"-dpi", strconv.Itoa(computeDesktopDPI(width, height)),
+		"+extension", "RANDR",
+		"+extension", "DAMAGE",
+		"+extension", "XFIXES",
+		"+extension", "MIT-SHM",
+		"-auth", xauthPath,
+		"-nolisten", "tcp",
+	)
 	xvfb.Dir = realHome
 	xvfb.Env = buildRealUbuntuEnv(realHome, "", xauthPath)
 	xvfb.ExtraFiles = []*os.File{pw}

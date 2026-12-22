@@ -30,7 +30,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.7.1"
+const Version = "0.8.0"
 
 func main() {
 	if len(os.Args) < 2 {

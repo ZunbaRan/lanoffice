@@ -32,7 +32,7 @@ import (
 )
 
 const (
-	EngineVersion       = "0.7.1"
+	EngineVersion       = "0.8.0"
 	defaultStreamWidth  = 1920
 	defaultStreamHeight = 1080
 	defaultStreamFPS    = 60
@@ -1449,6 +1449,34 @@ func (e *Engine) RegisterRoutes(mux *http.ServeMux) {
 		}
 
 		switch apiAction {
+		case "ws":
+			e.ServeTurboWS(w, r)
+
+		case "resolution":
+			if r.Method != http.MethodPost {
+				writeRDPJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+				return
+			}
+			var req struct {
+				Width  int `json:"width"`
+				Height int `json:"height"`
+			}
+			if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+				writeRDPJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			sess, err := e.getOrCreateHostSession()
+			if err != nil {
+				writeRDPJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			st, err := sess.ResizeHostDesktop(req.Width, req.Height)
+			if err != nil {
+				writeRDPJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			writeRDPJSON(w, http.StatusOK, map[string]any{"ok": true, "status": st})
+
 		case "status":
 			writeRDPJSON(w, http.StatusOK, map[string]any{"ok": true, "status": e.StatusReadOnly()})
 
@@ -1551,6 +1579,34 @@ func (e *Engine) RegisterRoutes(mux *http.ServeMux) {
 		}
 		sub := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/rdp/"), "/")
 		switch sub {
+		case "ws":
+			e.ServeTurboWS(w, r)
+
+		case "resolution":
+			if r.Method != http.MethodPost {
+				writeRDPJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "POST required"})
+				return
+			}
+			var req struct {
+				Width  int `json:"width"`
+				Height int `json:"height"`
+			}
+			if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+				writeRDPJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			sess, err := e.getOrCreateHostSession()
+			if err != nil {
+				writeRDPJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			st, err := sess.ResizeHostDesktop(req.Width, req.Height)
+			if err != nil {
+				writeRDPJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+				return
+			}
+			writeRDPJSON(w, http.StatusOK, map[string]any{"ok": true, "status": st})
+
 		case "status":
 			writeRDPJSON(w, http.StatusOK, map[string]any{"ok": true, "status": e.StatusReadOnly()})
 

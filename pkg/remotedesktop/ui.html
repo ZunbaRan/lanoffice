@@ -50,17 +50,13 @@ button, select, input { font-family: inherit; }
   height: 100dvh; display: flex; flex-direction: column;
   align-items: center; justify-content: center; padding: 20px; position: relative;
 }
-.login-topbar {
-  position: absolute; top: 18px; right: 20px;
-}
+.login-topbar { position: absolute; top: 18px; right: 20px; }
 .login-card {
   width: 100%; max-width: 380px; padding: 28px 26px 26px;
   background: var(--surface); border: 1px solid var(--border-strong);
   border-radius: 16px; box-shadow: var(--shadow);
 }
-.login-header {
-  display: flex; align-items: center; gap: 12px; margin-bottom: 20px;
-}
+.login-header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
 .login-icon {
   width: 38px; height: 38px; border-radius: 10px;
   background: var(--surface-2); border: 1px solid var(--border-strong);
@@ -68,25 +64,19 @@ button, select, input { font-family: inherit; }
 }
 .login-title { font-size: 17px; font-weight: 700; margin: 0; }
 .login-sub { font-size: 12.5px; color: var(--muted); margin: 3px 0 0; }
-
 .field { margin-bottom: 14px; }
-.field label {
-  display: block; font-size: 12px; font-weight: 600;
-  color: var(--ink-2); margin-bottom: 6px;
-}
+.field label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
 .field input {
   width: 100%; height: 38px; padding: 0 12px; border-radius: 9px;
   border: 1px solid var(--border-strong); background: var(--bg);
   color: var(--ink); font-size: 13.5px; outline: none;
 }
 .field input:focus { border-color: var(--brand); }
-
 .login-err {
   display: none; margin-bottom: 14px; padding: 9px 11px; border-radius: 9px;
   background: var(--danger-soft); color: #FCA5A5; font-size: 12.5px; line-height: 1.4;
 }
 .login-err.show { display: block; }
-
 .login-btn {
   width: 100%; height: 40px; border: 0; border-radius: 10px;
   background: var(--brand); color: var(--brand-ink);
@@ -112,19 +102,20 @@ button, select, input { font-family: inherit; }
   height: 24px; padding: 0 9px; border-radius: 999px;
   font-size: 11px; font-weight: 600;
   background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-2);
-  white-space: nowrap;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .badge-pill.live { background: var(--green-soft); color: var(--green); border-color: transparent; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
 .top-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 .pill-btn {
-  height: 29px; padding: 0 11px; border-radius: 8px;
+  height: 29px; padding: 0 10px; border-radius: 8px;
   border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--ink);
   font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px;
   cursor: pointer; white-space: nowrap;
 }
 .pill-btn:hover { background: var(--surface-hover); }
+.pill-btn.active { background: var(--brand); color: var(--brand-ink); border-color: transparent; }
 .pill-btn.primary { background: var(--brand); color: var(--brand-ink); border-color: transparent; }
 .pill-btn.primary:hover { background: var(--brand-hover); }
 .pill-btn.danger { color: #FCA5A5; border-color: rgba(239, 68, 68, 0.35); background: var(--danger-soft); }
@@ -147,7 +138,7 @@ button, select, input { font-family: inherit; }
 }
 
 .stage-wrap {
-  flex: 1; min-height: 0; padding: 8px 10px 10px;
+  flex: 1; min-height: 0; padding: 6px 8px 8px;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
 }
 .video-frame {
@@ -157,8 +148,18 @@ button, select, input { font-family: inherit; }
   display: flex; align-items: center; justify-content: center;
   touch-action: none;
 }
+.video-frame.scale-native {
+  overflow: auto; align-items: flex-start; justify-content: flex-start;
+}
+#rdpCanvas {
+  display: none; max-width: 100%; max-height: 100%; width: auto; height: auto;
+  outline: none; cursor: default; image-rendering: auto;
+}
+.video-frame.scale-native #rdpCanvas {
+  max-width: none; max-height: none; image-rendering: pixelated;
+}
 #rdpVideo {
-  width: 100%; height: 100%; object-fit: contain; display: block; outline: none; cursor: default;
+  display: none; width: 100%; height: 100%; object-fit: contain; outline: none; cursor: default;
 }
 .overlay-msg {
   position: absolute; inset: 0; display: flex; flex-direction: column;
@@ -167,7 +168,7 @@ button, select, input { font-family: inherit; }
   background: rgba(7, 8, 12, 0.78);
 }
 .note-strip {
-  font-size: 11px; color: var(--muted); margin-top: 5px; text-align: center;
+  font-size: 11px; color: var(--muted); margin-top: 4px; text-align: center;
 }
 
 .toast {
@@ -226,17 +227,22 @@ button, select, input { font-family: inherit; }
       <span class="brand-title" id="brandTitle">Host Console</span>
       <span class="badge-pill live" id="connBadge"><span class="dot"></span><span id="connText">Connecting…</span></span>
       <span class="badge-pill hide-mobile" id="hostBadge"></span>
-      <span class="badge-pill hide-mobile" id="codecBadge">WebRTC · H.264</span>
+      <span class="badge-pill hide-mobile" id="codecBadge">4:4:4 RGB</span>
     </div>
 
     <div class="top-actions">
       <select class="select-sm" id="screenSelect" style="display:none"></select>
-      <select class="select-sm hide-mobile" id="qualitySelect" title="Quality / FPS">
-        <option value="ultra">1080p · 60fps</option>
-        <option value="sharp">1440p · Sharp</option>
-        <option value="balanced">1080p · 30fps</option>
-        <option value="smooth">900p · 60fps</option>
+      <select class="select-sm hide-mobile" id="engineSelect" title="Transport Engine">
+        <option value="turbo">⚡ 4:4:4 Lossless</option>
+        <option value="webrtc">🎬 WebRTC H.264</option>
       </select>
+      <select class="select-sm hide-mobile" id="resSelect" title="Desktop Resolution">
+        <option value="1920x1080">1920×1080</option>
+        <option value="2560x1440">2560×1440 (2K)</option>
+        <option value="match">Match Window</option>
+        <option value="1440x900">1440×900</option>
+      </select>
+      <button type="button" class="pill-btn hide-mobile" id="scaleBtn" title="Toggle 1:1 native pixel crispness vs Fit">1:1</button>
       <button type="button" class="pill-btn" id="kbdBtn"></button>
       <button type="button" class="pill-btn" id="fullscreenBtn" title="Fullscreen">⛶</button>
       <button type="button" class="pill-btn hide-mobile" id="logoutBtn"></button>
@@ -258,9 +264,10 @@ button, select, input { font-family: inherit; }
 
   <div class="stage-wrap">
     <div class="video-frame" id="videoFrame">
+      <canvas id="rdpCanvas" tabindex="0"></canvas>
       <video id="rdpVideo" autoplay playsinline muted tabindex="0"></video>
       <div class="overlay-msg" id="overlayMsg">
-        <div id="overlayText">Connecting WebRTC H.264 stream…</div>
+        <div id="overlayText">Connecting lossless 4:4:4 desktop…</div>
         <button type="button" class="pill-btn primary" id="retryBtn" style="display:none">Reconnect</button>
       </div>
     </div>
@@ -284,18 +291,21 @@ button, select, input { font-family: inherit; }
       signingIn: "Signing in…",
       brand: "Host Console",
       connecting: "Connecting…",
-      liveControl: "Direct Control · H.264",
-      typeBtn: "⌨️ Paste / Keys",
+      liveTurbo: "4:4:4 Lossless",
+      liveWebRTC: "Direct · H.264",
+      typeBtn: "⌨️ Paste",
       typePlaceholder: "Paste or type text / command to send to host…",
       sendText: "Send",
       logout: "Log Out",
-      shutdown: "⏻ Stop Service",
+      shutdown: "⏻ Stop",
       shutdownConfirm: "Stop Remote Desktop service now? This URL will immediately return 404 until enabled again.",
       stoppedMsg: "Remote Desktop service stopped. Refreshing will return 404.",
-      negotiating: "Connecting WebRTC H.264 desktop stream…",
-      interrupted: "Stream disconnected.",
+      negotiating: "Connecting ultra-low-latency 4:4:4 desktop…",
+      interrupted: "Desktop connection closed.",
       reconnect: "Reconnect",
-      pastedToast: "Sent clipboard text to host"
+      pastedToast: "Sent clipboard text to host",
+      resizingToast: "Switching host resolution…",
+      resMatch: "Match Window"
     },
     zh: {
       loginTitle: "主机远程控制台",
@@ -306,18 +316,21 @@ button, select, input { font-family: inherit; }
       signingIn: "验证中…",
       brand: "主机远程桌面",
       connecting: "连接中…",
-      liveControl: "键鼠直控 · H.264",
-      typeBtn: "⌨️ 粘贴/快捷键",
+      liveTurbo: "4:4:4 无损极速",
+      liveWebRTC: "视频流 · H.264",
+      typeBtn: "⌨️ 粘贴",
       typePlaceholder: "输入或粘贴文字、命令发送到远程主机…",
       sendText: "发送",
-      logout: "退出登录",
-      shutdown: "⏻ 关闭远控",
+      logout: "退出",
+      shutdown: "⏻ 关闭",
       shutdownConfirm: "确定关闭远程桌面服务？关闭后当前链接立即返回 404，下次需重新下指令开启。",
       stoppedMsg: "远程桌面服务已关闭（刷新页面将返回 404）。",
-      negotiating: "正在建立 WebRTC H.264 桌面直连…",
-      interrupted: "桌面视频连接已断开。",
+      negotiating: "正在建立 4:4:4 无损极速桌面直连…",
+      interrupted: "桌面连接已断开。",
       reconnect: "重新连接",
-      pastedToast: "已粘贴文本到远程桌面"
+      pastedToast: "已粘贴文本到远程桌面",
+      resizingToast: "正在切换宿主机分辨率…",
+      resMatch: "匹配当前窗口"
     }
   };
 
@@ -328,13 +341,24 @@ button, select, input { font-family: inherit; }
   const state = {
     authenticated: false,
     stopped: false,
+    engine: localStorage.getItem("lanoffice_rdp_engine") || "turbo",
+    activeEngine: "turbo",
+    scaleNative: localStorage.getItem("lanoffice_rdp_scale_native") === "1",
+    ws: null,
     pc: null,
     dc: null,
     dcMove: null,
     connected: false,
     status: null,
-    quality: localStorage.getItem("lanoffice_rdp_quality") || "ultra",
-    statsTimer: null
+    remoteW: 1920,
+    remoteH: 1080,
+    rttMs: -1,
+    framesInWindow: 0,
+    bytesInWindow: 0,
+    lastFrameLossy: false,
+    statsTimer: null,
+    pingTimer: null,
+    cursorURL: null
   };
 
   const $ = (id) => document.getElementById(id);
@@ -346,6 +370,11 @@ button, select, input { font-family: inherit; }
     return (p || "/rdp") + "/api";
   }
 
+  function wsURL() {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${location.host}${apiBase()}/ws`;
+  }
+
   function showToast(msg) {
     const el = $("toast");
     el.textContent = msg;
@@ -353,6 +382,32 @@ button, select, input { font-family: inherit; }
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => el.classList.remove("show"), 2200);
   }
+
+  function applyScaleMode() {
+    $("videoFrame").classList.toggle("scale-native", state.scaleNative && state.activeEngine === "turbo");
+    $("scaleBtn").classList.toggle("active", state.scaleNative);
+    $("scaleBtn").textContent = state.scaleNative ? "1:1" : (lang === "zh" ? "自适应" : "Fit");
+    fitCanvasCSS();
+  }
+
+  function fitCanvasCSS() {
+    const c = $("rdpCanvas");
+    const frame = $("videoFrame");
+    if (!c || !frame || state.activeEngine !== "turbo") return;
+    if (state.scaleNative) {
+      const dpr = window.devicePixelRatio || 1;
+      // 1:1 physical device pixel sharpness on Retina or 1x displays
+      c.style.width = `${Math.round(state.remoteW / dpr)}px`;
+      c.style.height = `${Math.round(state.remoteH / dpr)}px`;
+    } else {
+      const fw = frame.clientWidth || 1280;
+      const fh = frame.clientHeight || 720;
+      const scale = Math.min(fw / Math.max(1, state.remoteW), fh / Math.max(1, state.remoteH));
+      c.style.width = `${Math.floor(state.remoteW * scale)}px`;
+      c.style.height = `${Math.floor(state.remoteH * scale)}px`;
+    }
+  }
+  window.addEventListener("resize", fitCanvasCSS);
 
   function applyLabels() {
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
@@ -369,10 +424,15 @@ button, select, input { font-family: inherit; }
     $("logoutBtn").textContent = t("logout");
     $("shutdownBtn").textContent = t("shutdown");
     $("retryBtn").textContent = t("reconnect");
-    $("connText").textContent = state.connected ? t("liveControl") : t("connecting");
+    $("connText").textContent = state.connected
+      ? (state.activeEngine === "turbo" ? t("liveTurbo") : t("liveWebRTC"))
+      : t("connecting");
+    const matchOpt = $("resSelect").querySelector('option[value="match"]');
+    if (matchOpt) matchOpt.textContent = t("resMatch");
     document.querySelectorAll(".lang-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.lang === lang);
     });
+    applyScaleMode();
   }
 
   function setAuthenticatedView(authed) {
@@ -380,7 +440,7 @@ button, select, input { font-family: inherit; }
     $("loginView").style.display = authed ? "none" : "flex";
     $("consoleView").classList.toggle("active", authed);
     if (!authed) {
-      cleanupPC();
+      cleanupTransport();
       $("loginPass").value = "";
       setTimeout(() => $("loginUser").focus(), 40);
     }
@@ -408,77 +468,304 @@ button, select, input { font-family: inherit; }
       sel.style.display = "none";
     }
 
-    const qSel = $("qualitySelect");
-    if (st.quality && qSel) {
-      state.quality = st.quality;
-      qSel.value = st.quality;
+    const cw = st.capture_width || st.width;
+    const ch = st.capture_height || st.height;
+    if (cw && ch) {
+      const key = `${cw}x${ch}`;
+      const resSel = $("resSelect");
+      if ([...resSel.options].some((o) => o.value === key)) {
+        resSel.value = key;
+      }
     }
 
     const notes = [];
-    if (st.capture_width && st.capture_height) notes.push(`Source ${st.capture_width}×${st.capture_height}`);
+    if (cw && ch) notes.push(`${cw}×${ch}`);
     if (st.encoder) notes.push(st.encoder);
     if (st.capture_note) notes.push(st.capture_note);
     $("noteStrip").textContent = notes.join(" · ");
   }
 
-  async function checkAuthOnBoot() {
-    try {
-      const res = await fetch(`${apiBase()}/auth`, { credentials: "same-origin" });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.authenticated) {
-          setAuthenticatedView(true);
-          connectWebRTC();
-          return;
-        }
-      }
-    } catch (_) {}
-    setAuthenticatedView(false);
+  function cleanupTransport() {
+    clearInterval(state.statsTimer);
+    clearInterval(state.pingTimer);
+    state.statsTimer = null;
+    state.pingTimer = null;
+    if (state.ws) {
+      const old = state.ws;
+      state.ws = null;
+      try { old.onclose = null; old.close(); } catch (_) {}
+    }
+    if (state.dcMove) { try { state.dcMove.close(); } catch (_) {} state.dcMove = null; }
+    if (state.dc) { try { state.dc.close(); } catch (_) {} state.dc = null; }
+    if (state.pc) { try { state.pc.close(); } catch (_) {} state.pc = null; }
+    state.connected = false;
   }
 
-  $("loginForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const errEl = $("loginErr");
-    errEl.classList.remove("show");
-    const btn = $("loginSubmit");
-    btn.disabled = true;
-    btn.textContent = t("signingIn");
-
-    try {
-      const res = await fetch(`${apiBase()}/login`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: $("loginUser").value.trim(),
-          password: $("loginPass").value
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        errEl.textContent = data.error || ("HTTP " + res.status);
-        errEl.classList.add("show");
-        return;
-      }
-      state.stopped = false;
-      setAuthenticatedView(true);
-      connectWebRTC();
-    } catch (err) {
-      errEl.textContent = String(err.message || err);
-      errEl.classList.add("show");
-    } finally {
-      btn.disabled = false;
-      btn.textContent = t("signIn");
-    }
-  });
-
-  async function connectWebRTC(screenIndex) {
+  function connectActiveEngine(screenIndex) {
     if (!state.authenticated || state.stopped) return;
-    cleanupPC();
+    if (state.engine === "webrtc") {
+      connectWebRTC(screenIndex);
+    } else {
+      connectTurboWS();
+    }
+  }
+
+  // ── Ultra-Fast Pure-JS QOI-RGB Decoder (100% Bit-Exact 4:4:4 RGB -> ImageData) ──
+  const canvas = $("rdpCanvas");
+  const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
+  const qoiIndex = new Uint8Array(64 * 3);
+  const tileImgCache = new Map();
+
+  function getTileImageData(w, h) {
+    const key = (w << 16) | h;
+    let img = tileImgCache.get(key);
+    if (!img) {
+      img = ctx.createImageData(w, h);
+      if (tileImgCache.size > 32) tileImgCache.clear();
+      tileImgCache.set(key, img);
+    }
+    return img;
+  }
+
+  function decodeQOIRGBInto(src, srcOff, srcLen, dst, pixelCount) {
+    qoiIndex.fill(0);
+    let pr = 0, pg = 0, pb = 0;
+    let pos = srcOff;
+    const end = srcOff + srcLen;
+    let p = 0;
+    const total = pixelCount << 2;
+
+    while (p < total && pos < end) {
+      const b1 = src[pos++];
+      if (b1 === 0xFE) {
+        pr = src[pos++];
+        pg = src[pos++];
+        pb = src[pos++];
+        const idx = ((pr * 3 + pg * 5 + pb * 7 + 53) & 63) * 3;
+        qoiIndex[idx] = pr;
+        qoiIndex[idx + 1] = pg;
+        qoiIndex[idx + 2] = pb;
+        dst[p] = pr; dst[p + 1] = pg; dst[p + 2] = pb; dst[p + 3] = 255;
+        p += 4;
+      } else {
+        const tag = b1 & 0xC0;
+        if (tag === 0xC0) {
+          let run = (b1 & 0x3F) + 1;
+          while (run-- > 0 && p < total) {
+            dst[p] = pr; dst[p + 1] = pg; dst[p + 2] = pb; dst[p + 3] = 255;
+            p += 4;
+          }
+        } else if (tag === 0x00) {
+          const idx = b1 * 3;
+          pr = qoiIndex[idx];
+          pg = qoiIndex[idx + 1];
+          pb = qoiIndex[idx + 2];
+          dst[p] = pr; dst[p + 1] = pg; dst[p + 2] = pb; dst[p + 3] = 255;
+          p += 4;
+        } else if (tag === 0x40) {
+          pr = (pr + (((b1 >> 4) & 3) - 2)) & 255;
+          pg = (pg + (((b1 >> 2) & 3) - 2)) & 255;
+          pb = (pb + ((b1 & 3) - 2)) & 255;
+          const idx = ((pr * 3 + pg * 5 + pb * 7 + 53) & 63) * 3;
+          qoiIndex[idx] = pr;
+          qoiIndex[idx + 1] = pg;
+          qoiIndex[idx + 2] = pb;
+          dst[p] = pr; dst[p + 1] = pg; dst[p + 2] = pb; dst[p + 3] = 255;
+          p += 4;
+        } else {
+          const b2 = src[pos++];
+          const vg = (b1 & 0x3F) - 32;
+          pr = (pr + vg + (((b2 >> 4) & 0x0F) - 8)) & 255;
+          pg = (pg + vg) & 255;
+          pb = (pb + vg + ((b2 & 0x0F) - 8)) & 255;
+          const idx = ((pr * 3 + pg * 5 + pb * 7 + 53) & 63) * 3;
+          qoiIndex[idx] = pr;
+          qoiIndex[idx + 1] = pg;
+          qoiIndex[idx + 2] = pb;
+          dst[p] = pr; dst[p + 1] = pg; dst[p + 2] = pb; dst[p + 3] = 255;
+          p += 4;
+        }
+      }
+    }
+  }
+
+  // ── Mode 1: Turbo 4:4:4 Lossless Binary WebSocket Engine ──
+  function connectTurboWS() {
+    cleanupTransport();
+    state.activeEngine = "turbo";
+    $("rdpVideo").style.display = "none";
+    $("rdpCanvas").style.display = "block";
     $("overlayMsg").style.display = "flex";
     $("overlayText").textContent = t("negotiating");
     $("retryBtn").style.display = "none";
-    state.connected = false;
+    applyLabels();
+
+    const ws = new WebSocket(wsURL());
+    ws.binaryType = "arraybuffer";
+    state.ws = ws;
+
+    ws.onopen = () => {
+      if (state.ws !== ws) return;
+      state.framesInWindow = 0;
+      state.bytesInWindow = 0;
+
+      // Send immediate RTT ping + periodic 2s ping
+      const sendPing = () => {
+        if (state.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+        const buf = new ArrayBuffer(9);
+        const dv = new DataView(buf);
+        dv.setUint8(0, 0x14);
+        dv.setFloat64(1, performance.now(), true);
+        ws.send(buf);
+      };
+      sendPing();
+      state.pingTimer = setInterval(sendPing, 2000);
+
+      state.statsTimer = setInterval(() => {
+        if (state.ws !== ws) return;
+        const fps = Math.round(state.framesInWindow / 2);
+        const kbps = Math.round((state.bytesInWindow * 8) / 2000);
+        state.framesInWindow = 0;
+        state.bytesInWindow = 0;
+        const parts = ["4:4:4 RGB"];
+        if (state.remoteW && state.remoteH) parts.push(`${state.remoteW}×${state.remoteH}`);
+        if (fps > 0) parts.push(`${fps} fps`);
+        if (kbps >= 1000) parts.push(`${(kbps / 1000).toFixed(1)} Mbps`);
+        else if (kbps > 0) parts.push(`${kbps} kbps`);
+        if (state.rttMs >= 0) parts.push(`${state.rttMs} ms`);
+        parts.push(state.lastFrameLossy ? "Burst" : (lang === "zh" ? "无损" : "Lossless"));
+        $("codecBadge").textContent = parts.join(" · ");
+      }, 2000);
+    };
+
+    ws.onmessage = (ev) => {
+      if (state.ws !== ws || !(ev.data instanceof ArrayBuffer)) return;
+      const buf = ev.data;
+      if (buf.byteLength < 1) return;
+      const u8 = new Uint8Array(buf);
+      const dv = new DataView(buf);
+      const pktType = u8[0];
+
+      if (pktType === 0x01 && buf.byteLength >= 20) {
+        // Binary Frame Batch (QOI-RGB / JPEG tiles)
+        const flags = u8[1];
+        const w = dv.getUint16(2, true);
+        const h = dv.getUint16(4, true);
+        const seq = dv.getUint32(6, true);
+        const tileCount = dv.getUint16(18, true);
+
+        if (w > 0 && h > 0 && (canvas.width !== w || canvas.height !== h)) {
+          canvas.width = w;
+          canvas.height = h;
+          state.remoteW = w;
+          state.remoteH = h;
+          fitCanvasCSS();
+        }
+
+        let off = 20;
+        const jpegJobs = [];
+        for (let i = 0; i < tileCount && off + 14 <= buf.byteLength; i++) {
+          const tx = dv.getUint16(off, true);
+          const ty = dv.getUint16(off + 2, true);
+          const tw = dv.getUint16(off + 4, true);
+          const th = dv.getUint16(off + 6, true);
+          const codec = u8[off + 8];
+          const dLen = dv.getUint32(off + 10, true);
+          off += 14;
+          if (off + dLen > buf.byteLength) break;
+
+          if (codec === 1) {
+            // 100% lossless QOI-RGB -> synchronous direct ImageData paint (0 async lag!)
+            const img = getTileImageData(tw, th);
+            decodeQOIRGBInto(u8, off, dLen, img.data, tw * th);
+            ctx.putImageData(img, tx, ty);
+          } else if (codec === 2) {
+            const blob = new Blob([u8.subarray(off, off + dLen)], { type: "image/jpeg" });
+            jpegJobs.push(createImageBitmap(blob).then((bmp) => {
+              ctx.drawImage(bmp, tx, ty);
+              bmp.close();
+            }).catch(() => {}));
+          }
+          off += dLen;
+        }
+
+        const sendAck = () => {
+          if (state.ws === ws && ws.readyState === WebSocket.OPEN) {
+            const ack = new ArrayBuffer(5);
+            const adv = new DataView(ack);
+            adv.setUint8(0, 0x15);
+            adv.setUint32(1, seq, true);
+            ws.send(ack);
+          }
+        };
+        if (jpegJobs.length > 0) Promise.all(jpegJobs).then(sendAck);
+        else sendAck();
+
+        state.framesInWindow++;
+        state.bytesInWindow += buf.byteLength;
+        state.lastFrameLossy = (flags & 2) !== 0;
+
+        if (!state.connected) {
+          state.connected = true;
+          $("overlayMsg").style.display = "none";
+          canvas.focus();
+          applyLabels();
+        }
+        return;
+      }
+
+      if (pktType === 0x02 && buf.byteLength > 5) {
+        // Native Hardware Cursor PNG from XFixes (0.0 ms local cursor lag!)
+        const xhot = dv.getUint16(1, true);
+        const yhot = dv.getUint16(3, true);
+        const pngBlob = new Blob([u8.subarray(5)], { type: "image/png" });
+        const url = URL.createObjectURL(pngBlob);
+        if (state.cursorURL) URL.revokeObjectURL(state.cursorURL);
+        state.cursorURL = url;
+        canvas.style.cursor = `url(${url}) ${xhot} ${yhot}, default`;
+        return;
+      }
+
+      if (pktType === 0x03 && buf.byteLength >= 9) {
+        // Pong RTT
+        const sent = dv.getFloat64(1, true);
+        state.rttMs = Math.max(0, Math.round(performance.now() - sent));
+        return;
+      }
+
+      if (pktType === 0x04 && buf.byteLength > 1) {
+        // JSON Metadata / Fallback hint
+        try {
+          const meta = JSON.parse(new TextDecoder().decode(u8.subarray(1)));
+          if (meta.status) renderStatusMeta(meta.status);
+          if (meta.turbo_supported === false || meta.fallback === "webrtc") {
+            // Host (e.g. macOS) uses VideoToolbox WebRTC automatically
+            connectWebRTC();
+          }
+        } catch (_) {}
+      }
+    };
+
+    ws.onclose = () => {
+      if (state.ws !== ws || state.stopped || state.activeEngine !== "turbo") return;
+      state.connected = false;
+      $("overlayMsg").style.display = "flex";
+      $("overlayText").textContent = t("interrupted");
+      $("retryBtn").style.display = "inline-flex";
+      applyLabels();
+    };
+  }
+
+  // ── Mode 2: WebRTC H.264 Engine (macOS VideoToolbox / optional fallback) ──
+  async function connectWebRTC(screenIndex) {
+    if (!state.authenticated || state.stopped) return;
+    cleanupTransport();
+    state.activeEngine = "webrtc";
+    $("rdpCanvas").style.display = "none";
+    $("rdpVideo").style.display = "block";
+    $("overlayMsg").style.display = "flex";
+    $("overlayText").textContent = t("negotiating");
+    $("retryBtn").style.display = "none";
     applyLabels();
 
     try {
@@ -490,9 +777,7 @@ button, select, input { font-family: inherit; }
       const dcMove = pc.createDataChannel("input-move", { ordered: false, maxRetransmits: 0 });
       state.dc = dc;
       state.dcMove = dcMove;
-      dc.onopen = () => {
-        $("rdpVideo").focus();
-      };
+      dc.onopen = () => { $("rdpVideo").focus(); };
 
       pc.ontrack = (ev) => {
         if (ev.receiver) {
@@ -500,11 +785,7 @@ button, select, input { font-family: inherit; }
           try { ev.receiver.jitterBufferTarget = 0; } catch (_) {}
         }
         const video = $("rdpVideo");
-        if (ev.streams && ev.streams[0]) {
-          video.srcObject = ev.streams[0];
-        } else {
-          video.srcObject = new MediaStream([ev.track]);
-        }
+        video.srcObject = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
         video.play().catch(() => {});
       };
 
@@ -533,7 +814,7 @@ button, select, input { font-family: inherit; }
       await pc.setLocalDescription(offer);
       await waitIceGathering(pc, 1500);
 
-      const body = { sdp: pc.localDescription.sdp, type: "offer", quality: state.quality };
+      const body = { sdp: pc.localDescription.sdp, type: "offer", quality: "ultra" };
       if (typeof screenIndex === "number") body.screen_index = screenIndex;
 
       const res = await fetch(`${apiBase()}/offer`, {
@@ -542,17 +823,12 @@ button, select, input { font-family: inherit; }
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)
       });
-      if (res.status === 401) {
-        setAuthenticatedView(false);
-        return;
-      }
+      if (res.status === 401) { setAuthenticatedView(false); return; }
       const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || ("HTTP " + res.status));
-      }
+      if (!res.ok || !data.ok) throw new Error(data.error || ("HTTP " + res.status));
       renderStatusMeta(data.status);
       await pc.setRemoteDescription({ type: "answer", sdp: data.sdp });
-      startStatsLoop(pc);
+      startWebRTCStats(pc);
     } catch (err) {
       $("overlayMsg").style.display = "flex";
       $("overlayText").textContent = String(err.message || err);
@@ -574,10 +850,9 @@ button, select, input { font-family: inherit; }
     });
   }
 
-  function startStatsLoop(pc) {
+  function startWebRTCStats(pc) {
     clearInterval(state.statsTimer);
-    let lastBytes = 0;
-    let lastTs = 0;
+    let lastBytes = 0, lastTs = 0;
     state.statsTimer = setInterval(async () => {
       if (state.pc !== pc) return;
       try {
@@ -597,9 +872,7 @@ button, select, input { font-family: inherit; }
           if (r.type === "candidate-pair" && r.state === "succeeded" && r.nominated) {
             const loc = stats.get(r.localCandidateId);
             if (loc && loc.protocol) proto = String(loc.protocol).toUpperCase();
-            if (typeof r.currentRoundTripTime === "number") {
-              rttMs = Math.round(r.currentRoundTripTime * 1000);
-            }
+            if (typeof r.currentRoundTripTime === "number") rttMs = Math.round(r.currentRoundTripTime * 1000);
           }
         });
         const chunks = ["H.264"];
@@ -614,130 +887,182 @@ button, select, input { font-family: inherit; }
     }, 2000);
   }
 
-  function cleanupPC() {
-    clearInterval(state.statsTimer);
-    if (state.dcMove) { try { state.dcMove.close(); } catch (_) {} state.dcMove = null; }
-    if (state.dc) { try { state.dc.close(); } catch (_) {} state.dc = null; }
-    if (state.pc) { try { state.pc.close(); } catch (_) {} state.pc = null; }
-  }
-
-  function normVideoCoords(clientX, clientY) {
-    const v = $("rdpVideo");
-    const rect = v.getBoundingClientRect();
-    const vw = v.videoWidth || 1920;
-    const vh = v.videoHeight || 1080;
+  // ── Unified Input Dispatch (Compact Binary over Turbo WS / WebRTC DataChannel) ──
+  function getCoords(el, clientX, clientY) {
+    const rect = el.getBoundingClientRect();
+    if (state.activeEngine === "turbo") {
+      const nx = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      const ny = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
+      return {
+        nx, ny,
+        px: Math.round(nx * Math.max(1, state.remoteW - 1)),
+        py: Math.round(ny * Math.max(1, state.remoteH - 1))
+      };
+    }
+    const vw = el.videoWidth || 1920;
+    const vh = el.videoHeight || 1080;
     const scale = Math.min(rect.width / vw, rect.height / vh);
-    const dw = vw * scale;
-    const dh = vh * scale;
+    const dw = vw * scale, dh = vh * scale;
     const ox = rect.left + (rect.width - dw) / 2;
     const oy = rect.top + (rect.height - dh) / 2;
-    return {
-      nx: Math.max(0, Math.min(1, (clientX - ox) / Math.max(1, dw))),
-      ny: Math.max(0, Math.min(1, (clientY - oy) / Math.max(1, dh)))
-    };
+    const nx = Math.max(0, Math.min(1, (clientX - ox) / Math.max(1, dw)));
+    const ny = Math.max(0, Math.min(1, (clientY - oy) / Math.max(1, dh)));
+    return { nx, ny, px: Math.round(nx * (vw - 1)), py: Math.round(ny * (vh - 1)) };
   }
 
-  function sendDC(obj) {
+  function sendMouseMove(coords) {
     if (!state.authenticated || state.stopped) return;
-    if (obj.type === "mousemove" && state.dcMove && state.dcMove.readyState === "open") {
-      state.dcMove.send(JSON.stringify(obj));
+    if (state.activeEngine === "turbo") {
+      if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+      const b = new ArrayBuffer(5);
+      const dv = new DataView(b);
+      dv.setUint8(0, 0x10);
+      dv.setUint16(1, coords.px, true);
+      dv.setUint16(3, coords.py, true);
+      state.ws.send(b);
       return;
     }
-    if (!state.dc || state.dc.readyState !== "open") return;
-    state.dc.send(JSON.stringify(obj));
+    const ch = (state.dcMove && state.dcMove.readyState === "open") ? state.dcMove : state.dc;
+    if (ch && ch.readyState === "open") ch.send(JSON.stringify({ type: "mousemove", nx: coords.nx, ny: coords.ny }));
   }
 
-  const vid = $("rdpVideo");
-  let moveRaf = 0;
-  let lastMoveSentAt = 0;
-  let pendingNorm = null;
-  let touchDrag = null;
+  function sendMouseButton(isDown, button, coords) {
+    if (!state.authenticated || state.stopped) return;
+    if (state.activeEngine === "turbo") {
+      if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+      const b = new ArrayBuffer(6);
+      const dv = new DataView(b);
+      dv.setUint8(0, isDown ? 0x11 : 0x12);
+      dv.setUint8(1, button & 0xFF);
+      dv.setUint16(2, coords.px, true);
+      dv.setUint16(4, coords.py, true);
+      state.ws.send(b);
+      return;
+    }
+    if (state.dc && state.dc.readyState === "open") {
+      state.dc.send(JSON.stringify({ type: isDown ? "mousedown" : "mouseup", nx: coords.nx, ny: coords.ny, button }));
+    }
+  }
 
-  vid.addEventListener("pointerdown", (e) => {
-    if (!state.authenticated) return;
-    vid.focus();
-    if (e.pointerType === "touch") {
-      try { vid.setPointerCapture(e.pointerId); } catch (_) {}
-      touchDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, lastY: e.clientY, scrolled: false };
+  function sendWheel(coords, dy) {
+    if (!state.authenticated || state.stopped) return;
+    if (state.activeEngine === "turbo") {
+      if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
+      const b = new ArrayBuffer(7);
+      const dv = new DataView(b);
+      dv.setUint8(0, 0x13);
+      dv.setUint16(1, coords.px, true);
+      dv.setUint16(3, coords.py, true);
+      dv.setInt16(5, Math.max(-32000, Math.min(32000, Math.round(dy))), true);
+      state.ws.send(b);
       return;
     }
-    const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
-    sendDC({ type: "mousedown", nx, ny, button: e.button });
-  });
-  vid.addEventListener("pointermove", (e) => {
-    if (!state.authenticated) return;
-    if (e.pointerType === "touch" && touchDrag && touchDrag.id === e.pointerId) {
-      const dy = touchDrag.lastY - e.clientY;
-      if (Math.abs(e.clientY - touchDrag.startY) > 10 || touchDrag.scrolled) {
-        touchDrag.scrolled = true;
-        touchDrag.lastY = e.clientY;
-        const { nx, ny } = normVideoCoords(touchDrag.startX, touchDrag.startY);
-        sendDC({ type: "wheel", nx, ny, dy: dy * 2.2 });
+    if (state.dc && state.dc.readyState === "open") {
+      state.dc.send(JSON.stringify({ type: "wheel", nx: coords.nx, ny: coords.ny, dy }));
+    }
+  }
+
+  function sendKeyJSON(obj) {
+    if (!state.authenticated || state.stopped) return;
+    const raw = JSON.stringify(obj);
+    if (state.activeEngine === "turbo") {
+      if (state.ws && state.ws.readyState === WebSocket.OPEN) state.ws.send(raw);
+      return;
+    }
+    if (state.dc && state.dc.readyState === "open") state.dc.send(raw);
+  }
+
+  function bindSurfaceInput(el) {
+    let moveRaf = 0, lastMoveSentAt = 0, pendingCoords = null, touchDrag = null;
+
+    el.addEventListener("pointerdown", (e) => {
+      if (!state.authenticated) return;
+      el.focus();
+      if (e.pointerType === "touch") {
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        touchDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, lastY: e.clientY, scrolled: false };
+        return;
       }
-      return;
-    }
-    pendingNorm = normVideoCoords(e.clientX, e.clientY);
-    const now = performance.now();
-    if (now - lastMoveSentAt >= 8) {
-      lastMoveSentAt = now;
-      sendDC({ type: "mousemove", nx: pendingNorm.nx, ny: pendingNorm.ny });
-      pendingNorm = null;
-      return;
-    }
-    if (!moveRaf) {
-      moveRaf = requestAnimationFrame(() => {
-        moveRaf = 0;
-        if (pendingNorm) {
-          lastMoveSentAt = performance.now();
-          sendDC({ type: "mousemove", nx: pendingNorm.nx, ny: pendingNorm.ny });
-          pendingNorm = null;
+      sendMouseButton(true, e.button, getCoords(el, e.clientX, e.clientY));
+    });
+
+    el.addEventListener("pointermove", (e) => {
+      if (!state.authenticated) return;
+      if (e.pointerType === "touch" && touchDrag && touchDrag.id === e.pointerId) {
+        const dy = touchDrag.lastY - e.clientY;
+        if (Math.abs(e.clientY - touchDrag.startY) > 10 || touchDrag.scrolled) {
+          touchDrag.scrolled = true;
+          touchDrag.lastY = e.clientY;
+          sendWheel(getCoords(el, touchDrag.startX, touchDrag.startY), dy * 2.2);
         }
-      });
-    }
-  });
-  vid.addEventListener("pointerup", (e) => {
-    if (!state.authenticated) return;
-    if (e.pointerType === "touch" && touchDrag && touchDrag.id === e.pointerId) {
-      const wasScroll = touchDrag.scrolled;
-      touchDrag = null;
-      if (!wasScroll) {
-        const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
-        sendDC({ type: "mousedown", nx, ny, button: 0 });
-        sendDC({ type: "mouseup", nx, ny, button: 0 });
+        return;
       }
-      return;
-    }
-    const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
-    sendDC({ type: "mouseup", nx, ny, button: e.button });
-  });
-  vid.addEventListener("contextmenu", (e) => e.preventDefault());
-  vid.addEventListener("wheel", (e) => {
-    if (!state.authenticated) return;
-    e.preventDefault();
-    const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
-    sendDC({ type: "wheel", nx, ny, dy: e.deltaY });
-  }, { passive: false });
+      pendingCoords = getCoords(el, e.clientX, e.clientY);
+      const now = performance.now();
+      if (now - lastMoveSentAt >= 6) {
+        lastMoveSentAt = now;
+        sendMouseMove(pendingCoords);
+        pendingCoords = null;
+        return;
+      }
+      if (!moveRaf) {
+        moveRaf = requestAnimationFrame(() => {
+          moveRaf = 0;
+          if (pendingCoords) {
+            lastMoveSentAt = performance.now();
+            sendMouseMove(pendingCoords);
+            pendingCoords = null;
+          }
+        });
+      }
+    });
 
-  vid.addEventListener("keydown", (e) => {
-    if (!state.authenticated) return;
-    if (e.key === "Process" || e.isComposing) return;
-    if (e.metaKey && (e.key === "r" || e.key === "l" || e.key === "v")) return;
-    e.preventDefault();
-    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      sendDC({ type: "type", text: e.key });
-    } else {
-      sendDC({
-        type: "keydown",
-        key: e.key,
-        ctrl: !!e.ctrlKey,
-        alt: !!e.altKey,
-        shift: !!e.shiftKey,
-        meta: !!e.metaKey
-      });
-    }
-  });
+    el.addEventListener("pointerup", (e) => {
+      if (!state.authenticated) return;
+      if (e.pointerType === "touch" && touchDrag && touchDrag.id === e.pointerId) {
+        const wasScroll = touchDrag.scrolled;
+        touchDrag = null;
+        if (!wasScroll) {
+          const c = getCoords(el, e.clientX, e.clientY);
+          sendMouseButton(true, 0, c);
+          sendMouseButton(false, 0, c);
+        }
+        return;
+      }
+      sendMouseButton(false, e.button, getCoords(el, e.clientX, e.clientY));
+    });
 
-  // Seamless host clipboard paste when video canvas is focused (e.g. Cmd+V on Mac -> Ubuntu desktop)
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+    el.addEventListener("wheel", (e) => {
+      if (!state.authenticated) return;
+      e.preventDefault();
+      sendWheel(getCoords(el, e.clientX, e.clientY), e.deltaY);
+    }, { passive: false });
+
+    el.addEventListener("keydown", (e) => {
+      if (!state.authenticated) return;
+      if (e.key === "Process" || e.isComposing) return;
+      if (e.metaKey && (e.key === "r" || e.key === "l" || e.key === "v")) return;
+      e.preventDefault();
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        sendKeyJSON({ type: "type", text: e.key });
+      } else {
+        sendKeyJSON({
+          type: "keydown",
+          key: e.key,
+          ctrl: !!e.ctrlKey,
+          alt: !!e.altKey,
+          shift: !!e.shiftKey,
+          meta: !!e.metaKey
+        });
+      }
+    });
+  }
+
+  bindSurfaceInput($("rdpCanvas"));
+  bindSurfaceInput($("rdpVideo"));
+
+  // Seamless host clipboard paste when desktop canvas is focused
   window.addEventListener("paste", (e) => {
     if (!state.authenticated || state.stopped) return;
     const tag = (document.activeElement && document.activeElement.tagName) || "";
@@ -745,8 +1070,58 @@ button, select, input { font-family: inherit; }
     const txt = e.clipboardData && e.clipboardData.getData("text");
     if (txt) {
       e.preventDefault();
-      sendDC({ type: "type", text: txt });
+      sendKeyJSON({ type: "type", text: txt });
       showToast(t("pastedToast"));
+    }
+  });
+
+  async function checkAuthOnBoot() {
+    try {
+      const res = await fetch(`${apiBase()}/auth`, { credentials: "same-origin" });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.authenticated) {
+          setAuthenticatedView(true);
+          connectActiveEngine();
+          return;
+        }
+      }
+    } catch (_) {}
+    setAuthenticatedView(false);
+  }
+
+  $("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = $("loginErr");
+    errEl.classList.remove("show");
+    const btn = $("loginSubmit");
+    btn.disabled = true;
+    btn.textContent = t("signingIn");
+    try {
+      const res = await fetch(`${apiBase()}/login`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: $("loginUser").value.trim(),
+          password: $("loginPass").value
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        errEl.textContent = data.error || ("HTTP " + res.status);
+        errEl.classList.add("show");
+        return;
+      }
+      state.stopped = false;
+      setAuthenticatedView(true);
+      connectActiveEngine();
+    } catch (err) {
+      errEl.textContent = String(err.message || err);
+      errEl.classList.add("show");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = t("signIn");
     }
   });
 
@@ -758,48 +1133,73 @@ button, select, input { font-family: inherit; }
     });
   });
 
+  $("engineSelect").value = state.engine;
+  $("engineSelect").addEventListener("change", (e) => {
+    state.engine = e.target.value;
+    localStorage.setItem("lanoffice_rdp_engine", state.engine);
+    connectActiveEngine();
+  });
+
+  $("resSelect").addEventListener("change", async (e) => {
+    const val = e.target.value;
+    let w = 1920, h = 1080;
+    if (val === "match") {
+      const f = $("videoFrame");
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      w = Math.min(2880, Math.max(1024, Math.round((f.clientWidth || 1440) * dpr)));
+      h = Math.min(1800, Math.max(640, Math.round((f.clientHeight || 900) * dpr)));
+    } else {
+      const parts = val.split("x");
+      w = parseInt(parts[0], 10) || 1920;
+      h = parseInt(parts[1], 10) || 1080;
+    }
+    showToast(t("resizingToast"));
+    cleanupTransport();
+    $("overlayMsg").style.display = "flex";
+    $("overlayText").textContent = t("resizingToast");
+    try {
+      const res = await fetch(`${apiBase()}/resolution`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ width: w, height: h })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok && data.status) renderStatusMeta(data.status);
+    } catch (_) {}
+    setTimeout(() => connectActiveEngine(), 350);
+  });
+
+  $("scaleBtn").addEventListener("click", () => {
+    state.scaleNative = !state.scaleNative;
+    localStorage.setItem("lanoffice_rdp_scale_native", state.scaleNative ? "1" : "0");
+    applyScaleMode();
+  });
+
   $("kbdBtn").addEventListener("click", () => {
     $("kbdBar").classList.toggle("show");
     if ($("kbdBar").classList.contains("show")) $("textInput").focus();
-    else vid.focus();
+    else (state.activeEngine === "turbo" ? $("rdpCanvas") : $("rdpVideo")).focus();
   });
   function submitBarText() {
     const val = $("textInput").value;
     if (!val) return;
-    sendDC({ type: "type", text: val });
+    sendKeyJSON({ type: "type", text: val });
     $("textInput").value = "";
-    vid.focus();
+    (state.activeEngine === "turbo" ? $("rdpCanvas") : $("rdpVideo")).focus();
   }
   $("sendTextBtn").addEventListener("click", submitBarText);
   $("textInput").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      submitBarText();
-    }
+    if (e.key === "Enter") { e.preventDefault(); submitBarText(); }
   });
-  $("sendEnterBtn").addEventListener("click", () => { sendDC({ type: "keydown", key: "Enter" }); vid.focus(); });
-  $("sendTermBtn").addEventListener("click", () => { sendDC({ type: "keydown", key: "t", ctrl: true, alt: true }); vid.focus(); });
-  $("sendEscBtn").addEventListener("click", () => { sendDC({ type: "keydown", key: "Escape" }); vid.focus(); });
-  $("retryBtn").addEventListener("click", () => connectWebRTC());
-  $("screenSelect").addEventListener("change", (e) => connectWebRTC(parseInt(e.target.value, 10)));
-  $("qualitySelect").value = state.quality;
-  $("qualitySelect").addEventListener("change", async (e) => {
-    const q = e.target.value;
-    state.quality = q;
-    localStorage.setItem("lanoffice_rdp_quality", q);
-    try {
-      const res = await fetch(`${apiBase()}/quality`, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quality: q })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok && data.status) {
-        renderStatusMeta(data.status);
-        showToast(lang === "zh" ? "已切换画质档位" : "Quality updated");
-      }
-    } catch (_) {}
+  $("sendEnterBtn").addEventListener("click", () => sendKeyJSON({ type: "keydown", key: "Enter" }));
+  $("sendTermBtn").addEventListener("click", () => sendKeyJSON({ type: "keydown", key: "t", ctrl: true, alt: true }));
+  $("sendEscBtn").addEventListener("click", () => sendKeyJSON({ type: "keydown", key: "Escape" }));
+  $("retryBtn").addEventListener("click", () => connectActiveEngine());
+  $("screenSelect").addEventListener("change", (e) => {
+    state.engine = "webrtc";
+    $("engineSelect").value = "webrtc";
+    connectWebRTC(parseInt(e.target.value, 10));
   });
   $("fullscreenBtn").addEventListener("click", () => {
     const f = $("videoFrame");
@@ -816,7 +1216,7 @@ button, select, input { font-family: inherit; }
     if (!window.confirm(t("shutdownConfirm"))) return;
     state.stopped = true;
     try { await fetch(`${apiBase()}/shutdown`, { method: "POST", credentials: "same-origin" }); } catch (_) {}
-    cleanupPC();
+    cleanupTransport();
     $("overlayMsg").style.display = "flex";
     $("overlayText").textContent = t("stoppedMsg");
     $("retryBtn").style.display = "none";
@@ -824,7 +1224,7 @@ button, select, input { font-family: inherit; }
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && state.authenticated && !state.stopped && !state.connected) {
-      connectWebRTC();
+      connectActiveEngine();
     }
   });
 
