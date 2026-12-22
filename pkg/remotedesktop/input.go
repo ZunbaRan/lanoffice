@@ -11,25 +11,24 @@ import (
 	"unicode"
 )
 
-// InputEvent is sent over the WebRTC "input" DataChannel when the user activates Take Over.
+// InputEvent is sent over the WebRTC "input" DataChannel by an authenticated operator session.
 type InputEvent struct {
-	Type    string  `json:"type"` // "takeover" | "mousemove" | "mousedown" | "mouseup" | "wheel" | "keydown" | "keyup" | "type"
-	Enabled bool    `json:"enabled,omitempty"`
-	NormX   float64 `json:"nx,omitempty"` // normalized 0..1 within video frame
-	NormY   float64 `json:"ny,omitempty"`
-	Button  int     `json:"button,omitempty"` // 0=left, 1=middle, 2=right
-	DeltaY  float64 `json:"dy,omitempty"`
-	Key     string  `json:"key,omitempty"`
-	Text    string  `json:"text,omitempty"`
-	Ctrl    bool    `json:"ctrl,omitempty"`
-	Alt     bool    `json:"alt,omitempty"`
-	Shift   bool    `json:"shift,omitempty"`
-	Meta    bool    `json:"meta,omitempty"`
+	Type   string  `json:"type"` // "mousemove" | "mousedown" | "mouseup" | "wheel" | "keydown" | "keyup" | "type"
+	NormX  float64 `json:"nx,omitempty"`
+	NormY  float64 `json:"ny,omitempty"`
+	Button int     `json:"button,omitempty"` // 0=left, 1=middle, 2=right
+	DeltaY float64 `json:"dy,omitempty"`
+	Key    string  `json:"key,omitempty"`
+	Text   string  `json:"text,omitempty"`
+	Ctrl   bool    `json:"ctrl,omitempty"`
+	Alt    bool    `json:"alt,omitempty"`
+	Shift  bool    `json:"shift,omitempty"`
+	Meta   bool    `json:"meta,omitempty"`
 }
 
 // EnqueueInput schedules a remote input event asynchronously without blocking Pion's SCTP callback.
 // High-rate `mousemove` events coalesce into a single latest-position slot.
-func (s *OwnerDesktopSession) EnqueueInput(ev InputEvent) {
+func (s *HostDesktopSession) EnqueueInput(ev InputEvent) {
 	if ev.Type == "mousemove" {
 		s.inputMu.Lock()
 		cp := ev
@@ -51,7 +50,7 @@ func (s *OwnerDesktopSession) EnqueueInput(ev InputEvent) {
 	}
 }
 
-func (s *OwnerDesktopSession) inputWorkerLoop() {
+func (s *HostDesktopSession) inputWorkerLoop() {
 	var x11Client *x11TestClient
 	var x11Disp string
 
@@ -104,7 +103,7 @@ func (s *OwnerDesktopSession) inputWorkerLoop() {
 	}
 }
 
-func (s *OwnerDesktopSession) processInputEvent(
+func (s *HostDesktopSession) processInputEvent(
 	ev InputEvent,
 	getX11 func(disp, xauth string) *x11TestClient,
 	resetX11 func(),
@@ -113,8 +112,8 @@ func (s *OwnerDesktopSession) processInputEvent(
 	mode := s.mode
 	disp := s.display
 	xauth := s.xauthPath
-	w, h := s.width, s.height
-	isPrimary := s.isPrimaryOwner
+	streamW, streamH := s.width, s.height
+	capW, capH := s.captureWidth, s.captureHeight
 	sel := s.selectedScreen
 	screens := append([]ScreenOption(nil), s.screens...)
 	s.mu.Unlock()
@@ -122,35 +121,45 @@ func (s *OwnerDesktopSession) processInputEvent(
 	nx := clamp01(ev.NormX)
 	ny := clamp01(ev.NormY)
 
-	if runtime.GOOS == "linux" && mode == "xvfb" && disp != "" {
-		px := int(nx * float64(maxInt(1, w-1)))
-		py := int(ny * float64(maxInt(1, h-1)))
+	if runtime.GOOS == "linux" && (mode == "native_xorg" || mode == "headless_x11") && disp != "" {
+		px, py := mapScaledCoords(nx, ny, streamW, streamH, capW, capH)
 		s.dispatchLinuxX11(disp, xauth, ev, px, py, getX11, resetX11)
 		return
 	}
-	if runtime.GOOS == "darwin" && mode == "macos_screen" && isPrimary {
-		gx, gy := mapMacGlobalCoords(nx, ny, w, h, sel, screens)
+	if runtime.GOOS == "darwin" && mode == "macos_screen" {
+		gx, gy := mapMacGlobalCoords(nx, ny, streamW, streamH, sel, screens)
 		s.dispatchMacOS(ev, gx, gy)
 	}
+}
+
+func mapScaledCoords(nx, ny float64, streamW, streamH, targetW, targetH int) (int, int) {
+	if targetW <= 0 || targetH <= 0 {
+		return int(nx * float64(maxInt(1, streamW-1))), int(ny * float64(maxInt(1, streamH-1)))
+	}
+	if streamW == targetW && streamH == targetH {
+		return int(nx * float64(maxInt(1, targetW-1))), int(ny * float64(maxInt(1, targetH-1)))
+	}
+	scale := math.Min(float64(streamW)/float64(targetW), float64(streamH)/float64(targetH))
+	drawnW := float64(targetW) * scale
+	drawnH := float64(targetH) * scale
+	padX := (float64(streamW) - drawnW) / 2.0
+	padY := (float64(streamH) - drawnH) / 2.0
+
+	relX := clamp01((nx*float64(streamW) - padX) / math.Max(1, drawnW))
+	relY := clamp01((ny*float64(streamH) - padY) / math.Max(1, drawnH))
+	return int(relX * float64(maxInt(1, targetW-1))), int(relY * float64(maxInt(1, targetH-1)))
 }
 
 func mapMacGlobalCoords(nx, ny float64, vidW, vidH, sel int, screens []ScreenOption) (int, int) {
 	if sel >= 0 && sel < len(screens) && screens[sel].WidthPts > 0 && screens[sel].HeightPts > 0 {
 		sc := screens[sel]
-		scale := math.Min(float64(vidW)/float64(sc.WidthPts), float64(vidH)/float64(sc.HeightPts))
-		drawnW := float64(sc.WidthPts) * scale
-		drawnH := float64(sc.HeightPts) * scale
-		padX := (float64(vidW) - drawnW) / 2.0
-		padY := (float64(vidH) - drawnH) / 2.0
-
-		relX := clamp01((nx*float64(vidW) - padX) / math.Max(1, drawnW))
-		relY := clamp01((ny*float64(vidH) - padY) / math.Max(1, drawnH))
-		return sc.OriginX + int(relX*float64(sc.WidthPts-1)), sc.OriginY + int(relY*float64(sc.HeightPts-1))
+		px, py := mapScaledCoords(nx, ny, vidW, vidH, sc.WidthPts, sc.HeightPts)
+		return sc.OriginX + px, sc.OriginY + py
 	}
 	return int(nx * float64(maxInt(1, vidW-1))), int(ny * float64(maxInt(1, vidH-1)))
 }
 
-func (s *OwnerDesktopSession) dispatchLinuxX11(
+func (s *HostDesktopSession) dispatchLinuxX11(
 	disp, xauth string,
 	ev InputEvent,
 	x, y int,
@@ -164,7 +173,7 @@ func (s *OwnerDesktopSession) dispatchLinuxX11(
 		btn = 3
 	}
 
-	// Fast path: direct native X11 XTEST wire protocol (~20 microseconds, zero stdio buffering!)
+	// Fast path: direct native X11 XTEST wire protocol (~20 microseconds, zero stdio buffering)
 	switch ev.Type {
 	case "mousemove":
 		if cl := getX11(disp, xauth); cl != nil {
@@ -227,7 +236,7 @@ func (s *OwnerDesktopSession) dispatchLinuxX11(
 		return
 
 	case "type":
-		clean := sanitizeTypedText(ev.Text, 512)
+		clean := sanitizeTypedText(ev.Text, 1024)
 		if clean != "" {
 			s.runXdotoolOnce(disp, xauth, "type", "--clearmodifiers", "--delay", "2", "--", clean)
 		}
@@ -235,7 +244,7 @@ func (s *OwnerDesktopSession) dispatchLinuxX11(
 	}
 }
 
-func (s *OwnerDesktopSession) runXdotoolOnce(disp, xauth string, args ...string) {
+func (s *HostDesktopSession) runXdotoolOnce(disp, xauth string, args ...string) {
 	xdoBin, err := exec.LookPath("xdotool")
 	if err != nil {
 		return
@@ -243,11 +252,11 @@ func (s *OwnerDesktopSession) runXdotoolOnce(disp, xauth string, args ...string)
 	ctx, cancel := context.WithTimeout(context.Background(), 1800*time.Millisecond)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, xdoBin, args...)
-	cmd.Env = s.cleanX11Env(disp, xauth)
+	cmd.Env = buildRealUbuntuEnv(s.realHome, disp, xauth)
 	_ = cmd.Run()
 }
 
-func (s *OwnerDesktopSession) dispatchMacOS(ev InputEvent, gx, gy int) {
+func (s *HostDesktopSession) dispatchMacOS(ev InputEvent, gx, gy int) {
 	switch ev.Type {
 	case "mousemove":
 		if cliclick, err := exec.LookPath("cliclick"); err == nil {
@@ -287,7 +296,7 @@ func (s *OwnerDesktopSession) dispatchMacOS(ev InputEvent, gx, gy int) {
 			cancel()
 		}
 	case "type":
-		clean := sanitizeTypedText(ev.Text, 512)
+		clean := sanitizeTypedText(ev.Text, 1024)
 		if clean == "" {
 			return
 		}
@@ -357,6 +366,8 @@ func mapX11Key(jsKey string) string {
 		return "Right"
 	case "Delete":
 		return "Delete"
+	case "Insert":
+		return "Insert"
 	case "Home":
 		return "Home"
 	case "End":
@@ -365,6 +376,8 @@ func mapX11Key(jsKey string) string {
 		return "Page_Up"
 	case "PageDown":
 		return "Page_Down"
+	case "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12":
+		return jsKey
 	case " ":
 		return "space"
 	}

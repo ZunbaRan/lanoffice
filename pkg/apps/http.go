@@ -8,13 +8,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
 )
 
-const RuntimeVersion = "0.6.2"
+const RuntimeVersion = "0.7.0"
 
 // Service exposes both the authenticated loopback management API (/api/v1/apps/...) used by the
 // `artifacts-app` CLI and the standalone single-app browser surface (/app/<token>/<app_id>/...).
@@ -25,7 +24,7 @@ type Service struct {
 	Bridge            *SessionBridge
 	Presence          *DeskPresenceMonitor
 	DeskBrowser       *DeskBrowserManager
-	RDPProxy          *RemoteDesktopProxy
+	HiddenRDP         *HiddenConsoleProxy
 	WorkspaceDocsFunc func(workspaceDir string) []DeskDocSummary
 	LocalBase         string
 	LANBase           string
@@ -44,7 +43,7 @@ func NewService(store *Store, registry *Registry, resolver *OwnerResolver, local
 		Bridge:      NewSessionBridge(store, resolver),
 		Presence:    presence,
 		DeskBrowser: browserMgr,
-		RDPProxy:    NewRemoteDesktopProxy(),
+		HiddenRDP:   NewHiddenConsoleProxy(),
 		LocalBase:   strings.TrimRight(localBase, "/"),
 		LANBase:     publicBase,
 	}
@@ -68,6 +67,12 @@ func (svc *Service) RegisterRoutes(mux *http.ServeMux) {
 
 	// Personal tokenized single-app browser surface (/app/<token>/<app_id>/...)
 	mux.HandleFunc("/app/", svc.handlePersonalApp)
+
+	// Hidden on-demand Remote Desktop proxy (/rdp/* -> plain 404 unless `remote-desktop start` is running)
+	if svc.HiddenRDP != nil {
+		mux.Handle("/rdp", svc.HiddenRDP)
+		mux.Handle("/rdp/", svc.HiddenRDP)
+	}
 }
 
 func isLoopback(r *http.Request) bool {
@@ -486,14 +491,6 @@ func (svc *Service) serveAppAPI(w http.ResponseWriter, r *http.Request, meta Vau
 		}
 		svc.handleDeskAPI(w, r, meta, segs[1:])
 		return
-
-	case "rdp":
-		if appID != "remote-desktop" || meta.Kind == "thread" {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": "rdp API is scoped strictly to app-remote-desktop"})
-			return
-		}
-		svc.handleRDPAPI(w, r, meta, segs[1:])
-		return
 	}
 
 	writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown app runtime endpoint"})
@@ -542,10 +539,6 @@ func (svc *Service) handleSSE(w http.ResponseWriter, r *http.Request, vaultKey, 
 	}
 }
 
-func (svc *Service) isPrimaryHostOwner(meta VaultMeta) bool {
-	return IsPrimaryHostOwner(meta, svc.Store.ListVaults())
-}
-
 func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta VaultMeta, segs []string) {
 	if len(segs) == 0 || segs[0] == "overview" {
 		if r.Method != http.MethodGet {
@@ -578,15 +571,10 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 
 		installedApps := map[string]string{}
 		for _, m := range svc.Registry.List() {
+			if m.ID == "remote-desktop" {
+				continue
+			}
 			installedApps[m.ID] = fmt.Sprintf("/app/%s/%s", meta.AccessToken, m.ID)
-		}
-		_, rdpSkillInstalled := installedApps["remote-desktop"]
-		isPrimary := svc.isPrimaryHostOwner(meta)
-		// On macOS there is only one host WindowServer, so hide the Remote Desktop button for non-primary Owners.
-		rdpAllowedForOwner := rdpSkillInstalled && (runtime.GOOS != "darwin" || isPrimary)
-		rdpURL := ""
-		if rdpAllowedForOwner {
-			rdpURL = installedApps["remote-desktop"]
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -602,11 +590,6 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 				"workspace_docs": wsDocs,
 			},
 			"app_links": installedApps,
-			"remote_desktop": map[string]any{
-				"installed":        rdpAllowedForOwner,
-				"binary_available": svc.RDPProxy != nil && svc.RDPProxy.BinaryAvailable(),
-				"url":              rdpURL,
-			},
 		})
 		return
 	}
@@ -667,14 +650,6 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 	}
 
 	writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown desk endpoint"})
-}
-
-func (svc *Service) handleRDPAPI(w http.ResponseWriter, r *http.Request, meta VaultMeta, segs []string) {
-	if svc.RDPProxy == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "remote desktop proxy not configured"})
-		return
-	}
-	svc.RDPProxy.ServeHTTP(w, r, meta, svc.Store.RootDir(), svc.isPrimaryHostOwner(meta), strings.Join(segs, "/"))
 }
 
 func limitMaps(in []map[string]any, n int) []map[string]any {

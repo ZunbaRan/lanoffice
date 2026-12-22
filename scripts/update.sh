@@ -7,8 +7,8 @@ set -euo pipefail
 #   2. Rebuilds `lanoffice`, `artifacts-app`, and `remote-desktop` binaries
 #   3. Refreshes binary links in ~/.local/bin and ~/.lawrence/bin (when present)
 #   4. Syncs ONLY the skills currently installed in ~/.lawrence/user-skills, ~/.agents/skills, and ~/.lanoffice/apps
-#   5. Preserves all user data under ~/.lanoffice/owners and ~/.lanoffice/hub
-#   6. Gracefully hot-restarts the :7890 singleton daemon (and :7892 remote-desktop PID) if running
+#   5. Preserves customized `auth.json` in `app-remote-desktop` plus all user data under ~/.lanoffice/owners and ~/.lanoffice/hub
+#   6. Stops any on-demand `remote-desktop` daemon (returning /rdp/ to default off state) and hot-restarts :7890 singleton if running
 
 REPO="${LANOFFICE_REPO:-ZunbaRan/lanoffice}"
 SRC_DIR=""
@@ -160,16 +160,27 @@ else
   LANOFFICE_REPO="${REPO}" bash "${SRC_DIR}/scripts/install.sh"
 fi
 
-# 4. Refresh ONLY currently installed skills (including registered runtime copies under ~/.lanoffice/apps)
+# 4. Refresh ONLY currently installed skills (preserving customized auth.json and removing legacy remote-desktop app.json)
+rm -rf "${STATE_DIR}/apps/remote-desktop"
 ALL_SKILLS=("lanoffice" "app-calendar" "app-subscriptions" "app-form" "app-desk" "app-remote-desktop")
 SYNCED_SKILLS=()
 
 sync_skill_dir() {
   local src_skill="$1"
   local dst_skill="$2"
+  local skill_name="$3"
   mkdir -p "${dst_skill}"
   if [[ -f "${src_skill}/SKILL.md" ]]; then
     cp -f "${src_skill}/SKILL.md" "${dst_skill}/SKILL.md"
+  fi
+  if [[ "${skill_name}" == "app-remote-desktop" ]]; then
+    rm -f "${dst_skill}/app.json"
+    rm -rf "${dst_skill}/ui"
+    if [[ -f "${src_skill}/auth.json" && ! -f "${dst_skill}/auth.json" ]]; then
+      cp "${src_skill}/auth.json" "${dst_skill}/auth.json"
+      chmod 600 "${dst_skill}/auth.json" 2>/dev/null || true
+    fi
+    return
   fi
   if [[ -f "${src_skill}/app.json" ]]; then
     cp -f "${src_skill}/app.json" "${dst_skill}/app.json"
@@ -185,17 +196,19 @@ for sk in "${ALL_SKILLS[@]}"; do
   [[ -d "${SRC_SK}" ]] || continue
 
   if [[ -d "${HOME}/.lawrence/user-skills/${sk}" ]]; then
-    sync_skill_dir "${SRC_SK}" "${HOME}/.lawrence/user-skills/${sk}"
+    sync_skill_dir "${SRC_SK}" "${HOME}/.lawrence/user-skills/${sk}" "${sk}"
     SYNCED_SKILLS+=("lawrence:${sk}")
   fi
   if [[ -d "${HOME}/.agents/skills/${sk}" ]]; then
-    sync_skill_dir "${SRC_SK}" "${HOME}/.agents/skills/${sk}"
+    sync_skill_dir "${SRC_SK}" "${HOME}/.agents/skills/${sk}" "${sk}"
     SYNCED_SKILLS+=("agents:${sk}")
   fi
-  APP_SLUG="${sk#app-}"
-  if [[ -d "${STATE_DIR}/apps/${APP_SLUG}" ]]; then
-    sync_skill_dir "${SRC_SK}" "${STATE_DIR}/apps/${APP_SLUG}"
-    SYNCED_SKILLS+=("runtime:${APP_SLUG}")
+  if [[ "${sk}" != "app-remote-desktop" ]]; then
+    APP_SLUG="${sk#app-}"
+    if [[ -d "${STATE_DIR}/apps/${APP_SLUG}" ]]; then
+      sync_skill_dir "${SRC_SK}" "${STATE_DIR}/apps/${APP_SLUG}" "${sk}"
+      SYNCED_SKILLS+=("runtime:${APP_SLUG}")
+    fi
   fi
 done
 
@@ -205,13 +218,18 @@ else
   echo "[lanoffice-update] No pre-installed skill directories detected under ~/.lawrence/user-skills or ~/.agents/skills."
 fi
 
-# 5. Stop any running remote-desktop companion daemon via PID file, and hot-restart singleton daemon if active
+# 5. Stop any running remote-desktop companion daemon (including legacy pre-0.7.0 instances), and hot-restart :7890 if active
 if [[ -f "${STATE_DIR}/remote-desktop.pid" ]]; then
   RDP_PID="$(tr -d '[:space:]' < "${STATE_DIR}/remote-desktop.pid" || true)"
   if [[ "${RDP_PID}" =~ ^[0-9]+$ ]] && kill -0 "${RDP_PID}" >/dev/null 2>&1; then
     kill -TERM "${RDP_PID}" >/dev/null 2>&1 || true
   fi
   rm -f "${STATE_DIR}/remote-desktop.pid"
+fi
+if command -v pkill >/dev/null 2>&1; then
+  pkill -TERM -u "$(id -u)" -f "remote-desktop serve" >/dev/null 2>&1 || true
+  sleep 0.3
+  pkill -KILL -u "$(id -u)" -f "remote-desktop serve" >/dev/null 2>&1 || true
 fi
 
 if [[ "${WAS_RUNNING}" -eq 1 && "${NO_RESTART}" -eq 0 ]]; then

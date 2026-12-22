@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Host Remote Console</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0E1015;
+  --surface: #171A22;
+  --surface-2: #202430;
+  --surface-hover: #282D3C;
+  --ink: #EEF1F6;
+  --ink-2: #AEB6C5;
+  --muted: #7C8496;
+  --border: #272C3A;
+  --border-strong: #363D4F;
+  --brand: #3B82F6;
+  --brand-hover: #2563EB;
+  --brand-ink: #FFFFFF;
+  --green: #22C55E;
+  --green-soft: rgba(34, 197, 94, 0.16);
+  --danger: #EF4444;
+  --danger-soft: rgba(239, 68, 68, 0.14);
+  --shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  --font: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font); -webkit-font-smoothing: antialiased;
+}
+button, select, input { font-family: inherit; }
+
+.lang-toggle {
+  display: inline-flex; border: 1px solid var(--border-strong);
+  border-radius: 8px; overflow: hidden; background: var(--surface-2);
+}
+.lang-btn {
+  border: 0; background: transparent; padding: 4px 8px;
+  font-size: 11.5px; font-weight: 600; color: var(--muted); cursor: pointer;
+}
+.lang-btn.active { background: var(--ink); color: var(--bg); }
+
+/* ── Sign-In Gate ── */
+.login-screen {
+  height: 100dvh; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; padding: 20px; position: relative;
+}
+.login-topbar {
+  position: absolute; top: 18px; right: 20px;
+}
+.login-card {
+  width: 100%; max-width: 380px; padding: 28px 26px 26px;
+  background: var(--surface); border: 1px solid var(--border-strong);
+  border-radius: 16px; box-shadow: var(--shadow);
+}
+.login-header {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 20px;
+}
+.login-icon {
+  width: 38px; height: 38px; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--border-strong);
+  display: grid; place-items: center; font-size: 18px; flex-shrink: 0;
+}
+.login-title { font-size: 17px; font-weight: 700; margin: 0; }
+.login-sub { font-size: 12.5px; color: var(--muted); margin: 3px 0 0; }
+
+.field { margin-bottom: 14px; }
+.field label {
+  display: block; font-size: 12px; font-weight: 600;
+  color: var(--ink-2); margin-bottom: 6px;
+}
+.field input {
+  width: 100%; height: 38px; padding: 0 12px; border-radius: 9px;
+  border: 1px solid var(--border-strong); background: var(--bg);
+  color: var(--ink); font-size: 13.5px; outline: none;
+}
+.field input:focus { border-color: var(--brand); }
+
+.login-err {
+  display: none; margin-bottom: 14px; padding: 9px 11px; border-radius: 9px;
+  background: var(--danger-soft); color: #FCA5A5; font-size: 12.5px; line-height: 1.4;
+}
+.login-err.show { display: block; }
+
+.login-btn {
+  width: 100%; height: 40px; border: 0; border-radius: 10px;
+  background: var(--brand); color: var(--brand-ink);
+  font-size: 13.5px; font-weight: 600; cursor: pointer;
+}
+.login-btn:hover { background: var(--brand-hover); }
+.login-btn:disabled { opacity: 0.6; cursor: default; }
+
+/* ── Console View ── */
+.shell { display: none; flex-direction: column; height: 100dvh; }
+.shell.active { display: flex; }
+
+.topbar {
+  height: 46px; min-height: 46px; padding: 0 14px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.brand { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
+.brand-title { font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+
+.badge-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 9px; border-radius: 999px;
+  font-size: 11px; font-weight: 600;
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--ink-2);
+  white-space: nowrap;
+}
+.badge-pill.live { background: var(--green-soft); color: var(--green); border-color: transparent; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+.top-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.pill-btn {
+  height: 29px; padding: 0 11px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--ink);
+  font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px;
+  cursor: pointer; white-space: nowrap;
+}
+.pill-btn:hover { background: var(--surface-hover); }
+.pill-btn.primary { background: var(--brand); color: var(--brand-ink); border-color: transparent; }
+.pill-btn.primary:hover { background: var(--brand-hover); }
+.pill-btn.danger { color: #FCA5A5; border-color: rgba(239, 68, 68, 0.35); background: var(--danger-soft); }
+.pill-btn.danger:hover { background: rgba(239, 68, 68, 0.24); }
+
+.select-sm {
+  height: 29px; padding: 0 8px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--ink);
+  font-size: 11.5px; font-weight: 600; outline: none;
+}
+
+.kbd-bar {
+  display: none; align-items: center; gap: 6px;
+  padding: 6px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.kbd-bar.show { display: flex; }
+.kbd-bar input {
+  flex: 1; height: 30px; padding: 0 10px; border-radius: 7px;
+  border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink); font-size: 12.5px;
+}
+
+.stage-wrap {
+  flex: 1; min-height: 0; padding: 8px 10px 10px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.video-frame {
+  position: relative; width: 100%; height: 100%;
+  background: #07080C; border-radius: 10px; border: 1px solid var(--border);
+  box-shadow: var(--shadow); overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  touch-action: none;
+}
+#rdpVideo {
+  width: 100%; height: 100%; object-fit: contain; display: block; outline: none; cursor: default;
+}
+.overlay-msg {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px;
+  color: #CBD5E1; font-size: 13px; text-align: center; padding: 20px;
+  background: rgba(7, 8, 12, 0.78);
+}
+.note-strip {
+  font-size: 11px; color: var(--muted); margin-top: 5px; text-align: center;
+}
+
+.toast {
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+  background: #202430; border: 1px solid var(--border-strong); color: #FFFFFF;
+  padding: 7px 14px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  z-index: 90; display: none; white-space: nowrap;
+}
+.toast.show { display: block; }
+
+@media (max-width: 768px) {
+  .hide-mobile { display: none !important; }
+  .stage-wrap { padding: 4px; }
+}
+</style>
+</head>
+<body>
+
+<!-- Sign-In Gate -->
+<div class="login-screen" id="loginView">
+  <div class="login-topbar">
+    <div class="lang-toggle">
+      <button type="button" class="lang-btn" data-lang="en">EN</button>
+      <button type="button" class="lang-btn" data-lang="zh">中文</button>
+    </div>
+  </div>
+
+  <form class="login-card" id="loginForm">
+    <div class="login-header">
+      <div class="login-icon">🖥️</div>
+      <div>
+        <h1 class="login-title" id="loginTitle">Host Remote Console</h1>
+        <p class="login-sub" id="loginSub">Enter preset operator credentials to connect</p>
+      </div>
+    </div>
+
+    <div class="login-err" id="loginErr"></div>
+
+    <div class="field">
+      <label for="loginUser" id="userLabel">Username</label>
+      <input id="loginUser" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+    </div>
+    <div class="field">
+      <label for="loginPass" id="passLabel">Password</label>
+      <input id="loginPass" type="password" autocomplete="current-password" required />
+    </div>
+
+    <button type="submit" class="login-btn" id="loginSubmit">Sign In</button>
+  </form>
+</div>
+
+<!-- Authenticated Direct-Control Console -->
+<div class="shell" id="consoleView">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-title" id="brandTitle">Host Console</span>
+      <span class="badge-pill live" id="connBadge"><span class="dot"></span><span id="connText">Connecting…</span></span>
+      <span class="badge-pill hide-mobile" id="hostBadge"></span>
+      <span class="badge-pill hide-mobile" id="codecBadge">WebRTC · H.264</span>
+    </div>
+
+    <div class="top-actions">
+      <select class="select-sm" id="screenSelect" style="display:none"></select>
+      <button type="button" class="pill-btn" id="kbdBtn"></button>
+      <button type="button" class="pill-btn" id="fullscreenBtn" title="Fullscreen">⛶</button>
+      <button type="button" class="pill-btn hide-mobile" id="logoutBtn"></button>
+      <button type="button" class="pill-btn danger" id="shutdownBtn"></button>
+      <div class="lang-toggle">
+        <button type="button" class="lang-btn" data-lang="en">EN</button>
+        <button type="button" class="lang-btn" data-lang="zh">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="kbd-bar" id="kbdBar">
+    <input type="text" id="textInput" />
+    <button type="button" class="pill-btn primary" id="sendTextBtn"></button>
+    <button type="button" class="pill-btn" id="sendEnterBtn">↵ Enter</button>
+    <button type="button" class="pill-btn hide-mobile" id="sendTermBtn">Ctrl+Alt+T</button>
+    <button type="button" class="pill-btn hide-mobile" id="sendEscBtn">Esc</button>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="video-frame" id="videoFrame">
+      <video id="rdpVideo" autoplay playsinline muted tabindex="0"></video>
+      <div class="overlay-msg" id="overlayMsg">
+        <div id="overlayText">Connecting WebRTC H.264 stream…</div>
+        <button type="button" class="pill-btn primary" id="retryBtn" style="display:none">Reconnect</button>
+      </div>
+    </div>
+    <div class="note-strip" id="noteStrip"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  const I18N = {
+    en: {
+      loginTitle: "Host Remote Console",
+      loginSub: "Enter preset operator credentials to connect",
+      userLabel: "Username",
+      passLabel: "Password",
+      signIn: "Sign In",
+      signingIn: "Signing in…",
+      brand: "Host Console",
+      connecting: "Connecting…",
+      liveControl: "Direct Control · H.264",
+      typeBtn: "⌨️ Paste / Keys",
+      typePlaceholder: "Paste or type text / command to send to host…",
+      sendText: "Send",
+      logout: "Log Out",
+      shutdown: "⏻ Stop Service",
+      shutdownConfirm: "Stop Remote Desktop service now? This URL will immediately return 404 until enabled again.",
+      stoppedMsg: "Remote Desktop service stopped. Refreshing will return 404.",
+      negotiating: "Connecting WebRTC H.264 desktop stream…",
+      interrupted: "Stream disconnected.",
+      reconnect: "Reconnect",
+      pastedToast: "Sent clipboard text to host"
+    },
+    zh: {
+      loginTitle: "主机远程控制台",
+      loginSub: "请输入预设账号与密码连接主机桌面",
+      userLabel: "账号",
+      passLabel: "密码",
+      signIn: "登录并直连桌面",
+      signingIn: "验证中…",
+      brand: "主机远程桌面",
+      connecting: "连接中…",
+      liveControl: "键鼠直控 · H.264",
+      typeBtn: "⌨️ 粘贴/快捷键",
+      typePlaceholder: "输入或粘贴文字、命令发送到远程主机…",
+      sendText: "发送",
+      logout: "退出登录",
+      shutdown: "⏻ 关闭远控",
+      shutdownConfirm: "确定关闭远程桌面服务？关闭后当前链接立即返回 404，下次需重新下指令开启。",
+      stoppedMsg: "远程桌面服务已关闭（刷新页面将返回 404）。",
+      negotiating: "正在建立 WebRTC H.264 桌面直连…",
+      interrupted: "桌面视频连接已断开。",
+      reconnect: "重新连接",
+      pastedToast: "已粘贴文本到远程桌面"
+    }
+  };
+
+  const defaultLang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  let lang = localStorage.getItem("lanoffice_rdp_lang") || defaultLang;
+  if (!I18N[lang]) lang = "en";
+
+  const state = {
+    authenticated: false,
+    stopped: false,
+    pc: null,
+    dc: null,
+    connected: false,
+    status: null,
+    statsTimer: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function apiBase() {
+    const p = location.pathname.replace(/\/+$/, "");
+    return (p || "/rdp") + "/api";
+  }
+
+  function showToast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  function applyLabels() {
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    document.title = t("loginTitle");
+    $("loginTitle").textContent = t("loginTitle");
+    $("loginSub").textContent = t("loginSub");
+    $("userLabel").textContent = t("userLabel");
+    $("passLabel").textContent = t("passLabel");
+    $("loginSubmit").textContent = t("signIn");
+    $("brandTitle").textContent = t("brand");
+    $("kbdBtn").textContent = t("typeBtn");
+    $("textInput").placeholder = t("typePlaceholder");
+    $("sendTextBtn").textContent = t("sendText");
+    $("logoutBtn").textContent = t("logout");
+    $("shutdownBtn").textContent = t("shutdown");
+    $("retryBtn").textContent = t("reconnect");
+    $("connText").textContent = state.connected ? t("liveControl") : t("connecting");
+    document.querySelectorAll(".lang-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.lang === lang);
+    });
+  }
+
+  function setAuthenticatedView(authed) {
+    state.authenticated = !!authed;
+    $("loginView").style.display = authed ? "none" : "flex";
+    $("consoleView").classList.toggle("active", authed);
+    if (!authed) {
+      cleanupPC();
+      $("loginPass").value = "";
+      setTimeout(() => $("loginUser").focus(), 40);
+    }
+  }
+
+  function renderStatusMeta(st) {
+    if (!st) return;
+    state.status = st;
+    const hostParts = [];
+    if (st.hostname) hostParts.push(st.hostname);
+    if (st.display) hostParts.push(st.display);
+    if (st.desktop_env) hostParts.push(st.desktop_env);
+    else if (st.mode) hostParts.push(st.mode);
+    $("hostBadge").textContent = hostParts.join(" · ");
+    $("hostBadge").style.display = hostParts.length ? "inline-flex" : "none";
+
+    const screens = Array.isArray(st.screens) ? st.screens : [];
+    const sel = $("screenSelect");
+    if (screens.length > 1) {
+      sel.style.display = "inline-block";
+      sel.innerHTML = screens.map((s) =>
+        `<option value="${Number(s.index)}" ${s.index === st.selected_screen ? "selected" : ""}>${esc(s.label)}</option>`
+      ).join("");
+    } else {
+      sel.style.display = "none";
+    }
+
+    const notes = [];
+    if (st.capture_width && st.capture_height) notes.push(`Source ${st.capture_width}×${st.capture_height}`);
+    if (st.encoder) notes.push(st.encoder);
+    if (st.capture_note) notes.push(st.capture_note);
+    $("noteStrip").textContent = notes.join(" · ");
+  }
+
+  async function checkAuthOnBoot() {
+    try {
+      const res = await fetch(`${apiBase()}/auth`, { credentials: "same-origin" });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.authenticated) {
+          setAuthenticatedView(true);
+          connectWebRTC();
+          return;
+        }
+      }
+    } catch (_) {}
+    setAuthenticatedView(false);
+  }
+
+  $("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = $("loginErr");
+    errEl.classList.remove("show");
+    const btn = $("loginSubmit");
+    btn.disabled = true;
+    btn.textContent = t("signingIn");
+
+    try {
+      const res = await fetch(`${apiBase()}/login`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: $("loginUser").value.trim(),
+          password: $("loginPass").value
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        errEl.textContent = data.error || ("HTTP " + res.status);
+        errEl.classList.add("show");
+        return;
+      }
+      state.stopped = false;
+      setAuthenticatedView(true);
+      connectWebRTC();
+    } catch (err) {
+      errEl.textContent = String(err.message || err);
+      errEl.classList.add("show");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = t("signIn");
+    }
+  });
+
+  async function connectWebRTC(screenIndex) {
+    if (!state.authenticated || state.stopped) return;
+    cleanupPC();
+    $("overlayMsg").style.display = "flex";
+    $("overlayText").textContent = t("negotiating");
+    $("retryBtn").style.display = "none";
+    state.connected = false;
+    applyLabels();
+
+    try {
+      const pc = new RTCPeerConnection({ iceServers: [] });
+      state.pc = pc;
+
+      pc.addTransceiver("video", { direction: "recvonly" });
+      const dc = pc.createDataChannel("input", { ordered: true });
+      state.dc = dc;
+      dc.onopen = () => {
+        $("rdpVideo").focus();
+      };
+
+      pc.ontrack = (ev) => {
+        if (ev.receiver) {
+          try { ev.receiver.playoutDelayHint = 0; } catch (_) {}
+          try { ev.receiver.jitterBufferTarget = 0; } catch (_) {}
+        }
+        const video = $("rdpVideo");
+        if (ev.streams && ev.streams[0]) {
+          video.srcObject = ev.streams[0];
+        } else {
+          video.srcObject = new MediaStream([ev.track]);
+        }
+        video.play().catch(() => {});
+      };
+
+      $("rdpVideo").onloadeddata = () => {
+        state.connected = true;
+        $("overlayMsg").style.display = "none";
+        $("rdpVideo").focus();
+        applyLabels();
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (state.stopped) return;
+        if (pc.connectionState === "connected") {
+          state.connected = true;
+          applyLabels();
+        } else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+          state.connected = false;
+          $("overlayMsg").style.display = "flex";
+          $("overlayText").textContent = t("interrupted");
+          $("retryBtn").style.display = "inline-flex";
+          applyLabels();
+        }
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await waitIceGathering(pc, 1500);
+
+      const body = { sdp: pc.localDescription.sdp, type: "offer" };
+      if (typeof screenIndex === "number") body.screen_index = screenIndex;
+
+      const res = await fetch(`${apiBase()}/offer`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      if (res.status === 401) {
+        setAuthenticatedView(false);
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || ("HTTP " + res.status));
+      }
+      renderStatusMeta(data.status);
+      await pc.setRemoteDescription({ type: "answer", sdp: data.sdp });
+      startStatsLoop(pc);
+    } catch (err) {
+      $("overlayMsg").style.display = "flex";
+      $("overlayText").textContent = String(err.message || err);
+      $("retryBtn").style.display = "inline-flex";
+    }
+  }
+
+  function waitIceGathering(pc, timeoutMs) {
+    if (pc.iceGatheringState === "complete") return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, timeoutMs);
+      pc.addEventListener("icegatheringstatechange", function check() {
+        if (pc.iceGatheringState === "complete") {
+          clearTimeout(timer);
+          pc.removeEventListener("icegatheringstatechange", check);
+          resolve();
+        }
+      });
+    });
+  }
+
+  function startStatsLoop(pc) {
+    clearInterval(state.statsTimer);
+    let lastBytes = 0;
+    let lastTs = 0;
+    state.statsTimer = setInterval(async () => {
+      if (state.pc !== pc) return;
+      try {
+        const stats = await pc.getStats();
+        let fps = 0, w = 0, h = 0, kbps = 0, proto = "";
+        stats.forEach((r) => {
+          if (r.type === "inbound-rtp" && r.kind === "video") {
+            fps = Math.round(r.framesPerSecond || 0);
+            w = r.frameWidth || 0;
+            h = r.frameHeight || 0;
+            if (lastTs > 0 && r.timestamp > lastTs && r.bytesReceived >= lastBytes) {
+              kbps = Math.round(((r.bytesReceived - lastBytes) * 8) / (r.timestamp - lastTs));
+            }
+            lastBytes = r.bytesReceived || 0;
+            lastTs = r.timestamp || 0;
+          }
+          if (r.type === "candidate-pair" && r.state === "succeeded" && r.nominated) {
+            const loc = stats.get(r.localCandidateId);
+            if (loc && loc.protocol) proto = String(loc.protocol).toUpperCase();
+          }
+        });
+        const chunks = ["H.264"];
+        if (proto) chunks.push(proto);
+        if (w && h) chunks.push(`${w}×${h}`);
+        if (fps) chunks.push(`${fps} fps`);
+        if (kbps > 0) chunks.push(`${kbps} kbps`);
+        $("codecBadge").textContent = chunks.join(" · ");
+      } catch (_) {}
+    }, 2000);
+  }
+
+  function cleanupPC() {
+    clearInterval(state.statsTimer);
+    if (state.dc) { try { state.dc.close(); } catch (_) {} state.dc = null; }
+    if (state.pc) { try { state.pc.close(); } catch (_) {} state.pc = null; }
+  }
+
+  function normVideoCoords(clientX, clientY) {
+    const v = $("rdpVideo");
+    const rect = v.getBoundingClientRect();
+    const vw = v.videoWidth || 1440;
+    const vh = v.videoHeight || 810;
+    const scale = Math.min(rect.width / vw, rect.height / vh);
+    const dw = vw * scale;
+    const dh = vh * scale;
+    const ox = rect.left + (rect.width - dw) / 2;
+    const oy = rect.top + (rect.height - dh) / 2;
+    return {
+      nx: Math.max(0, Math.min(1, (clientX - ox) / Math.max(1, dw))),
+      ny: Math.max(0, Math.min(1, (clientY - oy) / Math.max(1, dh)))
+    };
+  }
+
+  function sendDC(obj) {
+    if (!state.authenticated || state.stopped || !state.dc || state.dc.readyState !== "open") return;
+    state.dc.send(JSON.stringify(obj));
+  }
+
+  const vid = $("rdpVideo");
+  let moveRaf = 0;
+  let pendingNorm = null;
+  let touchDrag = null;
+
+  vid.addEventListener("pointerdown", (e) => {
+    if (!state.authenticated) return;
+    vid.focus();
+    if (e.pointerType === "touch") {
+      try { vid.setPointerCapture(e.pointerId); } catch (_) {}
+      touchDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, lastY: e.clientY, scrolled: false };
+      return;
+    }
+    const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
+    sendDC({ type: "mousedown", nx, ny, button: e.button });
+  });
+  vid.addEventListener("pointermove", (e) => {
+    if (!state.authenticated) return;
+    if (e.pointerType === "touch" && touchDrag && touchDrag.id === e.pointerId) {
+      const dy = touchDrag.lastY - e.clientY;
+      if (Math.abs(e.clientY - touchDrag.startY) > 10 || touchDrag.scrolled) {
+        touchDrag.scrolled = true;
+        touchDrag.lastY = e.clientY;
+        const { nx, ny } = normVideoCoords(touchDrag.startX, touchDrag.startY);
+        sendDC({ type: "wheel", nx, ny, dy: dy * 2.2 });
+      }
+      return;
+    }
+    pendingNorm = normVideoCoords(e.clientX, e.clientY);
+    if (!moveRaf) {
+      moveRaf = requestAnimationFrame(() => {
+        moveRaf = 0;
+        if (pendingNorm) {
+          sendDC({ type: "mousemove", nx: pendingNorm.nx, ny: pendingNorm.ny });
+        }
+      });
+    }
+  });
+  vid.addEventListener("pointerup", (e) => {
+    if (!state.authenticated) return;
+    if (e.pointerType === "touch" && touchDrag && touchDrag.id === e.pointerId) {
+      const wasScroll = touchDrag.scrolled;
+      touchDrag = null;
+      if (!wasScroll) {
+        const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
+        sendDC({ type: "mousedown", nx, ny, button: 0 });
+        sendDC({ type: "mouseup", nx, ny, button: 0 });
+      }
+      return;
+    }
+    const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
+    sendDC({ type: "mouseup", nx, ny, button: e.button });
+  });
+  vid.addEventListener("contextmenu", (e) => e.preventDefault());
+  vid.addEventListener("wheel", (e) => {
+    if (!state.authenticated) return;
+    e.preventDefault();
+    const { nx, ny } = normVideoCoords(e.clientX, e.clientY);
+    sendDC({ type: "wheel", nx, ny, dy: e.deltaY });
+  }, { passive: false });
+
+  vid.addEventListener("keydown", (e) => {
+    if (!state.authenticated) return;
+    if (e.key === "Process" || e.isComposing) return;
+    if (e.metaKey && (e.key === "r" || e.key === "l" || e.key === "v")) return;
+    e.preventDefault();
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      sendDC({ type: "type", text: e.key });
+    } else {
+      sendDC({
+        type: "keydown",
+        key: e.key,
+        ctrl: !!e.ctrlKey,
+        alt: !!e.altKey,
+        shift: !!e.shiftKey,
+        meta: !!e.metaKey
+      });
+    }
+  });
+
+  // Seamless host clipboard paste when video canvas is focused (e.g. Cmd+V on Mac -> Ubuntu desktop)
+  window.addEventListener("paste", (e) => {
+    if (!state.authenticated || state.stopped) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    const txt = e.clipboardData && e.clipboardData.getData("text");
+    if (txt) {
+      e.preventDefault();
+      sendDC({ type: "type", text: txt });
+      showToast(t("pastedToast"));
+    }
+  });
+
+  document.querySelectorAll(".lang-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      lang = b.dataset.lang;
+      localStorage.setItem("lanoffice_rdp_lang", lang);
+      applyLabels();
+    });
+  });
+
+  $("kbdBtn").addEventListener("click", () => {
+    $("kbdBar").classList.toggle("show");
+    if ($("kbdBar").classList.contains("show")) $("textInput").focus();
+    else vid.focus();
+  });
+  function submitBarText() {
+    const val = $("textInput").value;
+    if (!val) return;
+    sendDC({ type: "type", text: val });
+    $("textInput").value = "";
+    vid.focus();
+  }
+  $("sendTextBtn").addEventListener("click", submitBarText);
+  $("textInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submitBarText();
+    }
+  });
+  $("sendEnterBtn").addEventListener("click", () => { sendDC({ type: "keydown", key: "Enter" }); vid.focus(); });
+  $("sendTermBtn").addEventListener("click", () => { sendDC({ type: "keydown", key: "t", ctrl: true, alt: true }); vid.focus(); });
+  $("sendEscBtn").addEventListener("click", () => { sendDC({ type: "keydown", key: "Escape" }); vid.focus(); });
+  $("retryBtn").addEventListener("click", () => connectWebRTC());
+  $("screenSelect").addEventListener("change", (e) => connectWebRTC(parseInt(e.target.value, 10)));
+  $("fullscreenBtn").addEventListener("click", () => {
+    const f = $("videoFrame");
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (f.requestFullscreen) f.requestFullscreen();
+  });
+
+  $("logoutBtn").addEventListener("click", async () => {
+    try { await fetch(`${apiBase()}/logout`, { method: "POST", credentials: "same-origin" }); } catch (_) {}
+    setAuthenticatedView(false);
+  });
+
+  $("shutdownBtn").addEventListener("click", async () => {
+    if (!window.confirm(t("shutdownConfirm"))) return;
+    state.stopped = true;
+    try { await fetch(`${apiBase()}/shutdown`, { method: "POST", credentials: "same-origin" }); } catch (_) {}
+    cleanupPC();
+    $("overlayMsg").style.display = "flex";
+    $("overlayText").textContent = t("stoppedMsg");
+    $("retryBtn").style.display = "none";
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && state.authenticated && !state.stopped && !state.connected) {
+      connectWebRTC();
+    }
+  });
+
+  applyLabels();
+  checkAuthOnBoot();
+})();
+</script>
+</body>
+</html>

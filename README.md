@@ -17,7 +17,7 @@ Every skill under `skills/` is **completely self-contained and optional**. Insta
 | **`app-subscriptions`** | [`skills/app-subscriptions/SKILL.md`](skills/app-subscriptions/SKILL.md) | `artifacts-app` | **Standalone Scheduled Subscriptions & RSS Reader App**: Prompt- & URL-driven recurring monitors backed by native `lawrence schedule` cron recipes, rendered as an RSS card feed opening into cited Markdown synthesis articles. |
 | **`app-form`** | [`skills/app-form/SKILL.md`](skills/app-form/SKILL.md) | `artifacts-app` | **Standalone Interactive Form & Decision Card App**: Mobile-friendly schema-driven questionnaires, intake forms, and multi-option approval cards that submit structured JSON directly back into the bound Lawrence session. |
 | **`app-desk`** | [`skills/app-desk/SKILL.md`](skills/app-desk/SKILL.md) | `artifacts-app` | **Lawrence's Desk (Presence & Live Browser Collaboration)**: Warm, console-free personal desk showing what Lawrence is doing in human language, Owner-scoped desk items, live `agent-browser --session <owner>` viewport streaming on macOS & headless Linux UAT, and one-click QR/login human takeover. |
-| **`app-remote-desktop`** | [`skills/app-remote-desktop/SKILL.md`](skills/app-remote-desktop/SKILL.md) | `remote-desktop` | **WebRTC + H.264 Full Remote Desktop**: Optional standalone `pion/webrtc` + H.264 engine with single-port ICE-UDP/TCP firewall traversal, WebRTC `DataChannel` mouse/keyboard takeover, per-Owner isolated `Xvfb` desktops on Linux UAT, and `VideoToolbox` hardware H.264 on macOS. |
+| **`app-remote-desktop`** | [`skills/app-remote-desktop/SKILL.md`](skills/app-remote-desktop/SKILL.md) | `remote-desktop` | **On-Demand Host Remote Console (Stealth Skill)**: Optional, disabled-by-default WebRTC + H.264 host console (`/rdp/`) gated by preset local `auth.json` login credentials, attaching directly to Ubuntu native `Xorg` or a persistent real-`$HOME` headless Ubuntu desktop (or macOS `VideoToolbox`) for direct human mouse/keyboard control. |
 
 > **Pure Background App Runtime Base**: `artifacts-app` (`pkg/apps` + `cmd/artifacts-app`) is a pure background container (not installed as a skill itself). It provides per-Owner storage (`window.appRuntime.storage` / `window.storage`), dynamic `app.json` + `ui/index.html` discovery, SSE live sync, Retina mobile/desktop screenshots, and targeted single-skill Lawrence session callbacks. Adding a new App Skill requires **zero Go code changes and zero binary recompilation**.
 
@@ -44,7 +44,7 @@ Every skill under `skills/` is **completely self-contained and optional**. Insta
 │   ├── app-subscriptions/    # Independent App Skill: Standalone Subscriptions RSS Reader
 │   ├── app-form/             # Independent App Skill: Standalone Interactive Form & Decision Card
 │   ├── app-desk/             # Independent App Skill: Lawrence's Desk (Presence + Live Browser + Takeover)
-│   └── app-remote-desktop/   # Independent App Skill: WebRTC + H.264 Full Remote Desktop
+│   └── app-remote-desktop/   # Stealth Operator Skill: On-demand WebRTC + H.264 host console (/rdp/ + auth.json)
 ├── web/                      # Hub landing page, collab overlay SDK & static GenOffice dist
 └── docs/                     # Architecture, roadmap & strict Office engine benchmark records
 ```

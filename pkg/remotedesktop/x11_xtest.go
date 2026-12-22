@@ -21,12 +21,14 @@ const (
 )
 
 // x11TestClient speaks the native X11 wire protocol + XTEST extension directly over
-// `/tmp/.X11-unix/X<N>`, injecting mouse motion, clicks, and scroll wheel events in ~20 µs
-// with zero process forks and zero stdio pipe buffering.
+// `/tmp/.X11-unix/X<N>`, reading exact root screen geometry and injecting mouse motion,
+// clicks, and scroll wheel events in ~20 µs with zero process forks and zero stdio buffering.
 type x11TestClient struct {
 	conn        net.Conn
 	display     string
 	xtestOpcode byte
+	rootWidth   int
+	rootHeight  int
 }
 
 func dialX11TestClient(display, xauthPath string) (*x11TestClient, error) {
@@ -44,8 +46,9 @@ func dialX11TestClient(display, xauthPath string) (*x11TestClient, error) {
 		return nil, err
 	}
 
-	cookie := readFirstMITCookie(xauthPath)
-	if err := x11Handshake(conn, cookie); err != nil {
+	cookie := readMITCookieForDisplay(xauthPath, dispNum)
+	rootW, rootH, err := x11Handshake(conn, cookie)
+	if err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
@@ -70,6 +73,8 @@ func dialX11TestClient(display, xauthPath string) (*x11TestClient, error) {
 		conn:        conn,
 		display:     display,
 		xtestOpcode: opcode,
+		rootWidth:   rootW,
+		rootHeight:  rootH,
 	}, nil
 }
 
@@ -107,7 +112,7 @@ func (c *x11TestClient) sendFakeInput(evType, detail byte, rootX, rootY int16) e
 	return err
 }
 
-func x11Handshake(conn net.Conn, cookie []byte) error {
+func x11Handshake(conn net.Conn, cookie []byte) (int, int, error) {
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 
@@ -132,19 +137,19 @@ func x11Handshake(conn net.Conn, cookie []byte) error {
 		req.Write(make([]byte, padLen(len(cookie))))
 	}
 	if _, err := conn.Write(req.Bytes()); err != nil {
-		return err
+		return 0, 0, err
 	}
 
 	var hdr [8]byte
 	if _, err := io.ReadFull(conn, hdr[:]); err != nil {
-		return err
+		return 0, 0, err
 	}
 	status := hdr[0]
 	addWords := binary.LittleEndian.Uint16(hdr[6:8])
 	body := make([]byte, int(addWords)*4)
 	if len(body) > 0 {
 		if _, err := io.ReadFull(conn, body); err != nil {
-			return err
+			return 0, 0, err
 		}
 	}
 	if status != 1 {
@@ -152,9 +157,31 @@ func x11Handshake(conn net.Conn, cookie []byte) error {
 		if reasonLen > len(body) {
 			reasonLen = len(body)
 		}
-		return fmt.Errorf("X11 setup rejected (status=%d): %s", status, strings.TrimSpace(string(body[:reasonLen])))
+		return 0, 0, fmt.Errorf("X11 setup rejected (status=%d): %s", status, strings.TrimSpace(string(body[:reasonLen])))
 	}
-	return nil
+	w, h := parseX11SetupGeometry(body)
+	return w, h, nil
+}
+
+// parseX11SetupGeometry reads SCREEN[0].width_in_pixels and height_in_pixels from an X11 Connection Setup reply body.
+func parseX11SetupGeometry(body []byte) (int, int) {
+	if len(body) < 32 {
+		return 0, 0
+	}
+	vendorLen := int(binary.LittleEndian.Uint16(body[16:18]))
+	numRoots := int(body[20])
+	numFormats := int(body[21])
+	if numRoots < 1 {
+		return 0, 0
+	}
+	vendorPadded := (vendorLen + 3) &^ 3
+	screenOffset := 32 + vendorPadded + numFormats*8
+	if len(body) < screenOffset+24 {
+		return 0, 0
+	}
+	w := int(binary.LittleEndian.Uint16(body[screenOffset+20 : screenOffset+22]))
+	h := int(binary.LittleEndian.Uint16(body[screenOffset+22 : screenOffset+24]))
+	return w, h
 }
 
 func x11QueryXTestOpcode(conn net.Conn) (byte, error) {
@@ -198,8 +225,13 @@ func x11QueryXTestOpcode(conn net.Conn) (byte, error) {
 	return opcode, nil
 }
 
-// readFirstMITCookie parses the 16-byte MIT-MAGIC-COOKIE-1 from a standard `.Xauthority` file.
 func readFirstMITCookie(path string) []byte {
+	return readMITCookieForDisplay(path, "")
+}
+
+// readMITCookieForDisplay parses the 16-byte MIT-MAGIC-COOKIE-1 matching dispNum (falling back to
+// wildcard or first entry) from a standard binary `.Xauthority` file.
+func readMITCookieForDisplay(path, dispNum string) []byte {
 	if strings.TrimSpace(path) == "" {
 		return nil
 	}
@@ -220,6 +252,8 @@ func readFirstMITCookie(path string) []byte {
 		_, err := io.ReadFull(r, out)
 		return out, err
 	}
+
+	var wildMatch, firstMatch []byte
 	for r.Len() >= 4 {
 		var family uint16
 		if binary.Read(r, binary.BigEndian, &family) != nil {
@@ -228,7 +262,8 @@ func readFirstMITCookie(path string) []byte {
 		if _, err := readBytes(); err != nil { // address
 			break
 		}
-		if _, err := readBytes(); err != nil { // display number
+		recDisp, err := readBytes() // display number
+		if err != nil {
 			break
 		}
 		name, err := readBytes()
@@ -240,8 +275,19 @@ func readFirstMITCookie(path string) []byte {
 			break
 		}
 		if string(name) == "MIT-MAGIC-COOKIE-1" && len(data) > 0 {
-			return data
+			if dispNum != "" && string(recDisp) == dispNum {
+				return data
+			}
+			if len(recDisp) == 0 && wildMatch == nil {
+				wildMatch = data
+			}
+			if firstMatch == nil {
+				firstMatch = data
+			}
 		}
 	}
-	return nil
+	if wildMatch != nil {
+		return wildMatch
+	}
+	return firstMatch
 }

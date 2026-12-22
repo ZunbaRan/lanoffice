@@ -1,7 +1,10 @@
 package remotedesktop
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,7 +27,7 @@ func TestWebRTCH264EndToEndStream(t *testing.T) {
 	}
 
 	eng, err := NewEngine(Config{
-		OwnersDir:      t.TempDir(),
+		StateDir:       t.TempDir(),
 		WebRTCPort:     0,
 		ForceSynthetic: true,
 	})
@@ -85,11 +88,11 @@ func TestWebRTCH264EndToEndStream(t *testing.T) {
 	}
 	<-gatherDone
 
-	answerSDP, st, err := eng.HandleOffer("owner-luhuanyu", "luhuanyu", true, clientPC.LocalDescription().SDP, -1)
+	answerSDP, st, err := eng.HandleOffer(clientPC.LocalDescription().SDP, -1)
 	if err != nil {
 		t.Fatalf("HandleOffer: %v", err)
 	}
-	if !st.Running || st.VaultKey != "owner-luhuanyu" || st.Width != 1280 || st.Height != 720 {
+	if !st.Running || st.Width != 1440 || st.Height != 810 {
 		t.Fatalf("unexpected session status: %+v", st)
 	}
 	if err := clientPC.SetRemoteDescription(webrtc.SessionDescription{
@@ -106,23 +109,160 @@ func TestWebRTCH264EndToEndStream(t *testing.T) {
 	}
 }
 
-func TestRDPLoopbackSecretAndXAuthority(t *testing.T) {
+func TestRDPAuthGateRateLimitAndShutdown(t *testing.T) {
+	tmp := t.TempDir()
+	authPath := filepath.Join(tmp, "auth.json")
+	if err := os.WriteFile(authPath, []byte(`{"username":"admin-uat","password":"secret-uat-password"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var shutdownCalled atomic.Bool
+	eng, err := NewEngine(Config{
+		StateDir:       tmp,
+		AuthFile:       authPath,
+		WebRTCPort:     0,
+		ForceSynthetic: true,
+		OnShutdown: func() {
+			shutdownCalled.Store(true)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	mux := http.NewServeMux()
+	eng.RegisterRoutes(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	// 1. /rdp/ serves embedded HTML login gate
+	uiResp, err := http.Get(srv.URL + "/rdp/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	uiBytes, _ := io.ReadAll(uiResp.Body)
+	_ = uiResp.Body.Close()
+	if uiResp.StatusCode != http.StatusOK || !bytes.Contains(uiBytes, []byte("loginForm")) {
+		t.Fatalf("expected embedded login gate HTML at /rdp/, got status=%d", uiResp.StatusCode)
+	}
+
+	// 2. Unauthenticated /rdp/api/status and /rdp/api/offer -> 401 Unauthorized
+	for _, ep := range []string{"/rdp/api/status", "/rdp/api/offer"} {
+		r, rErr := http.Get(srv.URL + ep)
+		if rErr != nil {
+			t.Fatal(rErr)
+		}
+		_ = r.Body.Close()
+		if r.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("expected 401 on unauthenticated %s, got %d", ep, r.StatusCode)
+		}
+	}
+
+	// 3. Per-IP brute-force rate limit: 5 bad passwords from 10.10.10.88 -> 429 on 5th attempt
+	for i := 1; i <= 5; i++ {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/rdp/api/login",
+			strings.NewReader(`{"username":"admin-uat","password":"wrong"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-LanOffice-Client-IP", "10.10.10.88")
+		resp, lErr := http.DefaultClient.Do(req)
+		if lErr != nil {
+			t.Fatal(lErr)
+		}
+		_ = resp.Body.Close()
+		want := http.StatusUnauthorized
+		if i == 5 {
+			want = http.StatusTooManyRequests
+		}
+		if resp.StatusCode != want {
+			t.Fatalf("attempt %d: expected status %d, got %d", i, want, resp.StatusCode)
+		}
+	}
+
+	// 4. Valid login from 10.10.10.22 sets HttpOnly rdp_sid cookie & unlocks /rdp/api/status + /rdp/api/shutdown
+	loginReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/rdp/api/login",
+		strings.NewReader(`{"username":"admin-uat","password":"secret-uat-password"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginReq.Header.Set("X-LanOffice-Client-IP", "10.10.10.22")
+	loginResp, err := http.DefaultClient.Do(loginReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sessionCookie *http.Cookie
+	for _, c := range loginResp.Cookies() {
+		if c.Name == SessionCookieName {
+			sessionCookie = c
+		}
+	}
+	_ = loginResp.Body.Close()
+	if loginResp.StatusCode != http.StatusOK || sessionCookie == nil || !sessionCookie.HttpOnly {
+		t.Fatalf("expected 200 + HttpOnly %s cookie, got status=%d cookie=%+v", SessionCookieName, loginResp.StatusCode, sessionCookie)
+	}
+
+	stReq, _ := http.NewRequest(http.MethodGet, srv.URL+"/rdp/api/status", nil)
+	stReq.AddCookie(sessionCookie)
+	stResp, err := http.DefaultClient.Do(stReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = stResp.Body.Close()
+	if stResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on authenticated /rdp/api/status, got %d", stResp.StatusCode)
+	}
+
+	sdReq, _ := http.NewRequest(http.MethodPost, srv.URL+"/rdp/api/shutdown", nil)
+	sdReq.AddCookie(sessionCookie)
+	sdResp, err := http.DefaultClient.Do(sdReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = sdResp.Body.Close()
+	if sdResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on /rdp/api/shutdown, got %d", sdResp.StatusCode)
+	}
+
+	deadline := time.Now().Add(1 * time.Second)
+	for time.Now().Before(deadline) && !shutdownCalled.Load() {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !shutdownCalled.Load() {
+		t.Fatal("expected OnShutdown callback to fire after /rdp/api/shutdown")
+	}
+}
+
+func TestX11SetupGeometryAndLoopbackSecret(t *testing.T) {
+	// Verify parseX11SetupGeometry extracts exact root screen pixels (e.g. 1920x1080)
+	vendor := []byte("The X.Org Foundation") // 20 bytes (already 4-byte aligned)
+	body := make([]byte, 32+len(vendor)+8*2+40)
+	binary.LittleEndian.PutUint16(body[16:18], uint16(len(vendor)))
+	body[20] = 1 // numRoots
+	body[21] = 2 // numFormats
+	copy(body[32:], vendor)
+	screenOff := 32 + len(vendor) + 16
+	binary.LittleEndian.PutUint16(body[screenOff+20:screenOff+22], 1920)
+	binary.LittleEndian.PutUint16(body[screenOff+22:screenOff+24], 1080)
+	if w, h := parseX11SetupGeometry(body); w != 1920 || h != 1080 {
+		t.Fatalf("parseX11SetupGeometry = %dx%d, want 1920x1080", w, h)
+	}
+
+	// Verify mapScaledCoords letterboxes 16:10 (1920x1200) inside 16:9 (1440x810) accurately
+	mx, my := mapScaledCoords(0.5, 0.5, 1440, 810, 1920, 1200)
+	if mx < 958 || mx > 961 || my < 598 || my > 601 {
+		t.Fatalf("unexpected center coordinate mapping: (%d, %d)", mx, my)
+	}
+
 	tmp := t.TempDir()
 	xauthPath := filepath.Join(tmp, ".Xauthority")
-	if err := writeXAuthorityCookie(xauthPath, "101", []byte("0123456789abcdef")); err != nil {
+	if err := writeXAuthorityCookie(xauthPath, "99", []byte("0123456789abcdef")); err != nil {
 		t.Fatalf("writeXAuthorityCookie: %v", err)
 	}
-	st, err := os.Stat(xauthPath)
-	if err != nil || st.Mode().Perm() != 0o600 || st.Size() < 32 {
-		t.Fatalf("expected 0600 non-empty .Xauthority file, got mode=%v size=%d err=%v", st.Mode().Perm(), st.Size(), err)
-	}
-	if parsedCookie := readFirstMITCookie(xauthPath); string(parsedCookie) != "0123456789abcdef" {
-		t.Fatalf("readFirstMITCookie = %q, want 0123456789abcdef", string(parsedCookie))
+	if parsed := readMITCookieForDisplay(xauthPath, "99"); string(parsed) != "0123456789abcdef" {
+		t.Fatalf("readMITCookieForDisplay = %q, want 0123456789abcdef", string(parsed))
 	}
 
 	secret := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	eng, err := NewEngine(Config{
-		OwnersDir:      tmp,
+		StateDir:       tmp,
 		WebRTCPort:     0,
 		AuthSecret:     secret,
 		ForceSynthetic: true,
@@ -137,7 +277,6 @@ func TestRDPLoopbackSecretAndXAuthority(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	// 1. Missing X-LanOffice-Auth secret -> 403 Forbidden
 	r1, err := http.Get(srv.URL + "/api/v1/rdp/status")
 	if err != nil {
 		t.Fatal(err)
@@ -147,34 +286,19 @@ func TestRDPLoopbackSecretAndXAuthority(t *testing.T) {
 		t.Fatalf("expected 403 without X-LanOffice-Auth, got %d", r1.StatusCode)
 	}
 
-	// 2. Path traversal vault key -> 400 Bad Request
-	reqBad, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/rdp/status", nil)
-	reqBad.Header.Set("X-LanOffice-Auth", secret)
-	reqBad.Header.Set("X-LanOffice-Vault-Key", "../escape")
-	r2, err := http.DefaultClient.Do(reqBad)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = r2.Body.Close()
-	if r2.StatusCode != http.StatusBadRequest {
-		t.Fatalf("expected 400 on traversal vault key, got %d", r2.StatusCode)
-	}
-
-	// 3. Valid auth + read-only status does NOT start a session
 	reqOK, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/rdp/status", nil)
 	reqOK.Header.Set("X-LanOffice-Auth", secret)
-	reqOK.Header.Set("X-LanOffice-Vault-Key", "owner-bob")
-	r3, err := http.DefaultClient.Do(reqOK)
+	r2, err := http.DefaultClient.Do(reqOK)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var body struct {
+	var payload struct {
 		OK     bool          `json:"ok"`
 		Status SessionStatus `json:"status"`
 	}
-	_ = json.NewDecoder(r3.Body).Decode(&body)
-	_ = r3.Body.Close()
-	if r3.StatusCode != http.StatusOK || !body.OK || body.Status.Running {
-		t.Fatalf("expected read-only idle status, got code=%d body=%+v", r3.StatusCode, body)
+	_ = json.NewDecoder(r2.Body).Decode(&payload)
+	_ = r2.Body.Close()
+	if r2.StatusCode != http.StatusOK || !payload.OK || payload.Status.Running {
+		t.Fatalf("expected idle status, got code=%d payload=%+v", r2.StatusCode, payload)
 	}
 }

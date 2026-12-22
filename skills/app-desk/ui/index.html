@@ -376,7 +376,6 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   </div>
   <div class="top-actions">
     <button type="button" class="pill-btn accent" id="restoreStageBtn" style="display:none"></button>
-    <a class="pill-btn accent" id="rdpLinkBtn" href="#" style="display:none"></a>
     <button type="button" class="pill-btn" id="openBrowserBtn"></button>
     <div class="lang-toggle">
       <button type="button" class="lang-btn active" data-lang="en">EN</button>
@@ -652,7 +651,6 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
     document.title = t("brand");
     $("brandTitle").textContent = t("brand");
-    $("rdpLinkBtn").textContent = t("rdpBtn");
     $("restoreStageBtn").textContent = t("restoreStage");
     $("openBrowserBtn").textContent = t("openBrowser");
     $("eyebrowLabel").textContent = t("eyebrow");
@@ -730,14 +728,6 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     if (!ov) return;
 
     $("ownerName").textContent = ov.owner?.display_name || ov.owner?.vault_key || "Owner";
-
-    const rdp = ov.remote_desktop || {};
-    if (rdp.installed && rdp.url) {
-      $("rdpLinkBtn").href = rdp.url;
-      $("rdpLinkBtn").style.display = "inline-flex";
-    } else {
-      $("rdpLinkBtn").style.display = "none";
-    }
 
     const links = ov.app_links || {};
     if (links.calendar) {

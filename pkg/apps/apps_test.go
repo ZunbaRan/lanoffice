@@ -340,3 +340,34 @@ func TestSecurityValidatorsAndActivityTranslation(t *testing.T) {
 		t.Fatalf("expected calendar translation rather than false 'form' match, got %+v", tr2)
 	}
 }
+
+func TestHiddenConsoleProxy404WhenStopped(t *testing.T) {
+	// Point LANOFFICE_RDP_URL at an unused closed loopback port -> /rdp/ must return plain 404 and never auto-spawn
+	t.Setenv("LANOFFICE_RDP_URL", "http://127.0.0.1:17999")
+	p := NewHiddenConsoleProxy()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://10.10.10.44:7890/rdp/", nil)
+	p.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 when remote-desktop is stopped, got %d", rec.Code)
+	}
+
+	// Start an upstream server and verify HiddenConsoleProxy forwards /rdp/ + X-LanOffice-Client-IP
+	var gotClientIP string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotClientIP = r.Header.Get("X-LanOffice-Client-IP")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("rdp-console-ok"))
+	}))
+	defer up.Close()
+
+	t.Setenv("LANOFFICE_RDP_URL", up.URL)
+	pLive := NewHiddenConsoleProxy()
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodGet, "http://10.10.10.44:7890/rdp/", nil)
+	req2.RemoteAddr = "10.10.10.22:51234"
+	pLive.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK || gotClientIP != "10.10.10.22" {
+		t.Fatalf("expected 200 + client IP 10.10.10.22, got code=%d clientIP=%q", rec2.Code, gotClientIP)
+	}
+}
