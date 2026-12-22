@@ -1025,6 +1025,7 @@
       <span class="lo-dot" title="局域网协作已连接"></span>
       <span class="lo-sync-state" id="__lo_sync_state__">${escHtml(syncStateText)}</span>
       <button id="__lo_name_btn__" title="修改我在局域网中的显示名称">${escHtml(getUserName())}</button>
+      ${fileId ? `<button id="__lo_download_btn__" title="保存最新修改并下载原文件到本地">下载</button>` : ''}
       <button id="__lo_share_btn__" class="lo-share-link" title="复制局域网直达链接">分享链接</button>
       ${wsBackHref ? `<a href="${escHtml(wsBackHref)}" title="返回 LanOffice 工作台">工作台</a>` : ''}
     `;
@@ -1046,6 +1047,28 @@
         location.reload();
       }
     };
+
+    const dlBtn = document.getElementById('__lo_download_btn__');
+    if (dlBtn) {
+      dlBtn.onclick = async () => {
+        if (!fileId) return;
+        dlBtn.disabled = true;
+        try {
+          if (typeof window.__LANOFFICE_FLUSH_SAVE__ === 'function') {
+            try { await window.__LANOFFICE_FLUSH_SAVE__(); } catch (_) {}
+          }
+          const a = document.createElement('a');
+          a.href = `/api/office/files/${encodeURIComponent(fileId)}/raw?download=1&t=${Date.now()}`;
+          if (fileMeta && fileMeta.name) a.download = fileMeta.name;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.__LANOFFICE_TOAST__('正在下载最新原件…', false);
+        } finally {
+          setTimeout(() => { dlBtn.disabled = false; }, 600);
+        }
+      };
+    }
 
     document.getElementById('__lo_share_btn__').onclick = async () => {
       try {

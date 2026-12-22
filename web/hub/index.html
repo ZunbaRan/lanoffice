@@ -468,6 +468,7 @@
       'design-system': '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="15" cy="10" r="1.2" fill="currentColor"/><circle cx="12" cy="15" r="1.2" fill="currentColor"/></svg>',
       link: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
       dots: '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
+      download: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
       unmount: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>'
     };
 
@@ -637,6 +638,7 @@
       og.innerHTML = officeItems.length ? officeItems.map(f => {
         const meta = OFFICE_META[f.kind] || OFFICE_META.docs;
         const lanLink = `${state.lanUrl}/office/${encodeURIComponent(f.kind)}/?doc=${encodeURIComponent(f.id)}`;
+        const dlHref = `/api/office/files/${encodeURIComponent(f.id)}/raw?download=1`;
         const openHref = docOpenUrl(f);
         const parts = [];
         if (state.selectedWs === 'all' && f.workspace_name) parts.push(esc(f.workspace_name));
@@ -654,8 +656,9 @@
               <div class="card-sub">${subHtml}</div>
             </div>
             <div class="card-acts">
+              <button type="button" class="card-act-btn" data-download="${esc(dlHref)}" data-dl-name="${esc(f.name)}" title="下载原件">${ICONS.download}</button>
               <button type="button" class="card-act-btn" data-copy="${esc(lanLink)}" title="复制分享链接">${ICONS.link}</button>
-              <button type="button" class="card-act-btn" data-menu-kind="office" data-menu-id="${esc(f.id)}" data-menu-link="${esc(lanLink)}" title="更多">${ICONS.dots}</button>
+              <button type="button" class="card-act-btn" data-menu-kind="office" data-menu-id="${esc(f.id)}" data-menu-link="${esc(lanLink)}" data-menu-dl="${esc(dlHref)}" data-menu-name="${esc(f.name)}" title="更多">${ICONS.dots}</button>
             </div>
           </div>
         `;
@@ -691,7 +694,24 @@
       render();
     });
 
+    function triggerFileDownload(href, name) {
+      const a = document.createElement('a');
+      a.href = href;
+      if (name) a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast('正在下载：' + (name || '文件'));
+    }
+
     document.addEventListener('click', (e) => {
+      const dlBtn = e.target.closest('[data-download]');
+      if (dlBtn) {
+        e.stopPropagation();
+        closeMenus();
+        triggerFileDownload(dlBtn.dataset.download, dlBtn.dataset.dlName);
+        return;
+      }
       const copyBtn = e.target.closest('[data-copy]');
       if (copyBtn) {
         e.stopPropagation();
@@ -749,7 +769,12 @@
       const kind = anchorEl.dataset.menuKind;
       const id = anchorEl.dataset.menuId;
       const link = anchorEl.dataset.menuLink;
+      const dlHref = anchorEl.dataset.menuDl || '';
+      const dlName = anchorEl.dataset.menuName || '';
       let html = `<button type="button" class="pop-item" data-cact="copy">${ICONS.link}<span>复制分享链接</span></button>`;
+      if (dlHref) {
+        html += `<button type="button" class="pop-item" data-cact="download">${ICONS.download}<span>下载文件</span></button>`;
+      }
       if (state.isHost) {
         html += `<div class="pop-sep"></div><button type="button" class="pop-item danger" data-cact="unmount">${ICONS.unmount}<span>从工作台移出</span></button>`;
       }
@@ -757,7 +782,7 @@
       menu.classList.add('open');
       const r = anchorEl.getBoundingClientRect();
       const mw = menu.offsetWidth || 184;
-      const mh = menu.offsetHeight || 96;
+      const mh = menu.offsetHeight || 124;
       const top = (r.bottom + mh + 12 > window.innerHeight) ? Math.max(12, r.top - mh - 6) : (r.bottom + 6);
       menu.style.top = top + 'px';
       menu.style.left = Math.max(12, Math.min(window.innerWidth - mw - 12, r.right - mw)) + 'px';
@@ -768,6 +793,8 @@
         closeMenus();
         if (act === 'copy') {
           copyText(link);
+        } else if (act === 'download' && dlHref) {
+          triggerFileDownload(dlHref, dlName);
         } else if (act === 'unmount') {
           const url = kind === 'office'
             ? `/api/office/files/${encodeURIComponent(id)}/unmount`

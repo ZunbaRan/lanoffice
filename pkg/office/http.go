@@ -336,7 +336,11 @@ func (svc *Service) handleFileSubroute(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", ct)
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-LanOffice-Version", fmt.Sprintf("%d", rec.Version))
-			w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", rec.Name))
+			disp := "inline"
+			if r.URL.Query().Get("download") == "1" {
+				disp = "attachment"
+			}
+			w.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=%q; filename*=UTF-8''%s", disp, rec.Name, url.PathEscape(rec.Name)))
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(data)
 		case http.MethodPut:
