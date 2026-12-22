@@ -42,9 +42,13 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
 echo "[lanoffice] Installing prebuilt binaries (${OS}/${ARCH}) from ${REPO} (${VERSION_TAG})..."
+NEED_OFFICE_DIST=1
+if [[ -f "${STATE_DIR}/office-dist/docs/index.html" && "${FORCE_OFFICE_DIST:-0}" != "1" ]]; then
+  NEED_OFFICE_DIST=0
+fi
 if curl -fsSL "${BASE_URL}/lanoffice-${OS}-${ARCH}" -o "${TMP_DIR}/lanoffice" \
    && curl -fsSL "${BASE_URL}/artifacts-app-${OS}-${ARCH}" -o "${TMP_DIR}/artifacts-app" \
-   && curl -fsSL "${BASE_URL}/lanoffice-office-dist.tar.gz" -o "${TMP_DIR}/office-dist.tar.gz"; then
+   && { [[ "${NEED_OFFICE_DIST}" -eq 0 ]] || curl -fsSL "${BASE_URL}/lanoffice-office-dist.tar.gz" -o "${TMP_DIR}/office-dist.tar.gz"; }; then
   chmod +x "${TMP_DIR}/lanoffice" "${TMP_DIR}/artifacts-app"
   rm -f "${BIN_DIR}/lanoffice" "${BIN_DIR}/artifacts-app"
   mv "${TMP_DIR}/lanoffice" "${BIN_DIR}/lanoffice"
@@ -60,9 +64,11 @@ if curl -fsSL "${BASE_URL}/lanoffice-${OS}-${ARCH}" -o "${TMP_DIR}/lanoffice" \
     [[ -x "${BIN_DIR}/remote-desktop" ]] && ln -sf "${BIN_DIR}/remote-desktop" "${HOME}/.lawrence/bin/remote-desktop"
   fi
 
-  rm -rf "${STATE_DIR}/office-dist"
-  mkdir -p "${STATE_DIR}/office-dist"
-  tar -xzf "${TMP_DIR}/office-dist.tar.gz" -C "${STATE_DIR}/office-dist"
+  if [[ "${NEED_OFFICE_DIST}" -eq 1 ]]; then
+    rm -rf "${STATE_DIR}/office-dist"
+    mkdir -p "${STATE_DIR}/office-dist"
+    tar -xzf "${TMP_DIR}/office-dist.tar.gz" -C "${STATE_DIR}/office-dist"
+  fi
 
   curl -fsSL "https://raw.githubusercontent.com/${REPO}/main/skills/lanoffice/SKILL.md" \
     -o "${HOME}/.agents/skills/lanoffice/SKILL.md" || true
