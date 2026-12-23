@@ -24,13 +24,14 @@ import (
 
 	"github.com/ZunbaRan/lanoffice/pkg/apps"
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts"
+	"github.com/ZunbaRan/lanoffice/pkg/artifacts/canvascore"
 	"github.com/ZunbaRan/lanoffice/pkg/daemon"
 	"github.com/ZunbaRan/lanoffice/pkg/lanhub"
 	"github.com/ZunbaRan/lanoffice/pkg/office"
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.8.0"
+const Version = "0.9.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -63,6 +64,8 @@ func main() {
 		runInspect(os.Args[2:])
 	case "capture", "screenshot":
 		runCapture(os.Args[2:])
+	case "canvas":
+		runCanvas(os.Args[2:])
 	case "agent-act":
 		runAgentAct(os.Args[2:])
 	case "update", "upgrade":
@@ -94,6 +97,7 @@ Usage:
   lanoffice delta <target>         Read only changed comments, native .docx annotations, or edited paragraphs/files
   lanoffice inspect <target>       Targeted lookup by keyword, paragraph range, or comments
   lanoffice capture <target>       Render a crisp PNG preview of any Office doc, Studio artifact, or URL (for channel visual delivery)
+  lanoffice canvas <op> <target>   Agent-native Velvet Canvas ops: summary | layout | briefing | timeline | lint | export-svg
   lanoffice agent-act [flags]      Broadcast a visible AI Agent cursor/activity badge into a LAN room
   lanoffice update [flags]         Pull latest release/commits, rebuild binaries, sync installed skills, and hot-restart daemon
   lanoffice version                Print version
@@ -1087,7 +1091,7 @@ func runNew(args []string) {
 	workDir := fs.String("dir", "", "Optional case workspace directory to create the file/artifact inside")
 	_ = fs.Parse(reorderFlagsFirst(args, nil))
 	if fs.NArg() < 2 {
-		fmt.Fprintln(os.Stderr, "usage: lanoffice new [--dir DIR] <docx|pdf|pptx|xlsx|doc|sheet|slide|design|whiteboard|design-system> <title>")
+		fmt.Fprintln(os.Stderr, "usage: lanoffice new [--dir DIR] <docx|pdf|pptx|xlsx|doc|sheet|slide|design|whiteboard|canvas|design-system> <title>")
 		os.Exit(1)
 	}
 	srvURL := daemon.DiscoverServerURL(*server)
@@ -1143,7 +1147,7 @@ func runNew(args []string) {
 		rec := postJSON(srvURL+"/api/office/files/create", map[string]any{"kind": "sheets", "title": title, "work_dir": wd})
 		printOfficeCreated("sheets", rec)
 	default:
-		mapType := map[string]string{"doc": "docs", "docs": "docs", "sheet": "sheets", "sheets": "sheets", "slide": "slides", "slides": "slides", "design": "design", "whiteboard": "whiteboard", "wb": "whiteboard", "design-system": "design-system"}
+		mapType := map[string]string{"doc": "docs", "docs": "docs", "sheet": "sheets", "sheets": "sheets", "slide": "slides", "slides": "slides", "design": "design", "whiteboard": "whiteboard", "wb": "whiteboard", "canvas": "canvas", "velvet": "canvas", "design-system": "design-system"}
 		t := mapType[kind]
 		if t == "" {
 			log.Fatalf("unknown kind %q", kind)
@@ -1449,6 +1453,13 @@ func runCapture(args []string) {
 									targetURL = srvURL + op
 								}
 							}
+							if typ == "canvas" && !*editorMode && targetURL != "" {
+								if strings.Contains(targetURL, "?") {
+									targetURL += "&capture=1"
+								} else {
+									targetURL += "?capture=1"
+								}
+							}
 							break
 						}
 					}
@@ -1483,6 +1494,110 @@ func runCapture(args []string) {
 		log.Fatalf("capture failed: %v", err)
 	}
 	fmt.Printf("Captured  : %s (%dx%d, %.1f KB)\nSource    : %s\n", res.OutPath, res.Width, res.Height, float64(res.Bytes)/1024.0, res.URL)
+}
+
+func resolveCanvasRoot(serverFlag, ref string) string {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		log.Fatal("missing <canvas-dir-or-id> argument")
+	}
+	if st, err := os.Stat(ref); err == nil && st.IsDir() {
+		abs, _ := filepath.Abs(ref)
+		if canvascore.IsCanvasFolder(abs) {
+			return abs
+		}
+	}
+	srvURL := daemon.DiscoverServerURL(serverFlag)
+	stu := getJSON(srvURL + "/api/v1/studio/list")
+	if arr, ok := stu["artifacts"].([]any); ok {
+		for _, raw := range arr {
+			if m, ok := raw.(map[string]any); ok {
+				mid, _ := m["id"].(string)
+				aid, _ := m["artifact_id"].(string)
+				root, _ := m["root"].(string)
+				if (mid == ref || aid == ref || filepath.Base(root) == ref) && root != "" {
+					return root
+				}
+			}
+		}
+	}
+	log.Fatalf("canvas target %q not found (pass artifact ID or folder path containing db/canvas/meta.json)", ref)
+	return ""
+}
+
+func runCanvas(args []string) {
+	if len(args) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: lanoffice canvas <summary|layout|briefing|timeline|lint|export-svg> [--replace] [--fix] [--out file.svg] <canvas-id-or-dir> [spec-json]")
+		os.Exit(1)
+	}
+	op := strings.ToLower(strings.TrimSpace(args[0]))
+	fs := flag.NewFlagSet("canvas "+op, flag.ExitOnError)
+	server := fs.String("server", "", "Running LanOffice server URL")
+	replace := fs.Bool("replace", false, "Replace existing canvas shapes instead of appending")
+	fix := fs.Bool("fix", false, "Auto-fix layout overlaps during lint")
+	outPath := fs.String("out", "", "Output path for export-svg")
+	_ = fs.Parse(reorderFlagsFirst(args[1:], map[string]bool{"replace": true, "fix": true}))
+	if fs.NArg() < 1 {
+		fmt.Fprintf(os.Stderr, "usage: lanoffice canvas %s [--replace] [--fix] <canvas-id-or-dir> [spec-json]\n", op)
+		os.Exit(1)
+	}
+	root := resolveCanvasRoot(*server, fs.Arg(0))
+
+	readSpec := func() []byte {
+		if fs.NArg() >= 2 {
+			arg := strings.TrimSpace(fs.Arg(1))
+			if strings.HasPrefix(arg, "@") {
+				b, err := os.ReadFile(strings.TrimPrefix(arg, "@"))
+				if err != nil {
+					log.Fatal(err)
+				}
+				return b
+			}
+			return []byte(arg)
+		}
+		b, err := io.ReadAll(os.Stdin)
+		if err != nil || len(bytes.TrimSpace(b)) == 0 {
+			log.Fatalf("lanoffice canvas %s requires a JSON spec argument or stdin", op)
+		}
+		return b
+	}
+
+	var res any
+	var err error
+	switch op {
+	case "summary":
+		res, err = canvascore.Summarize(root)
+	case "layout":
+		res, err = canvascore.ApplyLayout(root, readSpec(), *replace)
+	case "briefing":
+		res, err = canvascore.ApplyBriefing(root, readSpec(), *replace)
+	case "timeline":
+		res, err = canvascore.ApplyTimeline(root, readSpec(), *replace)
+	case "lint":
+		res, err = canvascore.LintAndFix(root, *fix)
+	case "export-svg", "svg":
+		db := artifacts.NewCanvasDbStore(artifacts.NewProjectStore(root))
+		svgBytes, serr := canvascore.ExportSVG(db.ReadAllText())
+		if serr != nil {
+			log.Fatal(serr)
+		}
+		if strings.TrimSpace(*outPath) != "" {
+			if werr := os.WriteFile(strings.TrimSpace(*outPath), svgBytes, 0o644); werr != nil {
+				log.Fatal(werr)
+			}
+			res = map[string]any{"ok": true, "savedTo": *outPath, "bytes": len(svgBytes)}
+		} else {
+			fmt.Print(string(svgBytes))
+			return
+		}
+	default:
+		log.Fatalf("unknown canvas subcommand %q (expected summary, layout, briefing, timeline, lint, or export-svg)", op)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	b, _ := json.MarshalIndent(res, "", "  ")
+	fmt.Println(string(b))
 }
 
 func getJSON(u string) map[string]any {

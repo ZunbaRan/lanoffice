@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"strings"
 
+	"github.com/ZunbaRan/lanoffice/pkg/artifacts/canvascore"
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts/designcore"
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts/docscore"
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts/dscore"
@@ -30,6 +31,8 @@ func EditorHTMLForType(artType string) (string, bool) {
 		return sheetscore.EditorHTML(), true
 	case TypeWhiteboard:
 		return wbcore.EditorHTML(), true
+	case TypeCanvas:
+		return canvascore.EditorHTML(), true
 	case TypeDesign:
 		return designcore.EditorHTML(), true
 	case TypeSlides:

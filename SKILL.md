@@ -1,6 +1,6 @@
 ---
 name: lanoffice
-description: "Zero-cloud LAN collaborative Office & visual Artifacts workspace (GenOffice strict .docx/.pdf/.pptx/.xlsx + 7 lightweight pure-Go Artifacts Studio editors + Retina PNG capture + 30Hz LAN cursors, comments, and progressive delta sync). Use to collaborate on Office documents, whiteboards, timelines, or designs on the same LAN, and compose with domain skills to deliver rich visual previews plus live LAN links."
+description: "Zero-cloud LAN collaborative Office & visual Artifacts workspace (GenOffice strict .docx/.pdf/.pptx/.xlsx + 8 lightweight pure-Go Artifacts Studio editors including Velvet Canvas + Retina PNG capture + 30Hz LAN cursors, comments, and progressive delta sync). Use to collaborate on Office documents, Velvet infinite canvases, whiteboards, timelines, or designs on the same LAN, and compose with domain skills to deliver rich visual previews plus live LAN links."
 license: Apache-2.0
 ---
 
@@ -79,8 +79,11 @@ Once `lanoffice` is installed, treat it as your **visual presentation & LAN coll
 - **Strict Office (`GenOffice`: `lanoffice open <file>` or `lanoffice new docx|xlsx|pptx|pdf`)**:
   - Choose naturally from context whenever **exact Office formatting, Track Changes redlines, native Word/PDF annotations, or external file delivery** matters.
   - Pairs naturally with **contract review & formal drafting skills** (e.g. `contract-reviewer`, `document-redline-compare`, `docx`, `format-cn-formal-documents`, litigation/corporate filings): after generating or redlining a `.docx`, mount it in-place with `lanoffice open` so the user and colleagues can review redlines, leave native margin annotations, and `@Lawrence` in the LAN comments pane.
-- **Lightweight Visual Artifacts (`lanoffice new design|whiteboard|doc|slide|sheet|design-system`)**:
+- **Lightweight Visual Artifacts (`lanoffice new canvas|design|whiteboard|doc|slide|sheet|design-system`)**:
   - Choose naturally for **everyday lightweight documents** (when strict `.docx` layout is not needed) and **rich visual storytelling / spatial synthesis**.
+  - **Velvet Infinite Canvas (`canvas`) vs Classic Whiteboard (`whiteboard`)**:
+    - Both coexist side-by-side! Use **`canvas`** (`lanoffice new canvas "<Title>"`) when you want tldraw-grade interactive diagramming: Frame artboards (`F`), pressure-sensitive ink + bottom-layer Highlighter (`W`) + transient Laser Pointer (`K`), stateful A* obstacle-avoiding elbow arrows & smart circular-arc connectors, arbitrary OBB rotation/flip, atomic `⌘G` grouping, Equal-Spacing distance rulers, `⌘C/⌘V` image/shape clipboard + `⌘⇧C` Copy as 2x PNG, spatial `@Lawrence` comments, and instant Agent auto-layout commands (`lanoffice canvas layout|briefing|timeline|lint --fix <id-or-dir>`).
+    - Keep **`whiteboard`** for lightweight classic brainstorming boards using `db/board/meta.json`.
   - Pairs naturally with **chronology, research & analysis skills**:
     - **Case Timeline / Transaction Chronology (`chronology`)**: create `lanoffice new design "<Timeline Title>" --dir "$(pwd)"`, write a clean HTML5/CSS3/SVG visual timeline into `<Root>/project/Main.html`, then capture and share it.
     - **Relationship Graphs / Deal Structure / Brainstorming (`evidence-analysis`, `diligence-issue-extraction`)**: use `whiteboard` when users need draggable nodes and sticky notes, `design` for high-density infographics, `sheet` for calculation matrices, `slide` for pitch/review decks, or `doc` for lightweight team memos.
@@ -161,10 +164,18 @@ lanoffice open /path/to/case/contract.docx --dir "$(pwd)" --author "Lawrence"
 # Create a new strict Office file or lightweight visual Artifact inside the current case workspace
 lanoffice new docx "2026 Master Services Agreement" --dir "$(pwd)"
 lanoffice new design "Cross-Border M&A Timeline" --dir "$(pwd)"
+lanoffice new canvas "Deal Structure & Parties Canvas" --dir "$(pwd)"
 lanoffice new whiteboard "System Architecture Brainstorm" --dir "$(pwd)"
 lanoffice new sheet "Q3 Budget & Forecast" --dir "$(pwd)"
 lanoffice new slide "Partner Review Deck" --dir "$(pwd)"
 lanoffice new doc "Investigation Memorandum" --dir "$(pwd)"
+
+# Agent-native Velvet Canvas auto-layout, briefing diagram, timeline exhibit & linter
+lanoffice canvas summary <canvas-id-or-dir>
+lanoffice canvas layout <canvas-id-or-dir> '{"title":"Agent Flow","direction":"LR","nodes":[{"id":"a","label":"Input","color":"blue"},{"id":"b","label":"Lawrence","kind":"diamond","color":"violet"}],"edges":[{"from":"a","to":"b","label":"Wake"}]}' --replace
+lanoffice canvas briefing <canvas-id-or-dir> '{"title":"Parties & Correspondence","subtitle":"Case 01","cards":[{"id":"p1","row":0,"col":0,"eyebrow":"Claimant","title":"Shen Yilan","tone":"slate"},{"id":"p2","row":0,"col":1,"eyebrow":"Vendor","title":"Amber Spindle Ltd","tone":"teal"}],"edges":[{"from":"p1","to":"p2","label":"SPA"}]}' --replace
+lanoffice canvas timeline <canvas-id-or-dir> '{"title":"Timeline of Events","events":[{"date":"4 Jan 2022","title":"Agreement signed","detail":"Formal SPA executed","tone":"teal","highlight":"amber"}]}'
+lanoffice canvas lint <canvas-id-or-dir> --fix
 
 # Capture a crisp Retina PNG preview (for off-LAN / visual channel delivery)
 lanoffice capture <id-or-file> --out "$(pwd)/preview.png"

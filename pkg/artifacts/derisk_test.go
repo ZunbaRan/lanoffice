@@ -141,15 +141,15 @@ func TestDeriskSheetsAutoMirrorWorkbookXLSX(t *testing.T) {
 
 func TestDeriskBuildArtifactStudioVerifyScript(t *testing.T) {
 	total := 0
-	for _, typ := range []string{TypeDocs, TypeSheets, TypeWhiteboard, TypeDesign, TypeSlides, TypeDesignSystem, TypeVerify} {
+	for _, typ := range []string{TypeDocs, TypeSheets, TypeWhiteboard, TypeCanvas, TypeDesign, TypeSlides, TypeDesignSystem, TypeVerify} {
 		html, ok := EditorHTMLForType(typ)
 		if !ok || len(html) == 0 {
 			t.Fatalf("missing embedded editor HTML for %s", typ)
 		}
 		total += len(html)
 	}
-	if total >= 900*1024 {
-		t.Fatalf("7 self-owned Studio editors total %d bytes (>= 900 KB budget)", total)
+	if total >= 1536*1024 {
+		t.Fatalf("8 self-owned Studio editors total %d bytes (>= 1536 KB budget)", total)
 	}
 }
 
@@ -189,8 +189,8 @@ func TestDeriskThemeBridgeChineseChromePatchAndPlainMarkdownIsolation(t *testing
 		t.Fatalf("InjectEditorHTML must not contain obsolete upstream-English MutationObserver dictionary hack")
 	}
 
-	// All 7 Studio types must resolve a self-owned Chinese editor HTML directly (zero assets.zip).
-	for _, typ := range []string{TypeDocs, TypeDesign, TypeDesignSystem, TypeSlides, TypeSheets, TypeWhiteboard, TypeVerify} {
+	// All 8 Studio types must resolve a self-owned Chinese editor HTML directly (zero assets.zip).
+	for _, typ := range []string{TypeDocs, TypeDesign, TypeDesignSystem, TypeSlides, TypeSheets, TypeWhiteboard, TypeCanvas, TypeVerify} {
 		html, ok := EditorHTMLForType(typ)
 		if !ok || len(html) < 4096 || !strings.Contains(strings.ToLower(html), "<html") {
 			t.Fatalf("EditorHTMLForType(%q) invalid: ok=%v len=%d", typ, ok, len(html))

@@ -31,6 +31,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts/docscore"
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts/sheetscore"
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts/slidescore"
+	"github.com/ZunbaRan/lanoffice/pkg/artifacts/canvascore"
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts/wbcore"
 	"github.com/google/uuid"
 )
@@ -568,7 +569,7 @@ func (s *Server) Open(req OpenRequest) (OpenResult, error) {
 		artType = detected
 	}
 	if !IsStudioType(artType) {
-		return OpenResult{}, fmt.Errorf("unknown or missing studio artifact type %q (expected docs, design, design-system, slides, sheets, whiteboard, or verify)", artType)
+		return OpenResult{}, fmt.Errorf("unknown or missing studio artifact type %q (expected docs, design, design-system, slides, sheets, whiteboard, canvas, or verify)", artType)
 	}
 
 	title := strings.TrimSpace(req.Title)
@@ -625,6 +626,9 @@ func (s *Server) Open(req OpenRequest) (OpenResult, error) {
 		art.History = NewHistoryStore(proj)
 	case TypeWhiteboard:
 		art.DB = NewDbStore(proj)
+		art.History = NewHistoryStore(proj)
+	case TypeCanvas:
+		art.DB = NewCanvasDbStore(proj)
 		art.History = NewHistoryStore(proj)
 	case TypeSheets:
 		sh, serr := sheetscore.NewHost(absRoot)
@@ -1849,7 +1853,7 @@ func (s *Server) handlePageAPI(art *OpenArtifact, route string, w http.ResponseW
 		uploadMax := int64(25 << 20)
 		if art.Type == TypeDesign {
 			uploadMax = 200 << 20
-		} else if art.Type == TypeSlides || art.Type == TypeWhiteboard {
+		} else if art.Type == TypeSlides || art.Type == TypeWhiteboard || art.Type == TypeCanvas {
 			uploadMax = 32 << 20
 		}
 		stores := map[string]any{
@@ -2730,18 +2734,26 @@ func (s *Server) handlePageAPI(art *OpenArtifact, route string, w http.ResponseW
 			"generated": written,
 		})
 
-	// ---------- Whiteboard Standalone SVG Export Route ----------
-	case "_api/wb/export.svg":
+	// ---------- Whiteboard / Velvet Canvas Standalone SVG Export Routes ----------
+	case "_api/wb/export.svg", "_api/canvas/export.svg":
 		if art.DB == nil {
-			return newHTTPError(404, "not_found", "This artifact is not a Whiteboard.", nil)
+			return newHTTPError(404, "not_found", "This artifact has no canvas/whiteboard store.", nil)
 		}
-		svgBytes, err := wbcore.ExportSVG(art.DB.ReadAllText())
+		var svgBytes []byte
+		var err error
+		fileName := "whiteboard.svg"
+		if art.Type == TypeCanvas {
+			svgBytes, err = canvascore.ExportSVG(art.DB.ReadAllText())
+			fileName = "velvet-canvas.svg"
+		} else {
+			svgBytes, err = wbcore.ExportSVG(art.DB.ReadAllText())
+		}
 		if err != nil {
 			return err
 		}
 		setBaseHeaders(w)
 		w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="whiteboard.svg"`)
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, fileName))
 		w.Header().Set("Content-Length", strconv.Itoa(len(svgBytes)))
 		w.WriteHeader(http.StatusOK)
 		if r.Method != http.MethodHead {
@@ -2924,6 +2936,9 @@ func (s *Server) deliverCommentWake(art *OpenArtifact, thread CommentThread, vie
 		if sb, err := json.Marshal(selSnapshot); err == nil && len(sb) > 2 && len(sb) < 2000 {
 			lines = append(lines, fmt.Sprintf("- 选中元素快照: `%s`", string(sb)))
 		}
+	}
+	if art.Type == TypeCanvas {
+		lines = append(lines, "- Velvet 画布结构提示: 图层顺序位于 `db/canvas/meta.json` (`{\"v\":1,\"title\":\"...\",\"order\":[...]}`)，每个图元独立存储在 `db/elements/<id>.json`（支持 `type`: `geo` / `arrow` / `note` / `text` / `frame` / `image` / `draw`，箭头通过 `startBinding`/`endBinding`: `{\"shapeId\":\"<id>\",\"anchor\":[0.5,0.5]}` 吸附，`routing`: `curved` | `elbow` | `straight`）。你也可以直接执行 `lanoffice canvas summary|layout|briefing|timeline|lint --fix \""+art.Root+"\"` 一键自动排版或自检修复。")
 	}
 	lines = append(lines, "说明：若用户仅提问或咨询，请勿修改产物文件，直接用简洁中文回复；若用户要求修改画布/文档/表格/幻灯片/设计稿，请直接原地编辑上方产物目录内的对应文件（LanOffice 会自动实时刷新所有协作成员页面），并在本会话文本中简明回复处理结果，LanOffice 会自动把你的回复贴回当前评论线程。")
 

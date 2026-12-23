@@ -18,6 +18,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts/dscore"
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts/sheetscore"
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts/slidescore"
+	"github.com/ZunbaRan/lanoffice/pkg/artifacts/canvascore"
 	"github.com/ZunbaRan/lanoffice/pkg/artifacts/wbcore"
 )
 
@@ -129,6 +130,12 @@ func (s *Server) Check(root string) (CheckResult, error) {
 	case TypeWhiteboard:
 		db := NewDbStore(proj)
 		for _, f := range wbcore.Check(db.ReadAllText()) {
+			findings = append(findings, CheckFinding{File: f.File, Level: f.Level, Message: f.Message, Line: f.Line})
+		}
+
+	case TypeCanvas:
+		db := NewCanvasDbStore(proj)
+		for _, f := range canvascore.Check(db.ReadAllText()) {
 			findings = append(findings, CheckFinding{File: f.File, Level: f.Level, Message: f.Message, Line: f.Line})
 		}
 
