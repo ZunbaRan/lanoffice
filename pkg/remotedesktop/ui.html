@@ -512,7 +512,7 @@ button, select, input { font-family: inherit; }
 
   // ── Ultra-Fast Pure-JS QOI-RGB Decoder (100% Bit-Exact 4:4:4 RGB -> ImageData) ──
   const canvas = $("rdpCanvas");
-  const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
+  const ctx = canvas.getContext("2d", { alpha: false });
   const qoiIndex = new Uint8Array(64 * 3);
   const tileImgCache = new Map();
 

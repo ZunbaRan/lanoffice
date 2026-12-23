@@ -10,6 +10,8 @@ import (
 	"image/png"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +29,10 @@ type x11SetupInfo struct {
 }
 
 func x11HandshakeFull(conn net.Conn, cookie []byte) (x11SetupInfo, error) {
+	return x11HandshakeFullBuffered(conn, conn, cookie)
+}
+
+func x11HandshakeFullBuffered(conn net.Conn, rd io.Reader, cookie []byte) (x11SetupInfo, error) {
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 
@@ -55,14 +61,14 @@ func x11HandshakeFull(conn net.Conn, cookie []byte) (x11SetupInfo, error) {
 	}
 
 	var hdr [8]byte
-	if _, err := io.ReadFull(conn, hdr[:]); err != nil {
+	if _, err := io.ReadFull(rd, hdr[:]); err != nil {
 		return x11SetupInfo{}, err
 	}
 	status := hdr[0]
 	addWords := binary.LittleEndian.Uint16(hdr[6:8])
 	body := make([]byte, int(addWords)*4)
 	if len(body) > 0 {
-		if _, err := io.ReadFull(conn, body); err != nil {
+		if _, err := io.ReadFull(rd, body); err != nil {
 			return x11SetupInfo{}, err
 		}
 	}
@@ -101,7 +107,27 @@ func x11HandshakeFull(conn net.Conn, cookie []byte) (x11SetupInfo, error) {
 	return info, nil
 }
 
-func x11QueryExtension(conn net.Conn, name string) (present bool, majorOpcode byte, firstEvent byte, err error) {
+// x11ReadReply32 reads the next 32-byte X11 Reply packet from br, transparently skipping any
+// asynchronous 32-byte X11 events (hdr[0] >= 2) so async notifications never desynchronize replies.
+func x11ReadReply32(br *bufio.Reader, opName string) ([32]byte, error) {
+	var pkt [32]byte
+	for {
+		if _, err := io.ReadFull(br, pkt[:]); err != nil {
+			return pkt, err
+		}
+		switch pkt[0] {
+		case 1: // X11 Reply
+			return pkt, nil
+		case 0: // X11 Error
+			return pkt, fmt.Errorf("X11 %s error code=%d major=%d minor=%d",
+				opName, pkt[1], pkt[10], binary.LittleEndian.Uint16(pkt[8:10]))
+		default:
+			// Async 32-byte X11 event (e.g. DamageNotify or XFixesCursorNotify); keep reading for Reply.
+		}
+	}
+}
+
+func x11QueryExtension(conn net.Conn, br *bufio.Reader, name string) (present bool, majorOpcode byte, firstEvent byte, err error) {
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 
@@ -116,12 +142,9 @@ func x11QueryExtension(conn net.Conn, name string) (present bool, majorOpcode by
 	if _, err := conn.Write(req); err != nil {
 		return false, 0, 0, err
 	}
-	var rep [32]byte
-	if _, err := io.ReadFull(conn, rep[:]); err != nil {
+	rep, err := x11ReadReply32(br, "QueryExtension("+name+")")
+	if err != nil {
 		return false, 0, 0, err
-	}
-	if rep[0] != 1 {
-		return false, 0, 0, fmt.Errorf("QueryExtension(%s) failed: type=%d", name, rep[0])
 	}
 	return rep[8] != 0, rep[9], rep[10], nil
 }
@@ -133,6 +156,7 @@ type x11CaptureClient struct {
 	reqConn   net.Conn
 	reqReader *bufio.Reader
 	evConn    net.Conn
+	evReader  *bufio.Reader
 	info      x11SetupInfo
 
 	xfixesOpcode byte
@@ -159,22 +183,44 @@ type x11CaptureClient struct {
 	scratchReplyBuf []byte
 }
 
-func dialX11CaptureClient(display, xauthPath string) (*x11CaptureClient, error) {
-	dispNum := strings.TrimPrefix(strings.TrimSpace(display), ":")
+func resolveX11SocketPath(display string) (sockPath string, dispNum string, err error) {
+	trimmed := strings.TrimSpace(display)
+	if trimmed == "" {
+		return "", "", errors.New("empty X11 display")
+	}
+	// Support custom unix socket path in unit tests (`unix:/path/to/sock`) as well as standard `:N` / `:N.0`
+	if strings.HasPrefix(trimmed, "unix:") {
+		p := strings.TrimPrefix(trimmed, "unix:")
+		return p, "0", nil
+	}
+	if filepath.IsAbs(trimmed) {
+		if _, sErr := os.Stat(trimmed); sErr == nil {
+			return trimmed, "0", nil
+		}
+	}
+	dispNum = strings.TrimPrefix(trimmed, ":")
 	if dot := strings.IndexByte(dispNum, '.'); dot >= 0 {
 		dispNum = dispNum[:dot]
 	}
 	if dispNum == "" {
-		return nil, errors.New("empty X11 display")
+		return "", "", errors.New("empty X11 display number")
 	}
-	sockPath := "/tmp/.X11-unix/X" + dispNum
+	return "/tmp/.X11-unix/X" + dispNum, dispNum, nil
+}
+
+func dialX11CaptureClient(display, xauthPath string) (*x11CaptureClient, error) {
+	sockPath, dispNum, err := resolveX11SocketPath(display)
+	if err != nil {
+		return nil, err
+	}
 	cookie := readMITCookieForDisplay(xauthPath, dispNum)
 
 	reqConn, err := net.DialTimeout("unix", sockPath, 1500*time.Millisecond)
 	if err != nil {
 		return nil, err
 	}
-	info, err := x11HandshakeFull(reqConn, cookie)
+	reqReader := bufio.NewReaderSize(reqConn, 256*1024)
+	info, err := x11HandshakeFullBuffered(reqConn, reqReader, cookie)
 	if err != nil {
 		_ = reqConn.Close()
 		return nil, err
@@ -182,7 +228,7 @@ func dialX11CaptureClient(display, xauthPath string) (*x11CaptureClient, error) 
 
 	c := &x11CaptureClient{
 		reqConn:      reqConn,
-		reqReader:    bufio.NewReaderSize(reqConn, 256*1024),
+		reqReader:    reqReader,
 		info:         info,
 		cursorDirty:  true,
 		eventWakeCh:  make(chan struct{}, 1),
@@ -190,37 +236,71 @@ func dialX11CaptureClient(display, xauthPath string) (*x11CaptureClient, error) 
 	}
 
 	// Enable XFIXES on request connection for XFixesGetCursorImage
-	if ok, op, _, qErr := x11QueryExtension(reqConn, "XFIXES"); qErr == nil && ok {
-		if x11XFixesQueryVersion(reqConn, op) == nil {
+	if ok, op, _, qErr := x11QueryExtension(reqConn, reqReader, "XFIXES"); qErr == nil && ok {
+		if x11XFixesQueryVersion(reqConn, reqReader, op) == nil {
 			c.xfixesOpcode = op
 			c.hasXFixes = true
 		}
 	}
 
-	// Open second X11 connection strictly for async XDamage + XFixesCursorNotify events
+	// Open second X11 connection strictly for async XDamage + XFixesCursorNotify events.
+	// CRITICAL: complete ALL synchronous request/reply negotiations (QueryExtension + QueryVersion)
+	// BEFORE issuing any event-emitting void requests (DamageCreate, XFixesSelectCursorInput), and
+	// reuse the exact same bufio.Reader in eventLoop() so the initial DamageNotify event is never lost!
 	if evConn, eErr := net.DialTimeout("unix", sockPath, 1500*time.Millisecond); eErr == nil {
-		if evInfo, hErr := x11HandshakeFull(evConn, cookie); hErr == nil {
+		evReader := bufio.NewReaderSize(evConn, 32*1024)
+		if evInfo, hErr := x11HandshakeFullBuffered(evConn, evReader, cookie); hErr == nil {
 			c.evConn = evConn
-			// Enable DAMAGE
-			if ok, op, firstEv, qErr := x11QueryExtension(evConn, "DAMAGE"); qErr == nil && ok {
-				if x11DamageInit(evConn, op, evInfo.resourceIDBase|1, evInfo.rootWindow) == nil {
-					c.damageOpcode = op
-					c.damageFirstEvent = firstEv
-					c.damageXID = evInfo.resourceIDBase | 1
+			c.evReader = evReader
+
+			var (
+				dmgReady bool
+				dmgOp    byte
+				dmgEv    byte
+				xfReady  bool
+				xfOp     byte
+				xfEv     byte
+			)
+			if ok, op, firstEv, qErr := x11QueryExtension(evConn, evReader, "DAMAGE"); qErr == nil && ok {
+				if x11DamageQueryVersion(evConn, evReader, op) == nil {
+					dmgReady = true
+					dmgOp = op
+					dmgEv = firstEv
+				}
+			}
+			if ok, op, firstEv, qErr := x11QueryExtension(evConn, evReader, "XFIXES"); qErr == nil && ok {
+				if x11XFixesQueryVersion(evConn, evReader, op) == nil {
+					xfReady = true
+					xfOp = op
+					xfEv = firstEv
+				}
+			}
+
+			// Now subscribe to async events (void requests only from this point on)
+			if dmgReady {
+				xid := evInfo.resourceIDBase | (1 & evInfo.resourceIDMask)
+				if xid == evInfo.resourceIDBase {
+					xid = evInfo.resourceIDBase | 1
+				}
+				if x11DamageCreate(evConn, dmgOp, xid, evInfo.rootWindow) == nil {
+					c.damageOpcode = dmgOp
+					c.damageFirstEvent = dmgEv
+					c.damageXID = xid
 					c.hasDamage = true
 				}
 			}
-			// Enable XFIXES cursor change notifications
-			if ok, op, firstEv, qErr := x11QueryExtension(evConn, "XFIXES"); qErr == nil && ok {
-				if x11XFixesQueryVersion(evConn, op) == nil && x11XFixesSelectCursorInput(evConn, op, evInfo.rootWindow) == nil {
-					c.xfixesFirstEvent = firstEv
+			if xfReady {
+				if x11XFixesSelectCursorInput(evConn, xfOp, evInfo.rootWindow) == nil {
+					c.xfixesFirstEvent = xfEv
 				}
 			}
+
 			if c.hasDamage || c.xfixesFirstEvent != 0 {
 				go c.eventLoop()
 			} else {
 				_ = evConn.Close()
 				c.evConn = nil
+				c.evReader = nil
 			}
 		} else {
 			_ = evConn.Close()
@@ -230,7 +310,7 @@ func dialX11CaptureClient(display, xauthPath string) (*x11CaptureClient, error) 
 	return c, nil
 }
 
-func x11XFixesQueryVersion(conn net.Conn, opcode byte) error {
+func x11XFixesQueryVersion(conn net.Conn, br *bufio.Reader, opcode byte) error {
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 	var req [12]byte
@@ -242,14 +322,8 @@ func x11XFixesQueryVersion(conn net.Conn, opcode byte) error {
 	if _, err := conn.Write(req[:]); err != nil {
 		return err
 	}
-	var rep [32]byte
-	if _, err := io.ReadFull(conn, rep[:]); err != nil {
-		return err
-	}
-	if rep[0] != 1 {
-		return errors.New("XFixesQueryVersion rejected")
-	}
-	return nil
+	_, err := x11ReadReply32(br, "XFixesQueryVersion")
+	return err
 }
 
 func x11XFixesSelectCursorInput(conn net.Conn, opcode byte, root uint32) error {
@@ -263,7 +337,7 @@ func x11XFixesSelectCursorInput(conn net.Conn, opcode byte, root uint32) error {
 	return err
 }
 
-func x11DamageInit(conn net.Conn, opcode byte, damageXID, root uint32) error {
+func x11DamageQueryVersion(conn net.Conn, br *bufio.Reader, opcode byte) error {
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	defer func() { _ = conn.SetDeadline(time.Time{}) }()
 	var qv [12]byte
@@ -275,27 +349,30 @@ func x11DamageInit(conn net.Conn, opcode byte, damageXID, root uint32) error {
 	if _, err := conn.Write(qv[:]); err != nil {
 		return err
 	}
-	var rep [32]byte
-	if _, err := io.ReadFull(conn, rep[:]); err != nil {
-		return err
-	}
-	if rep[0] != 1 {
-		return errors.New("DamageQueryVersion rejected")
-	}
+	_, err := x11ReadReply32(br, "DamageQueryVersion")
+	return err
+}
 
+func x11DamageCreate(conn net.Conn, opcode byte, damageXID, root uint32) error {
 	var cr [16]byte
 	cr[0] = opcode
 	cr[1] = 1 // DamageCreate
 	binary.LittleEndian.PutUint16(cr[2:4], 4)
 	binary.LittleEndian.PutUint32(cr[4:8], damageXID)
 	binary.LittleEndian.PutUint32(cr[8:12], root)
-	cr[12] = 2 // DamageReportBoundingBox
+	// Use DamageReportDeltaRectangles (1) instead of DamageReportBoundingBox (2):
+	// DeltaRectangles emits a DamageNotify for every newly damaged region (not only when the
+	// overall bounding box expands), eliminating any possibility of a full-screen box silencing updates!
+	cr[12] = 1 // DamageReportDeltaRectangles
 	_, err := conn.Write(cr[:])
 	return err
 }
 
 func (c *x11CaptureClient) eventLoop() {
-	br := bufio.NewReaderSize(c.evConn, 16*1024)
+	br := c.evReader
+	if br == nil {
+		br = bufio.NewReaderSize(c.evConn, 16*1024)
+	}
 	var ev [32]byte
 	for {
 		if _, err := io.ReadFull(br, ev[:]); err != nil {
@@ -307,35 +384,36 @@ func (c *x11CaptureClient) eventLoop() {
 			ay := int(int16(binary.LittleEndian.Uint16(ev[18:20])))
 			aw := int(binary.LittleEndian.Uint16(ev[20:22]))
 			ah := int(binary.LittleEndian.Uint16(ev[22:24]))
-			if aw > 0 && ah > 0 {
-				x0 := maxInt(0, ax)
-				y0 := maxInt(0, ay)
-				x1 := minInt(c.info.rootWidth, ax+aw)
-				y1 := minInt(c.info.rootHeight, ay+ah)
-				if x1 > x0 && y1 > y0 {
-					c.mu.Lock()
-					if !c.dirtyValid {
-						c.dirtyX0, c.dirtyY0, c.dirtyX1, c.dirtyY1 = x0, y0, x1, y1
-						c.dirtyValid = true
-					} else {
-						if x0 < c.dirtyX0 {
-							c.dirtyX0 = x0
-						}
-						if y0 < c.dirtyY0 {
-							c.dirtyY0 = y0
-						}
-						if x1 > c.dirtyX1 {
-							c.dirtyX1 = x1
-						}
-						if y1 > c.dirtyY1 {
-							c.dirtyY1 = y1
-						}
+			if aw <= 0 || ah <= 0 {
+				ax, ay, aw, ah = 0, 0, c.info.rootWidth, c.info.rootHeight
+			}
+			x0 := maxInt(0, ax)
+			y0 := maxInt(0, ay)
+			x1 := minInt(c.info.rootWidth, ax+aw)
+			y1 := minInt(c.info.rootHeight, ay+ah)
+			if x1 > x0 && y1 > y0 {
+				c.mu.Lock()
+				if !c.dirtyValid {
+					c.dirtyX0, c.dirtyY0, c.dirtyX1, c.dirtyY1 = x0, y0, x1, y1
+					c.dirtyValid = true
+				} else {
+					if x0 < c.dirtyX0 {
+						c.dirtyX0 = x0
 					}
-					c.mu.Unlock()
-					select {
-					case c.eventWakeCh <- struct{}{}:
-					default:
+					if y0 < c.dirtyY0 {
+						c.dirtyY0 = y0
 					}
+					if x1 > c.dirtyX1 {
+						c.dirtyX1 = x1
+					}
+					if y1 > c.dirtyY1 {
+						c.dirtyY1 = y1
+					}
+				}
+				c.mu.Unlock()
+				select {
+				case c.eventWakeCh <- struct{}{}:
+				default:
 				}
 			}
 		} else if c.xfixesFirstEvent != 0 && evType == c.xfixesFirstEvent+1 {
@@ -361,6 +439,27 @@ func (c *x11CaptureClient) HasDamage() bool {
 
 func (c *x11CaptureClient) Size() (int, int) {
 	return c.info.rootWidth, c.info.rootHeight
+}
+
+// ResetDamage clears any accumulated server-side XDamage region immediately (e.g. right after
+// grabbing the initial full frame) so subsequent sub-window draws always emit fresh DamageNotify events.
+func (c *x11CaptureClient) ResetDamage() {
+	c.mu.Lock()
+	c.dirtyValid = false
+	evConn := c.evConn
+	hasDmg := c.hasDamage
+	dmgOp := c.damageOpcode
+	dmgXID := c.damageXID
+	c.mu.Unlock()
+
+	if hasDmg && evConn != nil {
+		var sub [16]byte
+		sub[0] = dmgOp
+		sub[1] = 3 // DamageSubtract
+		binary.LittleEndian.PutUint16(sub[2:4], 4)
+		binary.LittleEndian.PutUint32(sub[4:8], dmgXID)
+		_, _ = evConn.Write(sub[:])
+	}
 }
 
 // ConsumeDirty returns the accumulated XDamage bounding box and re-arms DamageSubtract.
@@ -397,7 +496,7 @@ func (c *x11CaptureClient) CursorDirty() bool {
 	return v
 }
 
-// GrabRect copies rectangle (rx, ry, rw, rh) from the X11 root window via Core X11 GetImage (ZPixmap)
+// GrabRect copies tile-aligned rectangle (rx, ry, rw, rh) from the X11 root window via Core X11 GetImage (ZPixmap)
 // directly into c.fullFrameBuf and returns c.fullFrameBuf.
 func (c *x11CaptureClient) GrabRect(rx, ry, rw, rh int) ([]byte, error) {
 	W, H := c.info.rootWidth, c.info.rootHeight
@@ -409,12 +508,16 @@ func (c *x11CaptureClient) GrabRect(rx, ry, rw, rh int) ([]byte, error) {
 		rh += ry
 		ry = 0
 	}
-	if rx+rw > W {
-		rw = W - rx
+	if rw <= 0 || rh <= 0 {
+		return c.fullFrameBuf, nil
 	}
-	if ry+rh > H {
-		rh = H - ry
-	}
+	// Align grab bounds outward to 64x64 tile boundaries so every pixel of every inspected
+	// QOI tile in c.fullFrameBuf is freshly read from X11.
+	x0 := (rx / tileSize) * tileSize
+	y0 := (ry / tileSize) * tileSize
+	x1 := minInt(W, ((rx+rw+tileSize-1)/tileSize)*tileSize)
+	y1 := minInt(H, ((ry+rh+tileSize-1)/tileSize)*tileSize)
+	rx, ry, rw, rh = x0, y0, x1-x0, y1-y0
 	if rw <= 0 || rh <= 0 {
 		return c.fullFrameBuf, nil
 	}
@@ -437,18 +540,9 @@ func (c *x11CaptureClient) GrabRect(rx, ry, rw, rh int) ([]byte, error) {
 		return nil, err
 	}
 
-	var hdr [32]byte
-	for {
-		if _, err := io.ReadFull(c.reqReader, hdr[:]); err != nil {
-			return nil, err
-		}
-		if hdr[0] == 1 { // Reply
-			break
-		}
-		if hdr[0] == 0 { // X11 Error
-			return nil, fmt.Errorf("X11 GetImage error code=%d", hdr[1])
-		}
-		// Skip any unexpected async event on request socket
+	hdr, err := x11ReadReply32(c.reqReader, "GetImage")
+	if err != nil {
+		return nil, err
 	}
 
 	bodyLen := int(binary.LittleEndian.Uint32(hdr[4:8])) * 4
@@ -508,17 +602,9 @@ func (c *x11CaptureClient) FetchCursorPNG(force bool) (pngBytes []byte, xhot, yh
 	if _, err := c.reqConn.Write(req[:]); err != nil {
 		return nil, 0, 0, err
 	}
-	var hdr [32]byte
-	for {
-		if _, err := io.ReadFull(c.reqReader, hdr[:]); err != nil {
-			return nil, 0, 0, err
-		}
-		if hdr[0] == 1 {
-			break
-		}
-		if hdr[0] == 0 {
-			return nil, 0, 0, fmt.Errorf("XFixesGetCursorImage error code=%d", hdr[1])
-		}
+	hdr, err := x11ReadReply32(c.reqReader, "XFixesGetCursorImage")
+	if err != nil {
+		return nil, 0, 0, err
 	}
 
 	bodyLen := int(binary.LittleEndian.Uint32(hdr[4:8])) * 4

@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,7 +50,7 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 			"type":            "meta",
 			"engine_version":  EngineVersion,
 			"transport":       "turbo-qoi-rgb",
-			"turbo_supported": e.cfg.ForceSynthetic || (runtime.GOOS == "linux" && (st.Mode == "native_xorg" || st.Mode == "headless_x11")),
+			"turbo_supported": e.cfg.ForceSynthetic || ((strings.HasPrefix(st.Display, "unix:") || runtime.GOOS == "linux") && (st.Mode == "native_xorg" || st.Mode == "headless_x11")),
 			"status":          st,
 		}
 		for k, v := range extra {
@@ -63,22 +64,34 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	st := sess.Status()
-	turboSupported := e.cfg.ForceSynthetic || (runtime.GOOS == "linux" && (st.Mode == "native_xorg" || st.Mode == "headless_x11") && st.Display != "")
+	hasX11Sock := st.Display != "" && (strings.HasPrefix(st.Display, "unix:") || runtime.GOOS == "linux")
+	turboSupported := e.cfg.ForceSynthetic || (hasX11Sock && (st.Mode == "native_xorg" || st.Mode == "headless_x11"))
 	if !turboSupported {
 		sendMeta(map[string]any{"fallback": "webrtc"})
 		return
 	}
 
-	// Flow-control credit state: allow at most 2 frames in flight so TCP buffers NEVER accumulate lag
+	// Flow-control credit state: allow up to 3 frames in flight so TCP buffers NEVER accumulate lag
 	var (
-		frameSeq     uint32
-		ackedSeq     atomic.Uint32
-		forceKeyCh   = make(chan struct{}, 1)
-		ackWakeCh    = make(chan struct{}, 1)
-		stopCh       = make(chan struct{})
-		stopOnce     sync.Once
-		triggerStop  = func() { stopOnce.Do(func() { close(stopCh) }) }
+		frameSeq      uint32
+		ackedSeq      atomic.Uint32
+		lastInputNano atomic.Int64
+		forceKeyCh    = make(chan struct{}, 1)
+		ackWakeCh     = make(chan struct{}, 1)
+		inputWakeCh   = make(chan struct{}, 1)
+		stopCh        = make(chan struct{})
+		stopOnce      sync.Once
+		triggerStop   = func() { stopOnce.Do(func() { close(stopCh) }) }
 	)
+	noteUserInput := func(immediateWake bool) {
+		lastInputNano.Store(time.Now().UnixNano())
+		if immediateWake {
+			select {
+			case inputWakeCh <- struct{}{}:
+			default:
+			}
+		}
+	}
 	defer triggerStop()
 
 	// Inbound reader loop (compact binary mouse/wheel/ping/ack + JSON keyboard/control)
@@ -113,6 +126,7 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 							NormX: clamp01(float64(x) / fw),
 							NormY: clamp01(float64(y) / fh),
 						})
+						noteUserInput(false)
 					}
 				case 0x11, 0x12: // MouseDown / MouseUp: [0x11/0x12, btn(u8), x(u16), y(u16)]
 					if len(payload) >= 6 {
@@ -129,6 +143,7 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 							NormX:  clamp01(float64(x) / fw),
 							NormY:  clamp01(float64(y) / fh),
 						})
+						noteUserInput(true)
 					}
 				case 0x13: // Wheel: [0x13, x(u16), y(u16), dy(i16)]
 					if len(payload) >= 7 {
@@ -141,6 +156,7 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 							NormY:  clamp01(float64(y) / fh),
 							DeltaY: float64(dy),
 						})
+						noteUserInput(true)
 					}
 				case 0x14: // Ping: [0x14, clientTs(8)] -> immediate Pong [0x03, clientTs(8)]
 					if len(payload) >= 9 {
@@ -188,6 +204,7 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 					Shift: cmd.Shift,
 					Meta:  cmd.Meta,
 				})
+				noteUserInput(true)
 			case "keyframe":
 				select {
 				case forceKeyCh <- struct{}{}:
@@ -267,8 +284,10 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 
 	enc := &turboFrameEncoder{}
 
-	// Immediately grab and ship initial 100% lossless full frame + native cursor
+	// Immediately grab and ship initial 100% lossless full frame + native cursor,
+	// then clear the initial full-screen XDamage region so delta notifications re-arm cleanly.
 	if fullPix, gErr := capClient.GrabRect(0, 0, capW, capH); gErr == nil {
+		capClient.ResetDamage()
 		frameSeq++
 		pkt, _, _ := enc.EncodeDiff(fullPix, capW, capH, true, 0, 0, capW, capH, true, true, frameSeq, uint64(time.Now().UnixMilli()))
 		if len(pkt) > 0 {
@@ -280,16 +299,19 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 	}
 	sendCursor(true)
 
-	// Event-driven 60fps pacing loop:
-	//   - When XDamage is active: sleeps at 0% CPU until X11 reports pixel changes, then grabs ONLY the dirty rect!
-	//   - Also runs a lightweight 150ms progressive refinement pass if any fast motion tiles used JPEG.
-	//   - If XDamage is unavailable: polls at 30fps and diffs tiles in Go.
+	// Hybrid Event-Driven + Compositor-Safe Tile-Diff Pacing Loop:
+	//   1. XDamage events wake immediately (up to ~70fps) and grab ONLY the tile-aligned dirty rect.
+	//   2. User input (click, wheel, key, hover) triggers an immediate 18ms post-input grab + 1.5s 30fps
+	//      active-interaction window so composited WMs (XFCE4 xfwm4 / Mutter / GLX / XComposite Overlay Window)
+	//      that draw outside rootWindow XDamage still refresh instantaneously on every click!
+	//   3. A lightweight 100ms (10fps) background diff check catches autonomous animations/logs on composited
+	//      desktops (takes <1ms CPU and sends 0 bytes over WebSocket when 0 pixels changed).
 	const minFrameInterval = 14 * time.Millisecond // ~70fps ceiling on LAN
 	var (
 		lastSendAt    = time.Now()
+		lastFullScan  = time.Now()
 		lastMotionAt  = time.Now()
-		fallbackTk    *time.Ticker
-		fallbackCh    <-chan time.Time
+		scanTk        = time.NewTicker(33 * time.Millisecond)
 		refineTimer   = time.NewTimer(time.Hour)
 		refineArmed   = false
 		pendingDirty  = false
@@ -299,6 +321,7 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 		pendingY1     int
 		pendingFull   = false
 	)
+	defer scanTk.Stop()
 	if !refineTimer.Stop() {
 		select {
 		case <-refineTimer.C:
@@ -306,17 +329,6 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	defer refineTimer.Stop()
-
-	if !capClient.HasDamage() {
-		fallbackTk = time.NewTicker(33 * time.Millisecond)
-		fallbackCh = fallbackTk.C
-		defer fallbackTk.Stop()
-	} else {
-		// Safety 2s full-sync heartbeat (no-op if unchanged) + catch any non-damage updates
-		fallbackTk = time.NewTicker(2 * time.Second)
-		fallbackCh = fallbackTk.C
-		defer fallbackTk.Stop()
-	}
 
 	paceTimer := time.NewTimer(time.Hour)
 	if !paceTimer.Stop() {
@@ -351,19 +363,25 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var armPaceDelay func(d time.Duration)
+
 	flushFrame := func(forceLossless bool) bool {
-		// Respect 2-frame in-flight credit window so slow links never queue up stale frames
-		inFlight := int(frameSeq - ackedSeq.Load())
-		if !forceLossless && inFlight >= 2 && time.Since(lastSendAt) < 180*time.Millisecond {
-			return true
-		}
 		if capClient.CursorDirty() {
 			sendCursor(false)
 		}
-
-		// Drain any fresh XDamage rect accumulated right before grabbing
+		// Always drain fresh XDamage rects first so nothing stays un-subtracted in X11
 		if dx, dy, dw, dh, ok := capClient.ConsumeDirty(); ok {
 			mergeDirty(dx, dy, dw, dh)
+		}
+
+		// Respect 3-frame in-flight credit window so slow links never queue up stale frames;
+		// re-arm paceTimer so pendingDirty is guaranteed to flush once Ack or 120ms arrives.
+		inFlight := int(frameSeq - ackedSeq.Load())
+		if !forceLossless && inFlight >= 3 && time.Since(lastSendAt) < 120*time.Millisecond {
+			if pendingDirty || pendingFull {
+				armPaceDelay(20 * time.Millisecond)
+			}
+			return true
 		}
 
 		var rx, ry, rw, rh int
@@ -388,6 +406,9 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 		if gErr != nil {
 			return false
 		}
+		if rx == 0 && ry == 0 && rw == capW && rh == capH {
+			lastFullScan = time.Now()
+		}
 		nextSeq := frameSeq + 1
 		pkt, changed, hadLossy := enc.EncodeDiff(pix, capW, capH, true, rx, ry, rw, rh, forceFull, forceLossless, nextSeq, uint64(time.Now().UnixMilli()))
 		if changed == 0 || len(pkt) == 0 {
@@ -406,16 +427,19 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 		return ws.SendBinary(pkt) == nil
 	}
 
-	armPace := func() {
+	armPaceDelay = func(d time.Duration) {
 		if paceArmed {
 			return
 		}
-		wait := minFrameInterval - time.Since(lastSendAt)
-		if wait < time.Millisecond {
-			wait = time.Millisecond
+		if d < time.Millisecond {
+			d = time.Millisecond
 		}
-		paceTimer.Reset(wait)
+		paceTimer.Reset(d)
 		paceArmed = true
+	}
+
+	armPace := func() {
+		armPaceDelay(minFrameInterval - time.Since(lastSendAt))
 	}
 
 	for {
@@ -457,20 +481,33 @@ func (e *Engine) ServeTurboWS(w http.ResponseWriter, r *http.Request) {
 				refineTimer.Reset(120 * time.Millisecond)
 				refineArmed = true
 			}
+		case <-inputWakeCh:
+			// Give the clicked X11 app ~18ms to repaint its button/menu/window, then scan
+			mergeDirty(0, 0, capW, capH)
+			armPaceDelay(18 * time.Millisecond)
 		case <-forceKeyCh:
 			pendingFull = true
 			if !flushFrame(true) {
 				return
 			}
 			sendCursor(true)
-		case <-fallbackCh:
-			if !capClient.HasDamage() {
+		case <-scanTk.C:
+			if capClient.CursorDirty() {
+				sendCursor(false)
+			}
+			now := time.Now()
+			inNano := lastInputNano.Load()
+			activeInput := inNano > 0 && now.Sub(time.Unix(0, inNano)) <= 1500*time.Millisecond
+			needFullPoll := !capClient.HasDamage() || activeInput || now.Sub(lastFullScan) >= 100*time.Millisecond
+			if needFullPoll {
 				mergeDirty(0, 0, capW, capH)
 				if !flushFrame(false) {
 					return
 				}
-			} else if capClient.CursorDirty() {
-				sendCursor(false)
+			} else if pendingDirty || pendingFull {
+				if !flushFrame(false) {
+					return
+				}
 			}
 		}
 	}

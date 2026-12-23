@@ -32,7 +32,7 @@ import (
 )
 
 const (
-	EngineVersion       = "0.8.0"
+	EngineVersion       = "0.9.2"
 	defaultStreamWidth  = 1920
 	defaultStreamHeight = 1080
 	defaultStreamFPS    = 60
@@ -532,6 +532,9 @@ func (s *HostDesktopSession) attachDesktopLocked() {
 	if s.engine.cfg.ForceSynthetic {
 		s.mode = "standby"
 		s.desktopReady = true
+		return
+	}
+	if s.desktopReady && strings.HasPrefix(s.display, "unix:") {
 		return
 	}
 	if runtime.GOOS == "linux" {

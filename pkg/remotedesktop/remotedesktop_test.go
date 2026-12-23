@@ -6,12 +6,14 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -434,5 +436,328 @@ func TestQOIRGBBitExactAndTurboWSEndToEnd(t *testing.T) {
 	}
 	if !gotMeta || !gotFrame || !gotPong {
 		t.Fatalf("incomplete Turbo WS handshake: meta=%v frame=%v pong=%v", gotMeta, gotFrame, gotPong)
+	}
+}
+
+func TestX11CaptureClient_DamageInitAndPostClickFrameRefresh(t *testing.T) {
+	// Real X11 binary wire-protocol mock server over a Unix domain socket:
+	// Reproduces Xorg/Xvfb firing an immediate 32-byte full-screen DamageNotify upon DamageCreate,
+	// plus tests both XDamage-notified updates and compositor-silent updates after a click.
+	sockDir, err := os.MkdirTemp("/tmp", "x11mock-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(sockDir)
+	sockPath := filepath.Join(sockDir, "X99")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatalf("listen unix: %v", err)
+	}
+	defer ln.Close()
+
+	const (
+		W                = 256
+		H                = 192
+		opDamage    byte = 143
+		evDamage    byte = 91
+		opXFixes    byte = 138
+		evXFixes    byte = 87
+	)
+
+	var (
+		fbMu            sync.Mutex
+		fb              = make([]byte, W*H*4) // BGRX
+		subtractCount   atomic.Int32
+		evClientsMu     sync.Mutex
+		evClients       []net.Conn
+	)
+	// Fill initial desktop background (dark slate BGRX)
+	for i := 0; i < W*H; i++ {
+		fb[i*4] = 34
+		fb[i*4+1] = 24
+		fb[i*4+2] = 20
+		fb[i*4+3] = 255
+	}
+
+	emitDamage := func(c net.Conn, x, y, w, h uint16) {
+		var ev [32]byte
+		ev[0] = evDamage
+		binary.LittleEndian.PutUint16(ev[16:18], x)
+		binary.LittleEndian.PutUint16(ev[18:20], y)
+		binary.LittleEndian.PutUint16(ev[20:22], w)
+		binary.LittleEndian.PutUint16(ev[22:24], h)
+		_, _ = c.Write(ev[:])
+	}
+
+	serveX11Conn := func(c net.Conn) {
+		defer c.Close()
+		var setupHdr [12]byte
+		if _, rErr := io.ReadFull(c, setupHdr[:]); rErr != nil {
+			return
+		}
+		authNameLen := int(binary.LittleEndian.Uint16(setupHdr[6:8]))
+		authDataLen := int(binary.LittleEndian.Uint16(setupHdr[8:10]))
+		pad4 := func(n int) int { return (n + 3) &^ 3 }
+		if extra := pad4(authNameLen) + pad4(authDataLen); extra > 0 {
+			_, _ = io.ReadFull(c, make([]byte, extra))
+		}
+
+		// Send X11 Setup Success reply (W x H root screen)
+		vendor := []byte("MockXorg") // 8 bytes
+		body := make([]byte, 32+len(vendor)+8+40)
+		binary.LittleEndian.PutUint32(body[4:8], 0x02000000)  // resourceIDBase
+		binary.LittleEndian.PutUint32(body[8:12], 0x001FFFFF) // resourceIDMask
+		binary.LittleEndian.PutUint16(body[16:18], uint16(len(vendor)))
+		body[20] = 1 // numRoots
+		body[21] = 1 // numFormats
+		body[26] = 8
+		body[27] = 255
+		copy(body[32:], vendor)
+		scrOff := 32 + len(vendor) + 8
+		binary.LittleEndian.PutUint32(body[scrOff:scrOff+4], 0x00000100) // rootWindow
+		binary.LittleEndian.PutUint16(body[scrOff+20:scrOff+22], W)
+		binary.LittleEndian.PutUint16(body[scrOff+22:scrOff+24], H)
+		body[scrOff+38] = 24
+
+		var repHdr [8]byte
+		repHdr[0] = 1
+		binary.LittleEndian.PutUint16(repHdr[2:4], 11)
+		binary.LittleEndian.PutUint16(repHdr[6:8], uint16(len(body)/4))
+		_, _ = c.Write(repHdr[:])
+		_, _ = c.Write(body)
+
+		var reqHdr [4]byte
+		for {
+			if _, rErr := io.ReadFull(c, reqHdr[:]); rErr != nil {
+				return
+			}
+			major := reqHdr[0]
+			minor := reqHdr[1]
+			words := int(binary.LittleEndian.Uint16(reqHdr[2:4]))
+			var payload []byte
+			if words > 1 {
+				payload = make([]byte, (words-1)*4)
+				if _, rErr := io.ReadFull(c, payload); rErr != nil {
+					return
+				}
+			}
+
+			switch major {
+			case 98: // QueryExtension
+				nameLen := int(binary.LittleEndian.Uint16(payload[0:2]))
+				extName := string(payload[4 : 4+nameLen])
+				var rep [32]byte
+				rep[0] = 1
+				switch extName {
+				case "DAMAGE":
+					rep[8] = 1
+					rep[9] = opDamage
+					rep[10] = evDamage
+				case "XFIXES":
+					rep[8] = 1
+					rep[9] = opXFixes
+					rep[10] = evXFixes
+				}
+				_, _ = c.Write(rep[:])
+
+			case opDamage:
+				switch minor {
+				case 0: // DamageQueryVersion
+					var rep [32]byte
+					rep[0] = 1
+					binary.LittleEndian.PutUint32(rep[8:12], 1)
+					binary.LittleEndian.PutUint32(rep[12:16], 1)
+					_, _ = c.Write(rep[:])
+				case 1: // DamageCreate -> immediately emit full-screen initial DamageNotify!
+					evClientsMu.Lock()
+					evClients = append(evClients, c)
+					evClientsMu.Unlock()
+					emitDamage(c, 0, 0, W, H)
+				case 3: // DamageSubtract
+					subtractCount.Add(1)
+				}
+
+			case opXFixes:
+				switch minor {
+				case 0: // XFixesQueryVersion
+					var rep [32]byte
+					rep[0] = 1
+					binary.LittleEndian.PutUint32(rep[8:12], 4)
+					_, _ = c.Write(rep[:])
+				case 3: // XFixesSelectCursorInput (void)
+				case 4: // XFixesGetCursorImage
+					cw, ch := 4, 4
+					pixBytes := make([]byte, cw*ch*4)
+					for i := 0; i < cw*ch; i++ {
+						binary.LittleEndian.PutUint32(pixBytes[i*4:], 0xFFFFFFFF)
+					}
+					var rep [32]byte
+					rep[0] = 1
+					binary.LittleEndian.PutUint32(rep[4:8], uint32(len(pixBytes)/4))
+					binary.LittleEndian.PutUint16(rep[12:14], uint16(cw))
+					binary.LittleEndian.PutUint16(rep[14:16], uint16(ch))
+					binary.LittleEndian.PutUint32(rep[20:24], 1)
+					_, _ = c.Write(rep[:])
+					_, _ = c.Write(pixBytes)
+				}
+
+			case 73: // GetImage
+				rx := int(int16(binary.LittleEndian.Uint16(payload[4:6])))
+				ry := int(int16(binary.LittleEndian.Uint16(payload[6:8])))
+				rw := int(binary.LittleEndian.Uint16(payload[8:10]))
+				rh := int(binary.LittleEndian.Uint16(payload[10:12]))
+				out := make([]byte, rw*rh*4)
+				fbMu.Lock()
+				for y := 0; y < rh; y++ {
+					srcOff := ((ry+y)*W + rx) * 4
+					dstOff := y * rw * 4
+					copy(out[dstOff:dstOff+rw*4], fb[srcOff:srcOff+rw*4])
+				}
+				fbMu.Unlock()
+				var rep [32]byte
+				rep[0] = 1
+				rep[1] = 24
+				binary.LittleEndian.PutUint32(rep[4:8], uint32(len(out)/4))
+				_, _ = c.Write(rep[:])
+				_, _ = c.Write(out)
+			}
+		}
+	}
+
+	go func() {
+		for {
+			conn, aErr := ln.Accept()
+			if aErr != nil {
+				return
+			}
+			go serveX11Conn(conn)
+		}
+	}()
+
+	// Boot Engine attached to our mock X11 socket (ForceSynthetic=false so it exercises the real X11 loop!)
+	tmp := t.TempDir()
+	authPath := filepath.Join(tmp, "auth.json")
+	_ = os.WriteFile(authPath, []byte(`{"username":"op","password":"pw"}`), 0o600)
+	eng, err := NewEngine(Config{StateDir: tmp, AuthFile: authPath, WebRTCPort: 0, ForceSynthetic: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.Close()
+
+	sess, err := eng.getOrCreateHostSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.mu.Lock()
+	sess.mode = "headless_x11"
+	sess.display = "unix:" + sockPath
+	sess.desktopReady = true
+	sess.width = W
+	sess.height = H
+	sess.captureWidth = W
+	sess.captureHeight = H
+	sess.mu.Unlock()
+
+	mux := http.NewServeMux()
+	eng.RegisterRoutes(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	loginResp, err := http.Post(srv.URL+"/rdp/api/login", "application/json", strings.NewReader(`{"username":"op","password":"pw"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sidCookie *http.Cookie
+	for _, c := range loginResp.Cookies() {
+		if c.Name == SessionCookieName {
+			sidCookie = c
+		}
+	}
+	_ = loginResp.Body.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/rdp/api/ws"
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	ws, err := lanhub.DialWS(ctx, wsURL, map[string]string{"Cookie": sidCookie.Name + "=" + sidCookie.Value})
+	if err != nil {
+		t.Fatalf("DialWS: %v", err)
+	}
+	defer ws.Close()
+
+	readNextFrame := func(wantMinSeq uint32) []byte {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			isBin, msg, rErr := ws.ReadMessageTyped()
+			if rErr != nil {
+				t.Fatalf("ReadMessageTyped waiting for seq>=%d: %v", wantMinSeq, rErr)
+			}
+			if !isBin || len(msg) < 20 || msg[0] != 0x01 {
+				continue
+			}
+			seq := binary.LittleEndian.Uint32(msg[6:10])
+			// Send client Ack (0x15) just like ui.html
+			ack := make([]byte, 5)
+			ack[0] = 0x15
+			binary.LittleEndian.PutUint32(ack[1:5], seq)
+			_ = ws.SendBinary(ack)
+			if seq >= wantMinSeq {
+				return msg
+			}
+		}
+		t.Fatalf("timed out waiting for frame seq >= %d", wantMinSeq)
+		return nil
+	}
+
+	// 1. Receive initial lossless full frame (seq=1)
+	f1 := readNextFrame(1)
+	if binary.LittleEndian.Uint16(f1[2:4]) != W || binary.LittleEndian.Uint16(f1[4:6]) != H {
+		t.Fatalf("unexpected frame 1 geometry")
+	}
+	if subtractCount.Load() < 1 {
+		t.Fatalf("expected ResetDamage() to send DamageSubtract immediately after frame 1")
+	}
+
+	// 2. Simulate user clicking a button that repaints pixels WITHOUT emitting XDamage (compositor/COW bypass)
+	fbMu.Lock()
+	for y := 64; y < 112; y++ {
+		for x := 64; x < 128; x++ {
+			o := (y*W + x) * 4
+			fb[o], fb[o+1], fb[o+2] = 240, 180, 60 // bright sky-blue button highlight
+		}
+	}
+	fbMu.Unlock()
+
+	clickPkt := []byte{0x11, 0, 80, 0, 80, 0} // MouseDown at (80, 80)
+	if err := ws.SendBinary(clickPkt); err != nil {
+		t.Fatal(err)
+	}
+
+	f2 := readNextFrame(2)
+	if tiles2 := binary.LittleEndian.Uint16(f2[18:20]); tiles2 == 0 {
+		t.Fatalf("expected post-click delta frame 2 to carry updated QOI tiles")
+	}
+
+	// 3. Simulate XDamage delta notification on another region -> verify event-driven frame 3 arrives & subtracts
+	fbMu.Lock()
+	for y := 128; y < 160; y++ {
+		for x := 128; x < 176; x++ {
+			o := (y*W + x) * 4
+			fb[o], fb[o+1], fb[o+2] = 80, 220, 100 // bright green status indicator
+		}
+	}
+	fbMu.Unlock()
+	evClientsMu.Lock()
+	for _, ec := range evClients {
+		emitDamage(ec, 128, 128, 48, 32)
+	}
+	evClientsMu.Unlock()
+
+	f3 := readNextFrame(3)
+	if tiles3 := binary.LittleEndian.Uint16(f3[18:20]); tiles3 == 0 {
+		t.Fatalf("expected XDamage-driven delta frame 3 to carry updated QOI tiles")
+	}
+	if subtractCount.Load() < 2 {
+		t.Fatalf("expected ConsumeDirty() to send DamageSubtract on XDamage update, count=%d", subtractCount.Load())
 	}
 }

@@ -31,7 +31,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.9.1"
+const Version = "0.9.2"
 
 func main() {
 	if len(os.Args) < 2 {
