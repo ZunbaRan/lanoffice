@@ -2938,7 +2938,7 @@ func (s *Server) deliverCommentWake(art *OpenArtifact, thread CommentThread, vie
 		}
 	}
 	if art.Type == TypeCanvas {
-		lines = append(lines, "- Velvet 画布结构提示: 图层顺序位于 `db/canvas/meta.json` (`{\"v\":1,\"title\":\"...\",\"order\":[...]}`)，每个图元独立存储在 `db/elements/<id>.json`（支持 `type`: `geo` / `arrow` / `note` / `text` / `frame` / `image` / `draw`，箭头通过 `startBinding`/`endBinding`: `{\"shapeId\":\"<id>\",\"anchor\":[0.5,0.5]}` 吸附，`routing`: `curved` | `elbow` | `straight`）。你也可以直接执行 `lanoffice canvas summary|layout|briefing|timeline|lint --fix \""+art.Root+"\"` 一键自动排版或自检修复。")
+		lines = append(lines, "- Velvet 画布结构提示: 图层顺序位于 `db/canvas/meta.json` (`{\"v\":1,\"title\":\"...\",\"order\":[...]}`)，每个图元独立存储在 `db/elements/<id>.json`（支持 `type`: `geo` / `arrow` / `note` / `text` / `frame` / `image` / `draw`；多图元拼合的卡片/横幅必须共用同一个 `groupId`；大底板设置 `\"lockedBackground\":true`；箭头必须通过 `startBinding`/`endBinding`: `{\"shapeId\":\"<cardId>\",\"anchor\":[0.5,0.5],\"side\":\"top|right|bottom|left\",\"offset\":0.5}` 吸附到卡片主体，支持 `routing`: `curved` | `elbow` | `straight`）。优先执行 `lanoffice canvas summary|layout|briefing|timeline \""+art.Root+"\"`，手写或改完图元后执行 `lanoffice canvas lint \""+art.Root+"\" --fix` 自动编组与吸附自检。")
 	}
 	lines = append(lines, "说明：若用户仅提问或咨询，请勿修改产物文件，直接用简洁中文回复；若用户要求修改画布/文档/表格/幻灯片/设计稿，请直接原地编辑上方产物目录内的对应文件（LanOffice 会自动实时刷新所有协作成员页面），并在本会话文本中简明回复处理结果，LanOffice 会自动把你的回复贴回当前评论线程。")
 

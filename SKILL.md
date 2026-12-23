@@ -8,7 +8,7 @@ license: Apache-2.0
 
 LanOffice runs a local, zero-cloud HTTP + WebSocket workspace server (`lanoffice`) so users and teammates on the same LAN can co-edit and review both **strict Office files** (`.docx`, `.pdf`, `.pptx`, `.xlsx` via GenOffice Apache-2.0 pure-web renderers) and **lightweight visual Artifacts** (Docs, 85+ formula Sheets, 16:9 Slides, Infinite Design Canvas, Whiteboard, Design System) with live 30Hz colored named cursors, real-time auto-save, a two-track **Native Annotations vs LAN Comments** workflow, and built-in Retina PNG capture (`lanoffice capture`).
 
-> Looking for personal owner-scoped interactive mini-apps (**Calendar**, **Subscriptions RSS Reader**, or **Interactive Forms**)? Use the independent sibling skills `app-calendar`, `app-subscriptions`, and `app-form` (`skills/app-*/SKILL.md`).
+> Looking for personal owner-scoped interactive mini-apps (**Schedule / Calendar**, **Feed (`动态`)**, **Lawrence's Desk**, or **Interactive Forms**)? Use the independent sibling skills `app-calendar`, `app-subscriptions`, `app-desk`, and `app-form` (`skills/app-*/SKILL.md`).
 
 ## 1. Self-Install & Self-Update Procedure (For AI Agents)
 
@@ -82,7 +82,10 @@ Once `lanoffice` is installed, treat it as your **visual presentation & LAN coll
 - **Lightweight Visual Artifacts (`lanoffice new canvas|design|whiteboard|doc|slide|sheet|design-system`)**:
   - Choose naturally for **everyday lightweight documents** (when strict `.docx` layout is not needed) and **rich visual storytelling / spatial synthesis**.
   - **Velvet Infinite Canvas (`canvas`) vs Classic Whiteboard (`whiteboard`)**:
-    - Both coexist side-by-side! Use **`canvas`** (`lanoffice new canvas "<Title>"`) when you want tldraw-grade interactive diagramming: Frame artboards (`F`), pressure-sensitive ink + bottom-layer Highlighter (`W`) + transient Laser Pointer (`K`), stateful A* obstacle-avoiding elbow arrows & smart circular-arc connectors, arbitrary OBB rotation/flip, atomic `⌘G` grouping, Equal-Spacing distance rulers, `⌘C/⌘V` image/shape clipboard + `⌘⇧C` Copy as 2x PNG, spatial `@Lawrence` comments, and instant Agent auto-layout commands (`lanoffice canvas layout|briefing|timeline|lint --fix <id-or-dir>`).
+    - Both coexist side-by-side! Use **`canvas`** (`lanoffice new canvas "<Title>"`) when you want tldraw-grade interactive diagramming: Frame artboards (`F`), pressure-sensitive ink + bottom-layer Highlighter (`W`) + transient Laser Pointer (`K`), stateful A* obstacle-avoiding elbow arrows & smart circular-arc connectors, 4-edge magnetic port snapping (`top` / `right` / `bottom` / `left` + `offset`), arbitrary OBB rotation/flip, atomic `⌘G` grouping, Equal-Spacing distance rulers, `⌘C/⌘V` image/shape clipboard + `⌘⇧C` Copy as 2x PNG, spatial `@Lawrence` comments, and instant Agent auto-layout commands (`lanoffice canvas layout|briefing|timeline|lint --fix <id-or-dir>`).
+    - **Velvet Canvas Authoring Rules (Critical for User Editability)**:
+      1. Prefer high-level generators first: `lanoffice canvas briefing` (entity-card relationship boards), `lanoffice canvas layout` (topological flowcharts), or `lanoffice canvas timeline` (chronological exhibits).
+      2. Whenever writing or editing `db/elements/<id>.json` directly: assign a shared `"groupId"` to every multi-part card or header banner (background `geo` + accent stripe + `text` rows) so users can drag a card as one unit; mark large backdrop boards with `"lockedBackground": true` (or use `type: "frame"`); set `"startBinding"` and `"endBinding"` on every connector arrow (`{"shapeId":"<cardBgId>","anchor":[0.5,0.5],"side":"right","offset":0.5}`, `side` optional); and always finish with `lanoffice canvas lint <id-or-dir> --fix`.
     - Keep **`whiteboard`** for lightweight classic brainstorming boards using `db/board/meta.json`.
   - Pairs naturally with **chronology, research & analysis skills**:
     - **Case Timeline / Transaction Chronology (`chronology`)**: create `lanoffice new design "<Timeline Title>" --dir "$(pwd)"`, write a clean HTML5/CSS3/SVG visual timeline into `<Root>/project/Main.html`, then capture and share it.

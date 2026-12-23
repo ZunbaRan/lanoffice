@@ -544,23 +544,23 @@ func ExportSVG(docs map[string]string) ([]byte, error) {
 		}
 	}
 
-	centerOf := func(id string) (float64, float64, bool) {
+	boxOf := func(id string) (float64, float64, float64, float64, bool) {
 		el := elems[id]
 		if el == nil {
-			return 0, 0, false
+			return 0, 0, 0, 0, false
 		}
 		x := numVal(el, "x", 0)
 		y := numVal(el, "y", 0)
 		w := numVal(el, "w", 160)
 		h := numVal(el, "h", 80)
-		return x + w*0.5, y + h*0.5, true
+		return x, y, w, h, true
 	}
 
 	for _, id := range finalOrder {
 		el := elems[id]
 		typ := strings.ToLower(strVal(el, "type"))
 		if typ == "arrow" || typ == "line" {
-			sx, sy, ex, ey := resolveArrowEndpoints(el, centerOf)
+			sx, sy, ex, ey := resolveArrowEndpoints(el, boxOf)
 			expandBounds(math.Min(sx, ex)-20, math.Min(sy, ey)-20, math.Abs(ex-sx)+40, math.Abs(ey-sy)+40)
 			continue
 		}
@@ -685,7 +685,7 @@ func ExportSVG(docs map[string]string) ([]byte, error) {
 			}
 
 		case "arrow", "line":
-			sx, sy, ex, ey := resolveArrowEndpoints(el, centerOf)
+			sx, sy, ex, ey := resolveArrowEndpoints(el, boxOf)
 			if cc := strVal(el, "customColor"); cc != "" {
 				stroke = cc
 			}
@@ -774,7 +774,7 @@ func ExportSVG(docs map[string]string) ([]byte, error) {
 
 func resolveArrowEndpoints(
 	el map[string]any,
-	centerOf func(id string) (float64, float64, bool),
+	boxOf func(id string) (x, y, w, h float64, ok bool),
 ) (sx, sy, ex, ey float64) {
 	ax := numVal(el, "x", 0)
 	ay := numVal(el, "y", 0)
@@ -786,19 +786,79 @@ func resolveArrowEndpoints(
 		ex = ax + numVal(en, "x", 120)
 		ey = ay + numVal(en, "y", 0)
 	}
+
+	resolvePinned := func(bind map[string]any) (px, py float64, pinned bool, bx, by, bw, bh float64, hasBox bool) {
+		sid, _ := bind["shapeId"].(string)
+		if sid == "" {
+			return 0, 0, false, 0, 0, 0, 0, false
+		}
+		bx, by, bw, bh, hasBox = boxOf(sid)
+		if !hasBox {
+			return 0, 0, false, 0, 0, 0, 0, false
+		}
+		side := strings.ToLower(strings.TrimSpace(strVal(bind, "side")))
+		if side == "" {
+			return bx + bw*0.5, by + bh*0.5, false, bx, by, bw, bh, true
+		}
+		t := math.Max(0.06, math.Min(0.94, numVal(bind, "offset", 0.5)))
+		const pad = 4.0
+		switch side {
+		case "left":
+			return bx - pad, by + bh*t, true, bx, by, bw, bh, true
+		case "right":
+			return bx + bw + pad, by + bh*t, true, bx, by, bw, bh, true
+		case "top":
+			return bx + bw*t, by - pad, true, bx, by, bw, bh, true
+		case "bottom":
+			return bx + bw*t, by + bh + pad, true, bx, by, bw, bh, true
+		default:
+			return bx + bw*0.5, by + bh*0.5, false, bx, by, bw, bh, true
+		}
+	}
+
+	rayBoxPerimeter := func(bx, by, bw, bh, aimX, aimY float64) (float64, float64) {
+		cx, cy := bx+bw*0.5, by+bh*0.5
+		dx, dy := aimX-cx, aimY-cy
+		if math.Abs(dx) < 0.5 && math.Abs(dy) < 0.5 {
+			return cx, cy
+		}
+		const pad = 4.0
+		hw, hh := bw*0.5+pad, bh*0.5+pad
+		tx := 1e9
+		if math.Abs(dx) > 1e-6 {
+			tx = hw / math.Abs(dx)
+		}
+		ty := 1e9
+		if math.Abs(dy) > 1e-6 {
+			ty = hh / math.Abs(dy)
+		}
+		t := math.Min(tx, ty)
+		return cx + dx*t, cy + dy*t
+	}
+
+	var sPinned, sHasBox, ePinned, eHasBox bool
+	var sbx, sby, sbw, sbh, ebx, eby, ebw, ebh float64
 	if sb, ok := el["startBinding"].(map[string]any); ok {
-		if sid, _ := sb["shapeId"].(string); sid != "" {
-			if cx, cy, found := centerOf(sid); found {
-				sx, sy = cx, cy
-			}
+		var px, py float64
+		px, py, sPinned, sbx, sby, sbw, sbh, sHasBox = resolvePinned(sb)
+		if sHasBox {
+			sx, sy = px, py
 		}
 	}
 	if eb, ok := el["endBinding"].(map[string]any); ok {
-		if eid, _ := eb["shapeId"].(string); eid != "" {
-			if cx, cy, found := centerOf(eid); found {
-				ex, ey = cx, cy
-			}
+		var px, py float64
+		px, py, ePinned, ebx, eby, ebw, ebh, eHasBox = resolvePinned(eb)
+		if eHasBox {
+			ex, ey = px, py
 		}
+	}
+	aimForStartX, aimForStartY := ex, ey
+	aimForEndX, aimForEndY := sx, sy
+	if sHasBox && !sPinned {
+		sx, sy = rayBoxPerimeter(sbx, sby, sbw, sbh, aimForStartX, aimForStartY)
+	}
+	if eHasBox && !ePinned {
+		ex, ey = rayBoxPerimeter(ebx, eby, ebw, ebh, aimForEndX, aimForEndY)
 	}
 	return sx, sy, ex, ey
 }

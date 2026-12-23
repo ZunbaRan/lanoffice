@@ -862,46 +862,350 @@ func ApplyTimeline(absRoot string, specJSON []byte, replace bool) (map[string]an
 	}, nil
 }
 
-// LintAndFix inspects a Velvet Canvas folder for box overlaps & broken arrow bindings, optionally auto-fixing overlaps.
+// LintAndFix inspects a Velvet Canvas folder for ungrouped compound cards, dangling arrows, and box overlaps, optionally auto-fixing all of them on disk.
 func LintAndFix(absRoot string, autoFix bool) (map[string]any, error) {
 	meta, order, elems, err := loadDiskCanvasElements(absRoot)
 	if err != nil {
 		return nil, err
 	}
+
+	ids := make([]string, 0, len(elems))
+	for id := range elems {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	elemDims := func(el map[string]any) (x, y, w, h float64) {
+		x = numVal(el, "x", 0)
+		y = numVal(el, "y", 0)
+		w = numVal(el, "w", numVal(el, "width", 0))
+		h = numVal(el, "h", numVal(el, "height", 0))
+		return x, y, w, h
+	}
+
+	var issues []map[string]any
+	fixedCount := 0
+
+	// Pass 1: Auto-lock giant backdrop boards (>= 860x440 enclosing >= 3 other shapes)
+	for _, id := range ids {
+		el := elems[id]
+		if strings.ToLower(strVal(el, "type")) != "geo" {
+			continue
+		}
+		if locked, _ := el["lockedBackground"].(bool); locked || strVal(el, "groupId") != "" {
+			continue
+		}
+		if strings.TrimSpace(strVal(el, "label")) != "" {
+			continue
+		}
+		bx, by, bw, bh := elemDims(el)
+		if bw < 860 || bh < 440 {
+			continue
+		}
+		enclosed := 0
+		for _, oid := range ids {
+			if oid == id {
+				continue
+			}
+			ox, oy, ow, oh := elemDims(elems[oid])
+			if ow <= 0 || oh <= 0 {
+				continue
+			}
+			cx, cy := ox+ow*0.5, oy+oh*0.5
+			if cx >= bx && cx <= bx+bw && cy >= by && cy <= by+bh {
+				enclosed++
+			}
+		}
+		if enclosed >= 3 {
+			if autoFix {
+				el["lockedBackground"] = true
+				fixedCount++
+			} else {
+				issues = append(issues, map[string]any{
+					"code":     "unlocked_backdrop_board",
+					"shapeIds": []string{id},
+					"message":  fmt.Sprintf("背景底板 %s (%.0fx%.0f) 未标记 lockedBackground，容易误选拖动", id, bw, bh),
+				})
+			}
+		}
+	}
+
+	// Pass 2: Detect & auto-group ungrouped compound Entity Cards & Header Banners
+	type candCard struct {
+		id         string
+		x, y, w, h float64
+		area       float64
+	}
+	var cands []candCard
+	for _, id := range ids {
+		el := elems[id]
+		if strings.ToLower(strVal(el, "type")) != "geo" {
+			continue
+		}
+		if locked, _ := el["lockedBackground"].(bool); locked || strVal(el, "groupId") != "" {
+			continue
+		}
+		x, y, w, h := elemDims(el)
+		if w < 110 || h < 36 || (w >= 920 && h >= 320) {
+			continue
+		}
+		cands = append(cands, candCard{id: id, x: x, y: y, w: w, h: h, area: w * h})
+	}
+	sort.Slice(cands, func(i, j int) bool { return cands[i].area < cands[j].area })
+
+	claimed := map[string]bool{}
+	for _, cd := range cands {
+		if claimed[cd.id] {
+			continue
+		}
+		var members []string
+		hasText := false
+		for _, oid := range ids {
+			if oid == cd.id || claimed[oid] {
+				continue
+			}
+			other := elems[oid]
+			if strVal(other, "groupId") != "" {
+				continue
+			}
+			otyp := strings.ToLower(strVal(other, "type"))
+			ox, oy, ow, oh := elemDims(other)
+			if otyp == "text" {
+				if ow <= 0 {
+					ow = 120
+				}
+				if oh <= 0 {
+					oh = 24
+				}
+				cx, cy := ox+ow*0.5, oy+oh*0.5
+				if cx >= cd.x-8 && cx <= cd.x+cd.w+8 && cy >= cd.y-8 && cy <= cd.y+cd.h+8 {
+					members = append(members, oid)
+					hasText = true
+				}
+			} else if otyp == "geo" {
+				if locked, _ := other["lockedBackground"].(bool); locked {
+					continue
+				}
+				if ow*oh >= cd.area*0.85 {
+					continue
+				}
+				inside := ox >= cd.x-6 && oy >= cd.y-6 && ox+ow <= cd.x+cd.w+6 && oy+oh <= cd.y+cd.h+6
+				leftStripe := ow <= 16 && math.Abs(ox-cd.x) <= 6 && math.Abs(oy-cd.y) <= 8 && math.Abs(oh-cd.h) <= 12
+				topStripe := oh <= 16 && math.Abs(oy-cd.y) <= 6 && math.Abs(ox-cd.x) <= 8 && math.Abs(ow-cd.w) <= 12
+				if inside || leftStripe || topStripe {
+					members = append(members, oid)
+				}
+			}
+		}
+		if hasText && len(members) > 0 {
+			allIDs := append([]string{cd.id}, members...)
+			if autoFix {
+				gid := "grp_auto_" + cd.id
+				for _, mid := range allIDs {
+					elems[mid]["groupId"] = gid
+					claimed[mid] = true
+				}
+				fixedCount++
+			} else {
+				for _, mid := range allIDs {
+					claimed[mid] = true
+				}
+				issues = append(issues, map[string]any{
+					"code":     "ungrouped_compound_card",
+					"shapeIds": allIDs,
+					"message":  fmt.Sprintf("复合卡片 %s 及其内部 %d 个文字/装饰条未设置 groupId，拖拽时会散架", cd.id, len(members)),
+				})
+			}
+		}
+	}
+
+	// Pass 3: Detect & auto-bind dangling arrow endpoints near card perimeters
+	snapEndpointToBoxes := func(wx, wy float64, excludeShapeID string) (map[string]any, bool) {
+		bestDist := 28.0
+		var bestID string
+		var bx, by, bw, bh float64
+		for _, id := range ids {
+			if id == excludeShapeID {
+				continue
+			}
+			el := elems[id]
+			typ := strings.ToLower(strVal(el, "type"))
+			if typ != "geo" && typ != "note" {
+				continue
+			}
+			if locked, _ := el["lockedBackground"].(bool); locked {
+				continue
+			}
+			x, y, w, h := elemDims(el)
+			if w < 40 || h < 28 || (w >= 640 && h <= 135) {
+				continue
+			}
+			// Prefer largest box in the group (main card rect rather than 5px accent bar)
+			if gid := strVal(el, "groupId"); gid != "" {
+				isLargest := true
+				for _, pid := range ids {
+					if pid == id || strVal(elems[pid], "groupId") != gid {
+						continue
+					}
+					pt := strings.ToLower(strVal(elems[pid], "type"))
+					if pt == "geo" || pt == "note" {
+						_, _, pw, ph := elemDims(elems[pid])
+						if pw*ph > w*h {
+							isLargest = false
+							break
+						}
+					}
+				}
+				if !isLargest {
+					continue
+				}
+			}
+			dx := 0.0
+			if wx < x {
+				dx = x - wx
+			} else if wx > x+w {
+				dx = wx - (x + w)
+			}
+			dy := 0.0
+			if wy < y {
+				dy = y - wy
+			} else if wy > y+h {
+				dy = wy - (y + h)
+			}
+			d := math.Hypot(dx, dy)
+			if d <= bestDist {
+				bestDist = d
+				bestID = id
+				bx, by, bw, bh = x, y, w, h
+			}
+		}
+		if bestID == "" {
+			return nil, false
+		}
+		cx, cy := bx+bw*0.5, by+bh*0.5
+		nx := (wx - cx) / math.Max(1, bw*0.5)
+		ny := (wy - cy) / math.Max(1, bh*0.5)
+		var side string
+		var rawOff float64
+		if math.Abs(nx) >= math.Abs(ny) {
+			if nx >= 0 {
+				side = "right"
+			} else {
+				side = "left"
+			}
+			rawOff = (wy - by) / math.Max(1, bh)
+		} else {
+			if ny >= 0 {
+				side = "bottom"
+			} else {
+				side = "top"
+			}
+			rawOff = (wx - bx) / math.Max(1, bw)
+		}
+		off := math.Max(0.08, math.Min(0.92, rawOff))
+		if math.Abs(off-0.5) <= 0.12 {
+			off = 0.5
+		} else {
+			off = math.Round(off*100) / 100
+		}
+		anchor := []float64{0.5, 0.5}
+		switch side {
+		case "left":
+			anchor = []float64{0, off}
+		case "right":
+			anchor = []float64{1, off}
+		case "top":
+			anchor = []float64{off, 0}
+		case "bottom":
+			anchor = []float64{off, 1}
+		}
+		return map[string]any{
+			"shapeId": bestID,
+			"anchor":  anchor,
+			"side":    side,
+			"offset":  off,
+		}, true
+	}
+
+	for _, id := range ids {
+		el := elems[id]
+		if strings.ToLower(strVal(el, "type")) != "arrow" {
+			continue
+		}
+		ax, ay := numVal(el, "x", 0), numVal(el, "y", 0)
+		stMap, _ := el["start"].(map[string]any)
+		enMap, _ := el["end"].(map[string]any)
+		sx, sy := ax+numVal(stMap, "x", 0), ay+numVal(stMap, "y", 0)
+		ex, ey := ax+numVal(enMap, "x", 0), ay+numVal(enMap, "y", 0)
+
+		sbMap, hasSB := el["startBinding"].(map[string]any)
+		ebMap, hasEB := el["endBinding"].(map[string]any)
+		sbID := ""
+		if hasSB {
+			sbID = strVal(sbMap, "shapeId")
+		}
+		ebID := ""
+		if hasEB {
+			ebID = strVal(ebMap, "shapeId")
+		}
+		if sbID == "" || elems[sbID] == nil {
+			if bind, ok := snapEndpointToBoxes(sx, sy, ebID); ok {
+				if autoFix {
+					el["startBinding"] = bind
+					sbID = strVal(bind, "shapeId")
+					fixedCount++
+				} else {
+					issues = append(issues, map[string]any{
+						"code":     "dangling_arrow_start",
+						"shapeIds": []string{id, strVal(bind, "shapeId")},
+						"message":  fmt.Sprintf("箭头 %s 起点靠近卡片 %s 但未设置 startBinding", id, strVal(bind, "shapeId")),
+					})
+				}
+			}
+		}
+		if ebID == "" || elems[ebID] == nil {
+			if bind, ok := snapEndpointToBoxes(ex, ey, sbID); ok {
+				if autoFix {
+					el["endBinding"] = bind
+					fixedCount++
+				} else {
+					issues = append(issues, map[string]any{
+						"code":     "dangling_arrow_end",
+						"shapeIds": []string{id, strVal(bind, "shapeId")},
+						"message":  fmt.Sprintf("箭头 %s 终点靠近卡片 %s 但未设置 endBinding", id, strVal(bind, "shapeId")),
+					})
+				}
+			}
+		}
+	}
+
+	// Pass 4: Box overlap check (group-aware)
 	type boxItem struct {
 		id         string
 		groupID    string
 		x, y, w, h float64
 	}
 	var boxes []boxItem
-	ids := make([]string, 0, len(elems))
-	for id := range elems {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
 	for _, id := range ids {
 		el := elems[id]
 		typ := strings.ToLower(strVal(el, "type"))
 		if typ == "geo" || typ == "note" {
 			locked, _ := el["lockedBackground"].(bool)
-			w := numVal(el, "w", 0)
-			h := numVal(el, "h", 0)
+			x, y, w, h := elemDims(el)
 			if locked || w < 24 || h < 24 {
 				continue
 			}
 			boxes = append(boxes, boxItem{
 				id:      id,
 				groupID: strVal(el, "groupId"),
-				x:       numVal(el, "x", 0),
-				y:       numVal(el, "y", 0),
+				x:       x,
+				y:       y,
 				w:       w,
 				h:       h,
 			})
 		}
 	}
 
-	var issues []map[string]any
-	fixedCount := 0
 	for i := 0; i < len(boxes); i++ {
 		for j := i + 1; j < len(boxes); j++ {
 			a := &boxes[i]
@@ -920,6 +1224,11 @@ func LintAndFix(absRoot string, autoFix bool) (map[string]any, error) {
 						for _, peer := range elems {
 							if strVal(peer, "groupId") == b.groupID && strVal(peer, "id") != b.id {
 								peer["y"] = math.Round(numVal(peer, "y", 0) + shift)
+							}
+						}
+						for k := range boxes {
+							if k != j && boxes[k].groupID == b.groupID {
+								boxes[k].y += shift
 							}
 						}
 					}
