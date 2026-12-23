@@ -1,10 +1,10 @@
 {
   "id": "subscriptions",
   "skill_id": "app-subscriptions",
-  "title_en": "Subscriptions",
-  "title_zh": "订阅中心",
-  "description_en": "Prompt & URL scheduled monitors powered by Lawrence with an RSS evidence reader.",
-  "description_zh": "基于提示词与网址的 Lawrence 定时监控与 RSS 证据阅读器。",
+  "title_en": "Feed",
+  "title_zh": "动态",
+  "description_en": "Scheduled topic & website tracking powered by Lawrence with an evidence-backed Feed reader.",
+  "description_zh": "由 Lawrence 定时跟进关注话题并汇总证据的个人动态阅读器。",
   "icon": "📡",
   "accent": "#2563eb",
   "ui_file": "ui/index.html"

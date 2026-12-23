@@ -884,17 +884,17 @@ func TranslateHumanToolActivity(toolName, title string, input map[string]any) Hu
 				return translateBrowserSubcommand(tokens, idx, domain)
 			}
 			switch {
-			case hasTokenAfter(tokens, idx, "calendar", "app-calendar"):
+			case hasTokenAfter(tokens, idx, "calendar", "app-calendar", "schedule", "app-schedule"):
 				return HumanActivityTranslation{
 					Phase:    "writing",
-					StatusEN: "Updating your calendar schedule…",
+					StatusEN: "Updating your schedule…",
 					StatusZH: "正在核对与更新你的日程表…",
 				}
-			case hasTokenAfter(tokens, idx, "subscriptions", "app-subscriptions"):
+			case hasTokenAfter(tokens, idx, "subscriptions", "app-subscriptions", "feed", "app-feed"):
 				return HumanActivityTranslation{
 					Phase:    "writing",
-					StatusEN: "Compiling subscription intelligence briefing…",
-					StatusZH: "正在整理订阅追踪简报…",
+					StatusEN: "Updating your Feed…",
+					StatusZH: "正在整理与更新你的动态…",
 				}
 			case hasTokenAfter(tokens, idx, "form", "app-form"):
 				return HumanActivityTranslation{

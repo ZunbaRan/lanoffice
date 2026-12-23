@@ -147,14 +147,25 @@ func loadManifestFromDir(dir string) (AppManifest, bool) {
 	return m, true
 }
 
-// Get returns the AppManifest for appID (or skillID alias like "app-calendar" -> "calendar").
-func (r *Registry) Get(appOrSkillID string) (AppManifest, bool) {
+// CanonicalAppID normalizes App / Skill IDs and product aliases (e.g. "feed" -> "subscriptions", "schedule" -> "calendar").
+func CanonicalAppID(appOrSkillID string) string {
 	key := strings.ToLower(strings.TrimSpace(appOrSkillID))
+	key = strings.TrimPrefix(key, "app-")
+	switch key {
+	case "feed", "feeds":
+		return "subscriptions"
+	case "schedule":
+		return "calendar"
+	default:
+		return key
+	}
+}
+
+// Get returns the AppManifest for appID (or skillID / alias like "app-calendar", "feed" -> "subscriptions").
+func (r *Registry) Get(appOrSkillID string) (AppManifest, bool) {
+	key := CanonicalAppID(appOrSkillID)
 	r.mu.RLock()
 	m, ok := r.apps[key]
-	if !ok && strings.HasPrefix(key, "app-") {
-		m, ok = r.apps[strings.TrimPrefix(key, "app-")]
-	}
 	r.mu.RUnlock()
 	if ok {
 		if _, err := os.Stat(m.UIFile); err == nil {
@@ -166,9 +177,6 @@ func (r *Registry) Get(appOrSkillID string) (AppManifest, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	m, ok = r.apps[key]
-	if !ok && strings.HasPrefix(key, "app-") {
-		m, ok = r.apps[strings.TrimPrefix(key, "app-")]
-	}
 	return m, ok
 }
 

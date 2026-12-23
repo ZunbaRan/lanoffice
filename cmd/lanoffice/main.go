@@ -31,7 +31,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.9.2"
+const Version = "0.9.3"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -491,48 +491,100 @@ func runServe(args []string) {
 	appsSvc := apps.NewService(appsStore, appsRegistry, appsResolver, localBase, lanBase)
 	defer appsSvc.Close()
 	appsSvc.WorkspaceDocsFunc = func(workspaceDir string) []apps.DeskDocSummary {
+		openExistingStudioArtifacts(studioSrv, officeStore, studioRoot)
 		cleanDir := strings.TrimSpace(workspaceDir)
-		if cleanDir == "" {
-			return nil
-		}
-		absDir, err := filepath.Abs(cleanDir)
-		if err != nil {
-			absDir = cleanDir
+		var absDir, targetWSID string
+		if cleanDir != "" {
+			if resolved, err := filepath.Abs(cleanDir); err == nil {
+				absDir = resolved
+			} else {
+				absDir = cleanDir
+			}
+			targetWSID = office.ResolveWorkspaceInfo(absDir, officeStore.OfficeDir()).ID
 		}
 		var out []apps.DeskDocSummary
 		for _, rec := range officeStore.List() {
-			if rec.WorkspacePath == absDir || rec.WorkDir == absDir {
-				out = append(out, apps.DeskDocSummary{
-					ID:          rec.ID,
-					Title:       rec.Name,
-					Kind:        string(rec.Kind),
-					Family:      "office",
-					OpenURL:     fmt.Sprintf("/office/%s/?doc=%s", rec.Kind, rec.ID),
-					UpdatedAtMs: rec.UpdatedAtMs,
-				})
+			match := false
+			if absDir != "" {
+				match = rec.WorkspacePath == absDir || rec.WorkDir == absDir || (targetWSID != "" && rec.WorkspaceID == targetWSID)
+			} else {
+				match = rec.WorkspaceID == office.DefaultWorkspaceID
 			}
+			if !match {
+				continue
+			}
+			wsID := rec.WorkspaceID
+			if wsID == "" {
+				wsID = office.DefaultWorkspaceID
+			}
+			wsTok := officeStore.EnsureWorkspaceToken(wsID)
+			out = append(out, apps.DeskDocSummary{
+				ID:          rec.ID,
+				Title:       rec.Name,
+				Kind:        string(rec.Kind),
+				Family:      "office",
+				OpenURL:     fmt.Sprintf("/office/%s/?doc=%s&ws=%s&t=%s", rec.Kind, url.QueryEscape(rec.ID), url.QueryEscape(wsID), url.QueryEscape(wsTok)),
+				UpdatedAtMs: rec.UpdatedAtMs,
+			})
 		}
 		for _, it := range studioSrv.ListOpen() {
 			wsInfo := office.ResolveWorkspaceInfo(it.Root, officeStore.OfficeDir())
-			if wsInfo.Path == absDir {
-				openPath := fmt.Sprintf("/%s/%s/", it.Type, it.Token)
-				lanLink := lanBase + openPath
-				if shareInfo, err := studioSrv.GetLANShare(it.Root); err == nil && shareInfo.Token != "" {
-					lanLink = fmt.Sprintf("%s/s/%s", lanBase, shareInfo.Token)
-				}
-				out = append(out, apps.DeskDocSummary{
-					ID:      it.ID,
-					Title:   it.Title,
-					Kind:    it.Type,
-					Family:  "studio",
-					OpenURL: lanLink,
-				})
+			match := false
+			if absDir != "" {
+				match = wsInfo.Path == absDir || (targetWSID != "" && wsInfo.ID == targetWSID)
+			} else {
+				match = wsInfo.ID == office.DefaultWorkspaceID
 			}
+			if !match {
+				continue
+			}
+			openPath := fmt.Sprintf("/%s/%s/", it.Type, it.Token)
+			shareInfo, err := studioSrv.GetLANShare(it.Root)
+			if err != nil || !shareInfo.Enabled || shareInfo.Token == "" {
+				shareInfo, _ = studioSrv.SetLANShare(it.Root, true, "editor", false)
+			}
+			if shareInfo.Token != "" {
+				openPath = fmt.Sprintf("/s/%s", shareInfo.Token)
+			}
+			out = append(out, apps.DeskDocSummary{
+				ID:      it.ID,
+				Title:   it.Title,
+				Kind:    it.Type,
+				Family:  "studio",
+				OpenURL: openPath,
+			})
 		}
 		if len(out) > 6 {
 			out = out[:6]
 		}
 		return out
+	}
+	appsSvc.WorkbenchURLFunc = func(workspaceDir string, isHost bool) string {
+		if isHost {
+			return "/"
+		}
+		openExistingStudioArtifacts(studioSrv, officeStore, studioRoot)
+		cleanDir := strings.TrimSpace(workspaceDir)
+		wsID := ""
+		if cleanDir != "" {
+			absDir := cleanDir
+			if resolved, err := filepath.Abs(cleanDir); err == nil {
+				absDir = resolved
+			}
+			wsID = office.ResolveWorkspaceInfo(absDir, officeStore.OfficeDir()).ID
+		}
+		if wsID == "" {
+			if files := officeStore.List(); len(files) > 0 && files[0].WorkspaceID != "" {
+				wsID = files[0].WorkspaceID
+			} else if items := studioSrv.ListOpen(); len(items) > 0 {
+				wsID = office.ResolveWorkspaceInfo(items[0].Root, officeStore.OfficeDir()).ID
+			}
+		}
+		if wsID == "" {
+			wsID = office.DefaultWorkspaceID
+		}
+		wsTok := officeStore.EnsureWorkspaceToken(wsID)
+		return fmt.Sprintf("/?ws=%s&t=%s", url.QueryEscape(wsID), url.QueryEscape(wsTok))
 	}
 	appsSvc.RegisterRoutes(mux)
 

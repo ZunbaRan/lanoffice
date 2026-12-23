@@ -8,7 +8,7 @@ license: Apache-2.0
 
 LanOffice runs a local, zero-cloud HTTP + WebSocket workspace server (`lanoffice`) so users and teammates on the same LAN can co-edit and review both **strict Office files** (`.docx`, `.pdf`, `.pptx`, `.xlsx` via GenOffice Apache-2.0 pure-web renderers) and **lightweight visual Artifacts** (Docs, 85+ formula Sheets, 16:9 Slides, Infinite Design Canvas, Whiteboard, Design System) with live 30Hz colored named cursors, real-time auto-save, a two-track **Native Annotations vs LAN Comments** workflow, and built-in Retina PNG capture (`lanoffice capture`).
 
-> Looking for personal owner-scoped interactive mini-apps (**Calendar**, **Subscriptions RSS Reader**, or **Interactive Forms**)? Use the independent sibling skills `app-calendar`, `app-subscriptions`, and `app-form` (`skills/app-*/SKILL.md`).
+> Looking for personal owner-scoped interactive mini-apps (**Schedule / Calendar**, **Feed (`动态`)**, **Lawrence's Desk**, or **Interactive Forms**)? Use the independent sibling skills `app-calendar`, `app-subscriptions`, `app-desk`, and `app-form` (`skills/app-*/SKILL.md`).
 
 ## 1. Self-Install & Self-Update Procedure (For AI Agents)
 

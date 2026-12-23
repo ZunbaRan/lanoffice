@@ -26,6 +26,7 @@ type Service struct {
 	DeskBrowser       *DeskBrowserManager
 	HiddenRDP         *HiddenConsoleProxy
 	WorkspaceDocsFunc func(workspaceDir string) []DeskDocSummary
+	WorkbenchURLFunc  func(workspaceDir string, isHost bool) string
 	LocalBase         string
 	LANBase           string
 }
@@ -192,6 +193,11 @@ func (svc *Service) buildVaultEnvelope(meta VaultMeta) map[string]any {
 			"lan_url":   svc.LANBase + p,
 			"skill_id":  m.SkillID,
 		}
+		if m.ID == "subscriptions" {
+			urls["feed"] = urls[m.ID]
+		} else if m.ID == "calendar" {
+			urls["schedule"] = urls[m.ID]
+		}
 	}
 	return map[string]any{
 		"ok":         true,
@@ -260,7 +266,7 @@ func (svc *Service) handleVaultMgmt(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	appID := strings.ToLower(strings.TrimSpace(parts[2]))
+	appID := CanonicalAppID(parts[2])
 	meta := svc.resolveExplicitVault(vaultKey, CallerContext{})
 	manifest, ok := svc.Registry.Get(appID)
 	if !ok {
@@ -575,6 +581,18 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 				continue
 			}
 			installedApps[m.ID] = fmt.Sprintf("/app/%s/%s", meta.AccessToken, m.ID)
+			if m.ID == "subscriptions" {
+				installedApps["feed"] = installedApps[m.ID]
+			} else if m.ID == "calendar" {
+				installedApps["schedule"] = installedApps[m.ID]
+			}
+		}
+		if svc.WorkbenchURLFunc != nil {
+			if wb := strings.TrimSpace(svc.WorkbenchURLFunc(meta.ActiveBinding.WorkspaceDir, isLoopback(r))); wb != "" {
+				installedApps["workbench"] = wb
+			}
+		} else {
+			installedApps["workbench"] = "/"
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{

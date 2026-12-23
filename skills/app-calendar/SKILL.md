@@ -1,6 +1,6 @@
 ---
 name: app-calendar
-description: "Standalone personal visual Calendar Web App (Day, Week, Month, Agenda views, mobile & desktop responsive, automatic conflict detection) backed by the per-Owner artifacts-app runtime. Use ONLY when the user asks to open, view, schedule, edit, or check conflicts in their visual Calendar app."
+description: "Personal visual Schedule / Calendar Web App (Day, Week, Month, Agenda views, mobile & desktop responsive, automatic conflict detection) backed by the per-Owner artifacts-app runtime. Use whenever the user asks in chat to add, create, modify, reschedule, complete, delete, view, or check conflicts in their personal schedule/calendar (e.g. '给我加个日程', '改一下周五的安排', '打开我的日程表'), or when handling app-calendar Web UI callbacks."
 license: Apache-2.0
 ---
 
@@ -72,25 +72,33 @@ Each event item in the `events` collection follows this JSON schema:
 - Valid `category` values: `meeting` | `deadline` | `hearing` | `focus` | `personal`
 - Valid `status` values: `scheduled` | `completed`
 
-### Common Commands
+### Common Commands & Chat-Driven Schedule CRUD
+
+Lawrence has full programmatic control over the Owner's Schedule directly from chat (every mutation broadcasts a real-time SSE update to any open `Schedule` or `Lawrence's Desk` browser tab):
 
 ```bash
-# 1. List all events in the Owner's Calendar
+# 0. Ensure daemon is up and resolve the Owner's tokenized Schedule URL (also accepts alias `schedule`)
+artifacts-app open calendar
+
+# 1. List all events in the Owner's Schedule (always list first before editing/deleting by user description)
 artifacts-app col list --app calendar --col events
 
-# 2. Add or upsert an event
+# 2. Add or upsert an event when the user says e.g. "给我加个明天下午两点半的日程"
 artifacts-app col upsert --app calendar --col events --json '{
   "title": "Partner Case Review",
-  "start_at": "2026-12-23T14:00:00+08:00",
-  "end_at": "2026-12-23T15:00:00+08:00",
+  "start_at": "2026-12-23T14:30:00+08:00",
+  "end_at": "2026-12-23T15:30:00+08:00",
   "category": "meeting",
   "location": "Room 402"
 }'
 
-# 3. Mark an event completed or reschedule it
-artifacts-app col patch --app calendar --col events --id evt_xxxxxx --json '{"status":"completed"}'
+# 3. Edit, reschedule, or mark an event completed
+artifacts-app col patch --app calendar --col events --id evt_xxxxxx --json '{
+  "start_at": "2026-12-23T16:00:00+08:00",
+  "end_at": "2026-12-23T17:00:00+08:00"
+}'
 
-# 4. Delete an event
+# 4. Delete / cancel an event
 artifacts-app col remove --app calendar --col events --id evt_xxxxxx
 ```
 

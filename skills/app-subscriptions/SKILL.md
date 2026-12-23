@@ -1,15 +1,15 @@
 ---
 name: app-subscriptions
-description: "Standalone prompt- and URL-driven scheduled monitoring App with an RSS-style evidence reader (mobile & desktop responsive), powered by native Lawrence scheduled tasks and per-Owner storage. Use ONLY when the user asks to subscribe to topics/websites, manage monitoring feeds, or publish intelligence digests."
+description: "Personal scheduled Feed ('动态' / Feed) & evidence-backed reader Web App (mobile & desktop responsive), powered by native Lawrence scheduled tasks and per-Owner storage. Use whenever the user asks in chat to follow/watch/track/subscribe to a topic or website, edit update schedules, pause/resume/unfollow a followed topic, or open their Feed (e.g. '我要关注 xxx', '帮我每天跟踪 xxx 动态', '修改/取消关注 xxx'), or when handling app-subscriptions Web UI callbacks."
 license: Apache-2.0
 ---
 
-# `app-subscriptions` — Scheduled Intelligence & RSS Evidence Reader Skill
+# `app-subscriptions` — Personal Scheduled Feed (`动态`) & Evidence Reader Skill
 
-`app-subscriptions` provides a standalone, mobile- and desktop-responsive **Subscriptions & RSS Evidence Reader Web App** (`/app/<token>/subscriptions`) running on the shared `artifacts-app` background runtime.
+`app-subscriptions` (display name **`Feed`** / **`动态`**, CLI/URL alias `feed` -> `subscriptions`) provides a standalone, mobile- and desktop-responsive **Feed & Evidence Reader Web App** (`/app/<token>/feed` or `/app/<token>/subscriptions`) running on the shared `artifacts-app` background runtime.
 
-- Users add monitoring targets (topic title, custom prompt, optional target URLs, and schedule timing) in the Web UI (or via chat).
-- Submitting a target wakes the bound Lawrence session so Lawrence provisions a native `lawrence schedule` cron recipe and publishes synthesized, evidence-backed Markdown articles into the Owner's RSS feed.
+- Users can follow topics either in the Web UI (topic name, what to follow + optional inline URLs, and visual schedule selector) **or directly by telling Lawrence in chat** (e.g., *"我要关注半导体出口管制新规，每个工作日早上八点半更新"*).
+- Following a topic provisions a native `lawrence schedule` cron recipe and publishes synthesized, evidence-backed Markdown articles into the Owner's Feed.
 - Data is isolated under `~/.lanoffice/owners/<vault_key>/apps/subscriptions/data/{subscriptions,articles}.json`, automatically shared across channels belonging to the same Lawrence whitelist `lawrence_owner`.
 
 ---
@@ -34,10 +34,11 @@ artifacts-app update
 
 ---
 
-## 2. Opening the User's Subscriptions RSS App
+## 2. Opening the User's Feed App
 
 ```bash
-artifacts-app open subscriptions
+artifacts-app open feed
+# (alias for `artifacts-app open subscriptions`)
 ```
 
 - On **mobile** (`<= 768px`), topics appear as horizontally scrollable filter chips at the top, RSS cards adapt to touch targets, and Markdown tables inside articles scroll horizontally without overflowing the screen.
@@ -53,21 +54,21 @@ artifacts-app open subscriptions
 
 When the user submits a Subscription in the Web UI (`[Artifacts App Callback · Skill: app-subscriptions · Action: subscription_track]`) or asks in chat to monitor a topic on a recurring schedule:
 
-### Step 1 — Ensure the Subscription Item Exists (`--col subscriptions`)
-If submitted from the Web UI, the item already exists with `id` (`sub_xxxxxx`) and `vault_key`. If requested from chat, create it first:
+### Step 1 — Ensure the Followed Topic Exists (`--col subscriptions`)
+If submitted from the Web UI, the item already exists with `id` (`sub_xxxxxx`) and `vault_key`. If the user asks in chat (e.g. *"我要关注 xxx"*), resolve their vault first (`artifacts-app open feed`) and create the topic item:
 
 ```bash
 artifacts-app col upsert --app subscriptions --col subscriptions --prepend --json '{
   "id": "sub_export01",
   "title": "Semiconductor Export Controls Watch",
   "icon": "⚖️",
-  "prompt": "Track new export control notices and licensing rules with primary citations.",
+  "prompt": "Track new export control notices and licensing rules from https://www.mofcom.gov.cn and https://www.bis.gov with primary citations.",
   "sources": ["https://www.mofcom.gov.cn", "https://www.bis.gov"],
   "frequency": "weekdays",
   "time_of_day": "08:30",
   "cron_expr": "30 8 * * 1-5",
   "timezone": "Asia/Shanghai",
-  "human_schedule": "Weekdays 08:30 (Asia/Shanghai)",
+  "human_schedule": "工作日 08:30",
   "status": "provisioning"
 }'
 ```
@@ -147,3 +148,34 @@ rm -f "$(pwd)/.tmp_article.json"
 - Only use image URLs you actually saw in a fetched source page. Never guess, construct, or hot-link search-result thumbnails, and skip logos, favicons, avatars, ad banners, and tracking pixels.
 - Images are **optional**. For text-only notices (regulatory bulletins, changelogs, filings with no imagery) omit `images` or pass `[]` — the Feed simply collapses the gallery. Never add placeholder or unrelated stock images just to fill the strip.
 - The UI also falls back to `cover_image`, `thumbnail`, and `sources[].image` when present, and silently drops any image that fails to load.
+
+---
+
+## 5. Chat-Driven Edit, Reschedule, Pause/Resume & Delete
+
+Lawrence can list, edit, reschedule, pause/resume, or delete any followed Feed topic directly from chat (all Web UI tabs refresh live via SSE):
+
+```bash
+# 1. List all followed Feed topics to find the target `id` and `lawrence_schedule_id`
+artifacts-app col list --app subscriptions --col subscriptions
+
+# 2. Edit what to follow or change the update schedule (update BOTH the Feed item and the Lawrence schedule!)
+artifacts-app col patch --app subscriptions --col subscriptions --id sub_xxxxxx --json '{
+  "prompt": "Updated focus areas and reference URLs...",
+  "frequency": "weekly",
+  "weekdays": [1, 4],
+  "time_of_day": "09:00",
+  "cron_expr": "0 9 * * 1,4",
+  "human_schedule": "每周一、周四 09:00"
+}'
+lawrence schedule update <lawrence_schedule_id> --cron "0 9 * * 1,4"
+
+# 3. Pause or resume a followed topic
+artifacts-app col patch --app subscriptions --col subscriptions --id sub_xxxxxx --json '{"status":"paused"}'
+lawrence schedule disable <lawrence_schedule_id>
+# (to resume: status -> "active" + `lawrence schedule enable <lawrence_schedule_id>`)
+
+# 4. Unfollow / delete a topic
+artifacts-app col remove --app subscriptions --col subscriptions --id sub_xxxxxx
+lawrence schedule remove <lawrence_schedule_id>
+```

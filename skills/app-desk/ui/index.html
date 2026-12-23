@@ -461,10 +461,10 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       <div class="item-list" id="calList"></div>
     </div>
 
-    <!-- Card 2: Intelligence Briefings -->
+    <!-- Card 2: Feed -->
     <div class="desk-card">
       <div class="card-hdr">
-        <div class="card-title-row"><span class="card-ico ico-sub">🗞️</span><span id="subCardTitle">Latest Briefings</span></div>
+        <div class="card-title-row"><span class="card-ico ico-sub">🗞️</span><span id="subCardTitle">Feed</span></div>
         <a class="card-link" id="subOpenLink" href="#" style="display:none"></a>
       </div>
       <div class="item-list" id="subList"></div>
@@ -474,6 +474,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     <div class="desk-card">
       <div class="card-hdr">
         <div class="card-title-row"><span class="card-ico ico-doc">📂</span><span id="docCardTitle">Active Files & Forms</span></div>
+        <a class="card-link" id="docOpenLink" href="#" target="_blank" rel="noopener" style="display:none"></a>
       </div>
       <div class="item-list" id="docList"></div>
     </div>
@@ -543,11 +544,12 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       connectingView: "Connecting to Lawrence's live browser view…",
       deskSurface: "ON YOUR DESK",
       calTitle: "Schedule",
-      subTitle: "Intelligence Briefings",
+      subTitle: "Feed",
       docTitle: "Active Files & Forms",
       openApp: "Open →",
+      openWorkbench: "Workbench →",
       emptyCal: "No upcoming events on your desk yet.",
-      emptySub: "No intelligence briefings published yet.",
+      emptySub: "No feed updates published yet.",
       emptyDoc: "No active documents or pending forms right now.",
       modalHeading: "Open Webpage on Lawrence's Desk",
       cancel: "Cancel",
@@ -588,11 +590,12 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       connectingView: "正在连接 Lawrence 的实时浏览器画面…",
       deskSurface: "案头物件（仅你可见）",
       calTitle: "近期日程",
-      subTitle: "订阅简报",
+      subTitle: "动态",
       docTitle: "正在跟进的文档与表单",
       openApp: "打开 →",
+      openWorkbench: "工作台 →",
       emptyCal: "案头暂无近期日程安排。",
-      emptySub: "案头暂无已汇总的订阅简报。",
+      emptySub: "案头暂无已发布的动态。",
       emptyDoc: "当前暂无挂载文档或待填表单。",
       modalHeading: "在 Lawrence 的书桌上打开网页",
       cancel: "取消",
@@ -612,7 +615,9 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     browsing: "🌐"
   };
 
-  let lang = localStorage.getItem("lanoffice_app_lang") || "en";
+  let lang = localStorage.getItem("lanoffice_app_lang")
+    || localStorage.getItem("artifacts_app_lang")
+    || (((navigator.language || "").toLowerCase().startsWith("zh")) ? "zh" : "en");
   if (!I18N[lang]) lang = "en";
 
   const state = {
@@ -677,6 +682,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     $("docCardTitle").textContent = t("docTitle");
     $("calOpenLink").textContent = t("openApp");
     $("subOpenLink").textContent = t("openApp");
+    $("docOpenLink").textContent = t("openWorkbench");
     $("modalHeading").textContent = t("modalHeading");
     $("modalCancelBtn").textContent = t("cancel");
     $("modalGoBtn").textContent = t("open");
@@ -734,9 +740,13 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       $("calOpenLink").href = links.calendar;
       $("calOpenLink").style.display = "inline";
     }
-    if (links.subscriptions) {
-      $("subOpenLink").href = links.subscriptions;
+    if (links.subscriptions || links.feed) {
+      $("subOpenLink").href = links.feed || links.subscriptions;
       $("subOpenLink").style.display = "inline";
+    }
+    if (links.workbench) {
+      $("docOpenLink").href = links.workbench;
+      $("docOpenLink").style.display = "inline";
     }
 
     const items = ov.desk_items || {};
@@ -1072,6 +1082,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     b.addEventListener("click", () => {
       lang = b.dataset.lang;
       localStorage.setItem("lanoffice_app_lang", lang);
+      localStorage.setItem("artifacts_app_lang", lang);
       applyStaticLabels();
       renderPresence();
       renderDeskCards();
@@ -1277,6 +1288,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   }, 4500);
 
   applyStaticLabels();
+  renderPresence();
   refreshOverview();
   connectVaultSSE();
 })();

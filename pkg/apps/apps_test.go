@@ -336,8 +336,26 @@ func TestSecurityValidatorsAndActivityTranslation(t *testing.T) {
 	tr2 := TranslateHumanToolActivity("bash", "", map[string]any{
 		"command": `artifacts-app store set --app calendar --key format_prefs --json '{}'`,
 	})
-	if !strings.Contains(tr2.StatusEN, "calendar") {
-		t.Fatalf("expected calendar translation rather than false 'form' match, got %+v", tr2)
+	if !strings.Contains(tr2.StatusEN, "schedule") {
+		t.Fatalf("expected calendar/schedule translation rather than false 'form' match, got %+v", tr2)
+	}
+	tr3 := TranslateHumanToolActivity("bash", "", map[string]any{
+		"command": `artifacts-app col list --app feed --col subscriptions`,
+	})
+	if !strings.Contains(tr3.StatusEN, "Feed") {
+		t.Fatalf("expected Feed translation for --app feed, got %+v", tr3)
+	}
+}
+
+func TestCanonicalAppAliasesAndWorkbenchLink(t *testing.T) {
+	if got := CanonicalAppID("feed"); got != "subscriptions" {
+		t.Fatalf("expected feed -> subscriptions, got %q", got)
+	}
+	if got := CanonicalAppID("app-feed"); got != "subscriptions" {
+		t.Fatalf("expected app-feed -> subscriptions, got %q", got)
+	}
+	if got := CanonicalAppID("schedule"); got != "calendar" {
+		t.Fatalf("expected schedule -> calendar, got %q", got)
 	}
 }
 

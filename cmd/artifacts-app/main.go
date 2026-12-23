@@ -27,7 +27,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/pkg/office"
 )
 
-const Version = "0.9.2"
+const Version = "0.9.3"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -194,7 +194,7 @@ func bindCommonFlags(fs *flag.FlagSet) commonFlags {
 	}
 	defThread := strings.TrimSpace(os.Getenv("LAWRENCE_THREAD_ID"))
 	defDir := strings.TrimSpace(os.Getenv("LAWRENCE_WORKSPACE_CWD"))
-	if defDir == "" {
+	if defDir == "" && (defContact > 0 || defThread != "") {
 		defDir, _ = os.Getwd()
 	}
 	return commonFlags{
@@ -417,8 +417,7 @@ func resolveVault(srvURL string, cf commonFlags) map[string]any {
 }
 
 func normalizeAppID(raw string) string {
-	s := strings.ToLower(strings.TrimSpace(raw))
-	return strings.TrimPrefix(s, "app-")
+	return apps.CanonicalAppID(raw)
 }
 
 func runOpen(args []string) {
