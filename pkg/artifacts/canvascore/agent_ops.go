@@ -1272,7 +1272,6 @@ func LintAndFix(absRoot string, autoFix bool) (map[string]any, error) {
 			if bind, ok := snapEndpointToBoxes(ex, ey, sbID); ok {
 				if autoFix {
 					el["endBinding"] = bind
-					ebID = strVal(bind, "shapeId")
 					fixedCount++
 				} else {
 					issues = append(issues, map[string]any{
@@ -1280,28 +1279,6 @@ func LintAndFix(absRoot string, autoFix bool) (map[string]any, error) {
 						"shapeIds": []string{id, strVal(bind, "shapeId")},
 						"message":  fmt.Sprintf("箭头 %s 终点靠近卡片 %s 但未设置 endBinding", id, strVal(bind, "shapeId")),
 					})
-				}
-			}
-		}
-
-		// Heal legacy default-bent (bend=28|32) single collinear flowchart arrows
-		bendVal := numVal(el, "bend", 0)
-		rtVal := strings.ToLower(strVal(el, "routing"))
-		if sbID != "" && ebID != "" && elems[sbID] != nil && elems[ebID] != nil &&
-			(rtVal == "" || rtVal == "curved") && (bendVal == 28 || bendVal == 32) {
-			sbCur, _ := el["startBinding"].(map[string]any)
-			ebCur, _ := el["endBinding"].(map[string]any)
-			if strVal(sbCur, "side") == "" && strVal(ebCur, "side") == "" {
-				sx0, sy0, sw0, sh0 := elemDims(elems[sbID])
-				ex0, ey0, ew0, eh0 := elemDims(elems[ebID])
-				scx, scy := sx0+sw0*0.5, sy0+sh0*0.5
-				ecx, ecy := ex0+ew0*0.5, ey0+eh0*0.5
-				if math.Abs(ecx-scx) <= 32 || math.Abs(ecy-scy) <= 32 {
-					if autoFix {
-						el["routing"] = "straight"
-						el["bend"] = 0.0
-						fixedCount++
-					}
 				}
 			}
 		}
