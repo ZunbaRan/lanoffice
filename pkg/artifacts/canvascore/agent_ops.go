@@ -246,10 +246,7 @@ func ApplyLayout(absRoot string, specJSON []byte, replace bool) (map[string]any,
 	if dir != "TB" {
 		dir = "LR"
 	}
-	defRouting := strings.TrimSpace(spec.Routing)
-	if defRouting == "" {
-		defRouting = "curved"
-	}
+	specRouting := strings.ToLower(strings.TrimSpace(spec.Routing))
 
 	// Compute topological layers via Kahn / longest-path rank
 	inDeg := map[string]int{}
@@ -460,6 +457,22 @@ func ApplyLayout(absRoot string, specJSON []byte, replace bool) (map[string]any,
 		out = append(out, sh)
 	}
 
+	pairCount := map[string]int{}
+	for _, ed := range spec.Edges {
+		if _, ok := orderIdx[ed.From]; !ok {
+			continue
+		}
+		if _, ok := orderIdx[ed.To]; !ok {
+			continue
+		}
+		a, b := ed.From, ed.To
+		if a > b {
+			a, b = b, a
+		}
+		pairCount[a+"::"+b]++
+	}
+
+	pairSeen := map[string]int{}
 	for i, ed := range spec.Edges {
 		fi, okF := orderIdx[ed.From]
 		ti, okT := orderIdx[ed.To]
@@ -470,10 +483,106 @@ func ApplyLayout(absRoot string, specJSON []byte, replace bool) (map[string]any,
 		if eid == "" {
 			eid = fmt.Sprintf("edge_%d", i+1)
 		}
-		rt := ed.Routing
-		if rt == "" {
-			rt = defRouting
+		fcx := nodePos[fi].x + nodePos[fi].w*0.5
+		fcy := nodePos[fi].y + nodePos[fi].h*0.5
+		tcx := nodePos[ti].x + nodePos[ti].w*0.5
+		tcy := nodePos[ti].y + nodePos[ti].h*0.5
+		dx := tcx - fcx
+		dy := tcy - fcy
+
+		a, b := ed.From, ed.To
+		if a > b {
+			a, b = b, a
 		}
+		pkey := a + "::" + b
+		pIdx := pairSeen[pkey]
+		pairSeen[pkey] = pIdx + 1
+		hasParallel := pairCount[pkey] > 1
+
+		isCollinearForward := (dir == "TB" && math.Abs(dx) <= 36 && dy > 0 && rank[ed.To] == rank[ed.From]+1) ||
+			(dir == "LR" && math.Abs(dy) <= 36 && dx > 0 && rank[ed.To] == rank[ed.From]+1)
+
+		rt := strings.ToLower(strings.TrimSpace(ed.Routing))
+		if rt == "" {
+			rt = specRouting
+		}
+		bend := 0.0
+		if hasParallel && rt != "elbow" {
+			rt = "curved"
+			if pIdx%2 == 0 {
+				bend = 34
+			} else {
+				bend = -34
+			}
+		} else if rt == "" {
+			if isCollinearForward {
+				rt = "straight"
+				bend = 0
+			} else {
+				rt = "elbow"
+				bend = 0
+			}
+		} else if rt == "curved" {
+			if isCollinearForward {
+				rt = "straight"
+				bend = 0
+			} else {
+				bend = 26
+			}
+		}
+
+		// Compute natural cardinal ports (`top` / `right` / `bottom` / `left`) so decision diamonds & flowchart steps connect at crisp tips
+		var startSide, endSide string
+		if dir == "TB" {
+			if dy > 20 && math.Abs(dx) <= 36 {
+				startSide, endSide = "bottom", "top"
+			} else if dx > 36 {
+				startSide = "right"
+				if dy > 36 {
+					endSide = "top"
+				} else {
+					endSide = "left"
+				}
+			} else if dx < -36 {
+				startSide = "left"
+				if dy > 36 {
+					endSide = "top"
+				} else {
+					endSide = "right"
+				}
+			} else {
+				if dx >= 0 {
+					startSide, endSide = "right", "right"
+				} else {
+					startSide, endSide = "left", "left"
+				}
+			}
+		} else {
+			if dx > 20 && math.Abs(dy) <= 36 {
+				startSide, endSide = "right", "left"
+			} else if dy > 36 {
+				startSide = "bottom"
+				if dx > 36 {
+					endSide = "left"
+				} else {
+					endSide = "top"
+				}
+			} else if dy < -36 {
+				startSide = "top"
+				if dx > 36 {
+					endSide = "left"
+				} else {
+					endSide = "bottom"
+				}
+			} else {
+				if dy >= 0 {
+					startSide, endSide = "bottom", "bottom"
+				} else {
+					startSide, endSide = "top", "top"
+				}
+			}
+		}
+
 		col := ed.Color
 		if col == "" {
 			col = "black"
@@ -482,22 +591,18 @@ func ApplyLayout(absRoot string, specJSON []byte, replace bool) (map[string]any,
 		if ed.Dashed {
 			dash = "dashed"
 		}
-		bend := 0.0
-		if rt == "curved" {
-			bend = 28
-		}
 		out = append(out, map[string]any{
 			"id":   eid,
 			"type": "arrow",
 			"x":    0,
 			"y":    0,
 			"start": map[string]any{
-				"x": nodePos[fi].x + nodePos[fi].w*0.5,
-				"y": nodePos[fi].y + nodePos[fi].h*0.5,
+				"x": fcx,
+				"y": fcy,
 			},
 			"end": map[string]any{
-				"x": nodePos[ti].x + nodePos[ti].w*0.5,
-				"y": nodePos[ti].y + nodePos[ti].h*0.5,
+				"x": tcx,
+				"y": tcy,
 			},
 			"bend":           bend,
 			"routing":        rt,
@@ -507,8 +612,8 @@ func ApplyLayout(absRoot string, specJSON []byte, replace bool) (map[string]any,
 			"font":           "sans",
 			"opacity":        1,
 			"label":          ed.Label,
-			"startBinding":   map[string]any{"shapeId": ed.From, "anchor": []float64{0.5, 0.5}},
-			"endBinding":     map[string]any{"shapeId": ed.To, "anchor": []float64{0.5, 0.5}},
+			"startBinding":   map[string]any{"shapeId": ed.From, "anchor": []float64{0.5, 0.5}, "side": startSide, "offset": 0.5},
+			"endBinding":     map[string]any{"shapeId": ed.To, "anchor": []float64{0.5, 0.5}, "side": endSide, "offset": 0.5},
 			"arrowheadStart": "none",
 			"arrowheadEnd":   "triangle",
 		})
@@ -1167,6 +1272,7 @@ func LintAndFix(absRoot string, autoFix bool) (map[string]any, error) {
 			if bind, ok := snapEndpointToBoxes(ex, ey, sbID); ok {
 				if autoFix {
 					el["endBinding"] = bind
+					ebID = strVal(bind, "shapeId")
 					fixedCount++
 				} else {
 					issues = append(issues, map[string]any{
@@ -1174,6 +1280,28 @@ func LintAndFix(absRoot string, autoFix bool) (map[string]any, error) {
 						"shapeIds": []string{id, strVal(bind, "shapeId")},
 						"message":  fmt.Sprintf("箭头 %s 终点靠近卡片 %s 但未设置 endBinding", id, strVal(bind, "shapeId")),
 					})
+				}
+			}
+		}
+
+		// Heal legacy default-bent (bend=28|32) single collinear flowchart arrows
+		bendVal := numVal(el, "bend", 0)
+		rtVal := strings.ToLower(strVal(el, "routing"))
+		if sbID != "" && ebID != "" && elems[sbID] != nil && elems[ebID] != nil &&
+			(rtVal == "" || rtVal == "curved") && (bendVal == 28 || bendVal == 32) {
+			sbCur, _ := el["startBinding"].(map[string]any)
+			ebCur, _ := el["endBinding"].(map[string]any)
+			if strVal(sbCur, "side") == "" && strVal(ebCur, "side") == "" {
+				sx0, sy0, sw0, sh0 := elemDims(elems[sbID])
+				ex0, ey0, ew0, eh0 := elemDims(elems[ebID])
+				scx, scy := sx0+sw0*0.5, sy0+sh0*0.5
+				ecx, ecy := ex0+ew0*0.5, ey0+eh0*0.5
+				if math.Abs(ecx-scx) <= 32 || math.Abs(ecy-scy) <= 32 {
+					if autoFix {
+						el["routing"] = "straight"
+						el["bend"] = 0.0
+						fixedCount++
+					}
 				}
 			}
 		}

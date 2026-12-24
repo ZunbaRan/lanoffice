@@ -101,3 +101,42 @@ func TestLintAndFixAutoGroupsCardsAndBindsRightEdgeArrows(t *testing.T) {
 		t.Fatalf("expected ExportSVG to honor right/left pinned sides, got:\n%s", svg)
 	}
 }
+
+func TestApplyLayoutFlowchartDiamondPortsAndCollinearEdges(t *testing.T) {
+	dir := t.TempDir()
+	if err := Scaffold(dir, "海边行程流程"); err != nil {
+		t.Fatal(err)
+	}
+	spec := `{
+		"title": "海边行程流程",
+		"direction": "TB",
+		"nodes": [
+			{"id": "n1", "label": "09:30 出发准备", "kind": "rectangle", "color": "blue"},
+			{"id": "n2", "label": "天气合适?", "kind": "diamond", "color": "orange", "w": 200, "h": 110},
+			{"id": "n3", "label": "10:30 海边散步", "kind": "rectangle", "color": "green", "w": 230, "h": 86},
+			{"id": "n4", "label": "室内咖啡馆", "kind": "rectangle", "color": "red", "w": 200, "h": 86}
+		],
+		"edges": [
+			{"id": "e1", "from": "n1", "to": "n2", "label": ""},
+			{"id": "e2", "from": "n2", "to": "n3", "label": "是", "color": "green"},
+			{"id": "e3", "from": "n2", "to": "n4", "label": "否", "color": "red"}
+		]
+	}`
+	if _, err := ApplyLayout(dir, []byte(spec), true); err != nil {
+		t.Fatalf("ApplyLayout failed: %v", err)
+	}
+	_, _, elems, err := loadDiskCanvasElements(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strVal(elems["e1"], "routing") != "straight" || numVal(elems["e1"], "bend", 99) != 0 {
+		t.Fatalf("expected collinear TB edge e1 to be straight with bend=0, got %#v", elems["e1"])
+	}
+	// Decision diamond n2 has 2 children (n3 left, n4 right): both branch edges get elbow routing and distinct ports
+	sb2, _ := elems["e2"]["startBinding"].(map[string]any)
+	sb3, _ := elems["e3"]["startBinding"].(map[string]any)
+	if strVal(sb2, "side") == "" || strVal(sb3, "side") == "" {
+		t.Fatalf("expected explicit side bindings on diamond outgoing edges, got e2=%#v e3=%#v", sb2, sb3)
+	}
+}
+
