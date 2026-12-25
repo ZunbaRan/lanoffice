@@ -27,7 +27,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/pkg/office"
 )
 
-const Version = "0.9.8"
+const Version = "0.9.9"
 
 func main() {
 	if len(os.Args) < 2 {

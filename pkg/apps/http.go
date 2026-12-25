@@ -594,25 +594,10 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 			controlSt = svc.DeskBrowser.ControlState(meta.VaultKey)
 		}
 
-		// Gather strictly this Owner's personal desk items (active upcoming schedule & pending tasks first)
+		// Gather strictly this Owner's personal desk items (today & upcoming schedule + pending tasks prioritized, stale past events excluded)
 		rawCalEvents, _ := svc.Store.ListCollection(meta.VaultKey, "calendar", "events")
-		var calEvents []map[string]any
-		openTasksCount := 0
-		openEventsCount := 0
-		for _, item := range rawCalEvents {
-			st := strings.ToLower(strings.TrimSpace(asString(item["status"])))
-			if st == "completed" || st == "done" || asBool(item["completed"]) {
-				continue
-			}
-			calEvents = append(calEvents, item)
-			kind := strings.ToLower(strings.TrimSpace(asString(item["kind"])))
-			cat := strings.ToLower(strings.TrimSpace(asString(item["category"])))
-			if kind == "task" || cat == "task" || cat == "todo" {
-				openTasksCount++
-			} else {
-				openEventsCount++
-			}
-		}
+		calEvents, openEventsCount, todayEventsCount, openTasksCount := sortAndFilterDeskSchedule(rawCalEvents, time.Now())
+
 		meetingsList, _ := svc.Store.ListCollection(meta.VaultKey, "calendar", "meetings")
 		sort.SliceStable(meetingsList, func(i, j int) bool {
 			return asInt64(meetingsList[i]["created_at_ms"]) > asInt64(meetingsList[j]["created_at_ms"])
@@ -626,6 +611,11 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 		}
 
 		subArticles, _ := svc.Store.ListCollection(meta.VaultKey, "subscriptions", "articles")
+		sort.SliceStable(subArticles, func(i, j int) bool {
+			ti := articleSortTimestampMs(subArticles[i])
+			tj := articleSortTimestampMs(subArticles[j])
+			return ti > tj
+		})
 		formsList, _ := svc.Store.ListCollection(meta.VaultKey, "form", "forms")
 		pendingFormsCount := 0
 		for _, f := range formsList {
@@ -676,6 +666,7 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 			"app_manifests":   dockManifests,
 			"counts": map[string]any{
 				"events":           openEventsCount,
+				"today_events":     todayEventsCount,
 				"tasks":            openTasksCount,
 				"meetings":         len(meetingsList),
 				"recording_active": recordingActive,
@@ -684,7 +675,7 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 				"docs":             len(wsDocs),
 			},
 			"desk_items": map[string]any{
-				"events":         limitMaps(calEvents, 4),
+				"events":         limitMaps(calEvents, 5),
 				"meetings":       limitMaps(meetingsList, 2),
 				"articles":       limitMaps(subArticles, 3),
 				"forms":          limitMaps(formsList, 3),
@@ -750,7 +741,248 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 		}
 	}
 
+	if segs[0] == "tasks" {
+		if len(segs) == 1 && r.Method == http.MethodPost {
+			var req struct {
+				Title    string `json:"title"`
+				DueAt    string `json:"due_at"`
+				Priority string `json:"priority"`
+			}
+			if err := decodeJSON(r, &req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			title := strings.TrimSpace(req.Title)
+			if title == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "title is required"})
+				return
+			}
+			if runes := []rune(title); len(runes) > 300 {
+				title = string(runes[:300])
+			}
+			prio := strings.ToLower(strings.TrimSpace(req.Priority))
+			if prio != "high" && prio != "low" {
+				prio = "medium"
+			}
+			dueISO := strings.TrimSpace(req.DueAt)
+			endISO := ""
+			rems := []int{}
+			if dueISO != "" {
+				if t, ok := parseFlexibleScheduleTime(dueISO, false); ok {
+					dueISO = t.Format(time.RFC3339)
+					endISO = t.Add(30 * time.Minute).Format(time.RFC3339)
+					rems = []int{30, 0}
+				}
+			}
+			nowMs := time.Now().UnixMilli()
+			item := map[string]any{
+				"id":                 fmt.Sprintf("tsk_%d", time.Now().UnixNano()%100000000),
+				"kind":               "task",
+				"title":              title,
+				"start_at":           dueISO,
+				"end_at":             endISO,
+				"due_at":             dueISO,
+				"all_day":            false,
+				"category":           "task",
+				"priority":           prio,
+				"remind_before_mins": rems,
+				"source":             "desk_widget",
+				"status":             "scheduled",
+				"completed":          false,
+				"created_at_ms":      nowMs,
+				"updated_at_ms":      nowMs,
+			}
+			saved, err := svc.Store.UpsertCollectionItem(meta.VaultKey, "calendar", "events", item, true)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "item": saved})
+			return
+		}
+
+		if len(segs) == 2 && (r.Method == http.MethodPatch || r.Method == http.MethodPost) {
+			itemID := strings.TrimSpace(segs[1])
+			if itemID == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "task id is required"})
+				return
+			}
+			var req struct {
+				Completed bool `json:"completed"`
+			}
+			if err := decodeJSON(r, &req); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			status := "scheduled"
+			if req.Completed {
+				status = "completed"
+			}
+			patch := map[string]any{
+				"completed":     req.Completed,
+				"status":        status,
+				"updated_at_ms": time.Now().UnixMilli(),
+			}
+			saved, err := svc.Store.PatchCollectionItem(meta.VaultKey, "calendar", "events", itemID, patch)
+			if err != nil {
+				writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "item": saved})
+			return
+		}
+	}
+
 	writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown desk endpoint"})
+}
+
+func sortAndFilterDeskSchedule(raw []map[string]any, now time.Time) ([]map[string]any, int, int, int) {
+	loc := now.Location()
+	startOfToday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	endOfToday := startOfToday.Add(24 * time.Hour)
+
+	type scoredItem struct {
+		item      map[string]any
+		bucket    int // 0: today's events & due-today/overdue tasks, 1: open tasks, 2: upcoming future events
+		hasAnchor bool
+		anchorMs  int64
+		recencyMs int64
+	}
+
+	var scored []scoredItem
+	openEvents := 0
+	todayEvents := 0
+	openTasks := 0
+
+	for _, item := range raw {
+		st := strings.ToLower(strings.TrimSpace(asString(item["status"])))
+		if st == "completed" || st == "done" || st == "cancelled" || asBool(item["completed"]) {
+			continue
+		}
+		kind := strings.ToLower(strings.TrimSpace(asString(item["kind"])))
+		cat := strings.ToLower(strings.TrimSpace(asString(item["category"])))
+		isTask := kind == "task" || cat == "task" || cat == "todo"
+		allDay := asBool(item["all_day"])
+		recMs := asInt64(item["updated_at_ms"])
+		if recMs == 0 {
+			recMs = asInt64(item["created_at_ms"])
+		}
+
+		if isTask {
+			openTasks++
+			dueRaw := strings.TrimSpace(asString(item["due_at"]))
+			if dueRaw == "" {
+				dueRaw = strings.TrimSpace(asString(item["start_at"]))
+			}
+			if dueRaw != "" {
+				if dueT, ok := parseFlexibleScheduleTime(dueRaw, allDay); ok {
+					bucket := 1
+					if dueT.Before(endOfToday) {
+						bucket = 0
+					}
+					scored = append(scored, scoredItem{
+						item:      item,
+						bucket:    bucket,
+						hasAnchor: true,
+						anchorMs:  dueT.UnixMilli(),
+						recencyMs: recMs,
+					})
+					continue
+				}
+			}
+			scored = append(scored, scoredItem{
+				item:      item,
+				bucket:    1,
+				hasAnchor: false,
+				recencyMs: recMs,
+			})
+			continue
+		}
+
+		// Calendar event: exclude events whose end time is already before today 00:00 local time
+		startRaw := strings.TrimSpace(asString(item["start_at"]))
+		if startRaw == "" {
+			startRaw = strings.TrimSpace(asString(item["due_at"]))
+		}
+		endRaw := strings.TrimSpace(asString(item["end_at"]))
+		if startRaw == "" {
+			openEvents++
+			scored = append(scored, scoredItem{item: item, bucket: 2, recencyMs: recMs})
+			continue
+		}
+		startT, ok := parseFlexibleScheduleTime(startRaw, allDay)
+		if !ok {
+			openEvents++
+			scored = append(scored, scoredItem{item: item, bucket: 2, recencyMs: recMs})
+			continue
+		}
+		endT := startT.Add(1 * time.Hour)
+		if allDay {
+			endT = time.Date(startT.Year(), startT.Month(), startT.Day(), 23, 59, 59, 0, loc)
+		}
+		if endRaw != "" {
+			if parsedEnd, okEnd := parseFlexibleScheduleTime(endRaw, allDay); okEnd && parsedEnd.After(startT) {
+				endT = parsedEnd
+			}
+		}
+		if endT.Before(startOfToday) {
+			continue
+		}
+
+		openEvents++
+		isToday := startT.Before(endOfToday) && !endT.Before(startOfToday)
+		bucket := 2
+		if isToday {
+			todayEvents++
+			bucket = 0
+		}
+		scored = append(scored, scoredItem{
+			item:      item,
+			bucket:    bucket,
+			hasAnchor: true,
+			anchorMs:  startT.UnixMilli(),
+			recencyMs: recMs,
+		})
+	}
+
+	sort.SliceStable(scored, func(i, j int) bool {
+		a, b := scored[i], scored[j]
+		if a.bucket != b.bucket {
+			return a.bucket < b.bucket
+		}
+		if a.hasAnchor != b.hasAnchor {
+			return a.hasAnchor
+		}
+		if a.hasAnchor && b.hasAnchor && a.anchorMs != b.anchorMs {
+			return a.anchorMs < b.anchorMs
+		}
+		return a.recencyMs > b.recencyMs
+	})
+
+	out := make([]map[string]any, 0, len(scored))
+	for _, s := range scored {
+		out = append(out, s.item)
+	}
+	return out, openEvents, todayEvents, openTasks
+}
+
+func articleSortTimestampMs(m map[string]any) int64 {
+	if m == nil {
+		return 0
+	}
+	for _, k := range []string{"published_at_ms", "updated_at_ms", "created_at_ms"} {
+		if v := asInt64(m[k]); v > 0 {
+			return v
+		}
+	}
+	for _, k := range []string{"published_at", "created_at"} {
+		if raw := strings.TrimSpace(asString(m[k])); raw != "" {
+			if t, ok := parseFlexibleScheduleTime(raw, false); ok {
+				return t.UnixMilli()
+			}
+		}
+	}
+	return 0
 }
 
 func limitMaps(in []map[string]any, n int) []map[string]any {

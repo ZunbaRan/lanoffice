@@ -385,13 +385,14 @@ button, input, textarea { font-family: inherit; color: inherit; }
 }
 .desk-grid {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px;
+  align-items: start;
 }
 .desk-card {
   background: var(--glass);
   backdrop-filter: blur(22px) saturate(180%);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius); padding: 16px 18px 18px;
+  border-radius: var(--radius); padding: 16px 18px 16px;
   box-shadow: var(--shadow-card); display: flex; flex-direction: column; gap: 12px;
   min-width: 0; transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s;
 }
@@ -418,35 +419,213 @@ button, input, textarea { font-family: inherit; color: inherit; }
 }
 .card-link:hover { filter: brightness(0.95); }
 
-.item-list { display: flex; flex-direction: column; gap: 8px; flex: 1; }
-.desk-item {
-  padding: 10px 12px; border-radius: var(--radius-sm);
+.item-list { display: flex; flex-direction: column; gap: 8px; }
+
+/* ── Widget 1: macOS Calendar Date Strip, Event Bars & Checkable Tasks ── */
+.w-today-strip {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 12px; border-radius: 13px;
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.w-today-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.w-today-dom {
+  font-size: 27px; font-weight: 800; line-height: 1; letter-spacing: -0.04em;
+  color: var(--danger);
+}
+.w-today-meta { display: flex; flex-direction: column; gap: 1.5px; min-width: 0; }
+.w-today-dow { font-size: 12.5px; font-weight: 700; color: var(--ink); line-height: 1.2; }
+.w-today-sub { font-size: 10.5px; font-weight: 650; color: var(--muted); letter-spacing: 0.03em; text-transform: uppercase; }
+.w-today-pill {
+  font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+  background: var(--green-soft); color: var(--green); white-space: nowrap; flex-shrink: 0;
+}
+.w-today-pill.active { background: var(--brand-soft); color: var(--brand-soft-ink); }
+
+.w-event-row {
+  padding: 9px 11px; border-radius: var(--radius-sm);
   background: var(--surface-2); border: 1px solid var(--border);
   display: flex; align-items: center; gap: 10px;
   text-decoration: none; color: inherit;
   transition: border-color 0.14s, background 0.14s, transform 0.12s;
 }
-a.desk-item:hover {
-  border-color: var(--brand);
-  background: var(--surface-hover);
-  transform: translateY(-1px);
+.w-event-row:hover {
+  border-color: var(--brand); background: var(--surface-hover); transform: translateY(-1px);
 }
-.di-glyph {
-  width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
-  background: var(--glass-strong); border: 1px solid var(--border);
-  display: grid; place-items: center; font-size: 14px;
+.w-ev-bar {
+  width: 3.5px; align-self: stretch; min-height: 28px; border-radius: 99px;
+  background: var(--brand); flex-shrink: 0;
 }
+.w-ev-bar.urgent { background: var(--danger); }
+.w-ev-bar.personal { background: var(--amber); }
+.w-ev-bar.focus { background: var(--accent); }
+.w-ev-time {
+  font-size: 11.5px; font-weight: 700; color: var(--brand-soft-ink);
+  background: var(--brand-soft); padding: 2.5px 7px; border-radius: 6px;
+  white-space: nowrap; flex-shrink: 0;
+}
+.w-ev-time.urgent { background: rgba(225, 29, 72, 0.12); color: var(--danger); }
+
+.w-task-row {
+  padding: 8.5px 11px; border-radius: var(--radius-sm);
+  background: var(--surface-2); border: 1px solid var(--border);
+  display: flex; align-items: center; gap: 9px;
+  transition: border-color 0.14s, background 0.14s, opacity 0.22s, transform 0.18s;
+}
+.w-task-row:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.w-task-row.completing { opacity: 0.38; transform: scale(0.985); }
+.w-task-row.completing .item-title { text-decoration: line-through; }
+
+.w-task-chk {
+  width: 20px; height: 20px; border-radius: 6.5px; flex-shrink: 0;
+  border: 1.7px solid var(--border-strong); background: var(--glass-strong);
+  color: transparent; display: grid; place-items: center; cursor: pointer; padding: 0;
+  transition: border-color 0.14s, background 0.14s, color 0.14s, transform 0.1s;
+}
+.w-task-chk:hover { border-color: var(--green); color: var(--green); }
+.w-task-row.completing .w-task-chk {
+  background: var(--green); border-color: var(--green); color: #FFFFFF;
+}
+.w-task-link {
+  flex: 1; min-width: 0; text-decoration: none; color: inherit;
+  display: flex; flex-direction: column; gap: 1.5px;
+}
+.w-prio-tag {
+  font-size: 10.5px; font-weight: 700; padding: 2px 6.5px; border-radius: 6px;
+  background: rgba(225, 29, 72, 0.12); color: var(--danger); white-space: nowrap; flex-shrink: 0;
+}
+
+.w-calm-empty {
+  display: flex; align-items: center; gap: 9px;
+  padding: 11px 12px; border-radius: 12px;
+  background: var(--surface-2); border: 1px dashed var(--border-strong);
+  font-size: 12.2px; font-weight: 550; color: var(--muted);
+}
+.w-calm-ico {
+  width: 24px; height: 24px; border-radius: 7px; flex-shrink: 0;
+  background: var(--green-soft); color: var(--green);
+  display: grid; place-items: center;
+}
+.w-calm-ico.violet { background: var(--accent-soft); color: var(--accent); }
+.w-calm-ico.neutral { background: var(--brand-soft); color: var(--brand); }
+
+.w-quick-form {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 5px 4px 10px; border-radius: 11px;
+  background: var(--surface-2); border: 1px solid var(--border-strong);
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+.w-quick-form:focus-within {
+  border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); background: var(--glass-strong);
+}
+.w-quick-plus { color: var(--muted); display: grid; place-items: center; flex-shrink: 0; }
+.w-quick-input {
+  flex: 1; min-width: 0; height: 27px; border: 0; background: transparent;
+  font-size: 12.3px; color: var(--ink); outline: none; padding: 0;
+}
+.w-quick-input::placeholder { color: var(--muted); }
+.w-quick-btn {
+  height: 25px; padding: 0 10px; border-radius: 8px; border: 0;
+  background: var(--brand-soft); color: var(--brand-soft-ink);
+  font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  transition: background 0.14s, color 0.14s;
+}
+.w-quick-form:focus-within .w-quick-btn,
+.w-quick-btn:hover { background: var(--brand); color: var(--brand-ink); }
+
+/* ── Widget 2: Editorial Reader & Meeting Minutes Cards ── */
+.w-feed-card {
+  padding: 11px 13px; border-radius: 13px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 6px;
+  text-decoration: none; color: inherit;
+  transition: border-color 0.14s, background 0.14s, transform 0.12s;
+}
+.w-feed-card:hover {
+  border-color: var(--brand); background: var(--surface-hover); transform: translateY(-1px);
+}
+.w-feed-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.w-feed-badges { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.w-tag {
+  display: inline-flex; align-items: center; gap: 4.5px;
+  padding: 2px 7.5px; border-radius: 6px; font-size: 10.8px; font-weight: 700;
+  white-space: nowrap;
+}
+.w-tag.feed { background: var(--accent-soft); color: var(--accent); }
+.w-tag.meeting { background: rgba(225, 29, 72, 0.12); color: var(--danger); }
+.w-tag.ready { background: var(--green-soft); color: var(--green); }
+.w-tag.rec { background: #EF4444; color: #FFFFFF; animation: recBlink 1.15s ease-in-out infinite; }
+.w-feed-time { font-size: 11px; color: var(--muted); white-space: nowrap; flex-shrink: 0; }
+.w-feed-title {
+  font-size: 13.3px; font-weight: 660; color: var(--ink); line-height: 1.42;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; word-break: break-word;
+}
+.w-feed-sum {
+  font-size: 12px; color: var(--ink-2); line-height: 1.52;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; word-break: break-word;
+}
+.w-feed-sum.expanded { -webkit-line-clamp: 3; }
+
+.w-footer-actions {
+  display: flex; align-items: center; gap: 8px; padding-top: 2px;
+}
+.w-act-pill {
+  flex: 1; height: 32px; padding: 0 10px; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--border-strong);
+  color: var(--ink-2); font-size: 11.8px; font-weight: 650;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  text-decoration: none; white-space: nowrap;
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.w-act-pill:hover {
+  border-color: var(--brand); background: var(--surface-hover); color: var(--ink);
+}
+.w-act-pill.rec-pill svg { color: var(--danger); }
+.w-act-pill.feed-pill svg { color: var(--accent); }
+
+/* ── Widget 3: Vector File Type Badges & Interactive Forms ── */
+.w-file-row {
+  padding: 9.5px 11px; border-radius: var(--radius-sm);
+  background: var(--surface-2); border: 1px solid var(--border);
+  display: flex; align-items: center; gap: 10px;
+  text-decoration: none; color: inherit;
+  transition: border-color 0.14s, background 0.14s, transform 0.12s;
+}
+.w-file-row:hover {
+  border-color: var(--brand); background: var(--surface-hover); transform: translateY(-1px);
+}
+.w-file-ico {
+  width: 34px; height: 34px; border-radius: 9.5px; flex-shrink: 0;
+  display: grid; place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.w-file-ico.t-form { background: var(--green-soft); color: var(--green); }
+.w-file-ico.t-pdf { background: rgba(225, 29, 72, 0.12); color: var(--danger); }
+.w-file-ico.t-doc { background: var(--brand-soft); color: var(--brand); }
+.w-file-ico.t-sheet { background: rgba(16, 185, 129, 0.13); color: #059669; }
+:root[data-theme="dark"] .w-file-ico.t-sheet { color: #34D399; }
+.w-file-ico.t-slide { background: var(--amber-soft); color: var(--amber); }
+.w-file-ico.t-canvas { background: var(--accent-soft); color: var(--accent); }
+
 .di-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .item-title {
   font-size: 13px; font-weight: 620; color: var(--ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .item-sub {
-  font-size: 11.5px; color: var(--muted);
+  font-size: 11.3px; color: var(--muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.empty-note {
-  margin: auto 0; font-size: 12.5px; color: var(--muted); padding: 22px 8px; text-align: center; line-height: 1.55;
+.w-file-pill {
+  font-size: 10.5px; font-weight: 750; padding: 2.5px 7px; border-radius: 6px;
+  background: var(--glass-strong); border: 1px solid var(--border);
+  color: var(--ink-2); white-space: nowrap; flex-shrink: 0;
+}
+.w-file-pill.pending {
+  background: var(--green-soft); border-color: transparent; color: var(--green);
 }
 
 /* ── Floating Frosted-Glass App Dock (程序坞) ────────── */
@@ -709,7 +888,24 @@ a.desk-item:hover {
         </div>
         <a class="card-link" id="calOpenLink" href="#" style="display:none"></a>
       </div>
+      <div class="w-today-strip">
+        <div class="w-today-left">
+          <span class="w-today-dom" id="wTodayDom">25</span>
+          <div class="w-today-meta">
+            <span class="w-today-dow" id="wTodayDow">12月 · 周五</span>
+            <span class="w-today-sub" id="wTodaySub">今日案头</span>
+          </div>
+        </div>
+        <span class="w-today-pill" id="wTodayPill">今日清闲</span>
+      </div>
       <div class="item-list" id="calList"></div>
+      <form class="w-quick-form" id="quickTaskForm">
+        <span class="w-quick-plus">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+        <input type="text" class="w-quick-input" id="quickTaskInput" autocomplete="off" />
+        <button type="submit" class="w-quick-btn" id="quickTaskBtn">添加</button>
+      </form>
     </div>
 
     <!-- Widget 2: Feed & Recent Meeting Minutes -->
@@ -724,6 +920,16 @@ a.desk-item:hover {
         <a class="card-link" id="subOpenLink" href="#" style="display:none"></a>
       </div>
       <div class="item-list" id="subList"></div>
+      <div class="w-footer-actions">
+        <a class="w-act-pill rec-pill" id="quickMeetingLink" href="#">
+          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4M8.5 21h7"/></svg>
+          <span id="quickMeetingLabel">发起会议录音</span>
+        </a>
+        <a class="w-act-pill feed-pill" id="quickFeedLink" href="#">
+          <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5.5" cy="18.5" r="1.6" fill="currentColor"/></svg>
+          <span id="quickFeedLabel">订阅管理</span>
+        </a>
+      </div>
     </div>
 
     <!-- Widget 3: Active Workspace Documents, Canvases & Forms -->
@@ -812,9 +1018,25 @@ a.desk-item:hover {
       docTitle: "Active Files & Forms",
       openApp: "Open →",
       openWorkbench: "Workbench →",
-      emptyCal: "No upcoming schedule items or pending tasks.",
-      emptySub: "No feed briefings or meeting minutes yet.",
-      emptyDoc: "No active documents, canvases, or pending forms.",
+      emptyCal: "All clear for today — no pending tasks",
+      emptySub: "No feed briefings or meeting minutes yet",
+      emptyDoc: "No active documents, canvases, or pending forms",
+      todaySub: "TODAY'S DESK",
+      todayClear: "All clear",
+      quickTaskPh: "Add a quick to-do, press Enter…",
+      quickTaskBtn: "Add",
+      taskAddedToast: "Added to To-Do list",
+      taskDoneToast: "Completed task",
+      startMeetingBtn: "New Recording",
+      manageFeedBtn: "Manage Feed",
+      tagBriefing: "Briefing",
+      tagMinutes: "Minutes",
+      tagMinutesReady: "Ready",
+      tagRecording: "REC",
+      fillFormPill: "Fill →",
+      prioHigh: "High",
+      allDay: "All day",
+      months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
       modalHeading: "Open Webpage on Lawrence's Desk",
       cancel: "Cancel",
       open: "Open",
@@ -864,9 +1086,25 @@ a.desk-item:hover {
       docTitle: "正在跟进的文档与表单",
       openApp: "打开 →",
       openWorkbench: "工作台 →",
-      emptyCal: "案头暂无近期日程或待办事项。",
-      emptySub: "案头暂无动态简报或会议纪要。",
-      emptyDoc: "当前暂无挂载文档、画布或待填表单。",
+      emptyCal: "今日日程与待办均已清空",
+      emptySub: "暂无动态简报或会议纪要",
+      emptyDoc: "当前暂无挂载文档、画布或待填表单",
+      todaySub: "今日案头",
+      todayClear: "今日清闲",
+      quickTaskPh: "随手记一条待办，回车添加…",
+      quickTaskBtn: "添加",
+      taskAddedToast: "已加入待办清单",
+      taskDoneToast: "已完成该项待办",
+      startMeetingBtn: "发起会议录音",
+      manageFeedBtn: "订阅管理",
+      tagBriefing: "动态简报",
+      tagMinutes: "会议纪要",
+      tagMinutesReady: "已生成纪要",
+      tagRecording: "录音中",
+      fillFormPill: "去填写 →",
+      prioHigh: "高优",
+      allDay: "全天",
+      months: ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"],
       modalHeading: "在 Lawrence 的书桌上打开网页",
       cancel: "取消",
       open: "打开",
@@ -990,6 +1228,11 @@ a.desk-item:hover {
     $("calOpenLink").textContent = t("openApp");
     $("subOpenLink").textContent = t("openApp");
     $("docOpenLink").textContent = t("openWorkbench");
+    $("wTodaySub").textContent = t("todaySub");
+    $("quickTaskInput").placeholder = t("quickTaskPh");
+    $("quickTaskBtn").textContent = t("quickTaskBtn");
+    $("quickMeetingLabel").textContent = t("startMeetingBtn");
+    $("quickFeedLabel").textContent = t("manageFeedBtn");
     $("modalHeading").textContent = t("modalHeading");
     $("modalCancelBtn").textContent = t("cancel");
     $("modalGoBtn").textContent = t("open");
@@ -997,6 +1240,7 @@ a.desk-item:hover {
       b.classList.toggle("active", b.dataset.lang === lang);
     });
     updateClock();
+    updateTodayBanner();
     renderDock();
   }
 
@@ -1184,11 +1428,124 @@ a.desk-item:hover {
     badge.classList.toggle("visible", !!show);
   }
 
+  const WIDGET_SVGS = {
+    check: '<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    calmCheck: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.3l2.3 2.4 4.8-5"/></svg>',
+    micMini: '<svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4"/></svg>',
+    rssMini: '<svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5.5" cy="18.5" r="1.8" fill="currentColor"/></svg>',
+    form: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2.6"/><path d="M8.5 8.5h7M8.5 12.5h4.5M14.2 15.8l1.6 1.6 3-3.2"/></svg>',
+    pdf: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2.5H6.5A2.5 2.5 0 0 0 4 5v14a2.5 2.5 0 0 0 2.5 2.5h11A2.5 2.5 0 0 0 20 19V8.5L14 2.5z"/><path d="M14 2.5v6h6M8 14.5h8M8 17.5h5"/></svg>',
+    doc: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2.5H6.5A2.5 2.5 0 0 0 4 5v14a2.5 2.5 0 0 0 2.5 2.5h11A2.5 2.5 0 0 0 20 19V8.5L14 2.5z"/><path d="M14 2.5v6h6M8 13h8M8 16.5h6"/></svg>',
+    sheet: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M3.5 14.8h17M9.5 4v16"/></svg>',
+    slide: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2.4"/><path d="M12 17v4M8 21h8M8 10.5l2.5-2.5 2.5 2 3-3"/></svg>',
+    canvas: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="7.5" r="2.5"/><circle cx="17.5" cy="7.5" r="2.5"/><circle cx="12" cy="17" r="2.5"/><path d="M8.8 8.3l6.4 0M7.8 9.7l3 5.2M16.2 9.7l-3 5.2"/></svg>'
+  };
+
+  function updateTodayBanner() {
+    const now = new Date();
+    const months = I18N[lang].months;
+    const dows = I18N[lang].dows;
+    $("wTodayDom").textContent = String(now.getDate());
+    $("wTodayDow").textContent = lang === "zh"
+      ? `${months[now.getMonth()]} · ${dows[now.getDay()]}`
+      : `${months[now.getMonth()]} · ${dows[now.getDay()]}`;
+
+    const counts = state.overview?.counts || {};
+    const evN = Number(counts.today_events ?? counts.events ?? 0);
+    const tskN = Number(counts.tasks || 0);
+    const pill = $("wTodayPill");
+    if (evN === 0 && tskN === 0) {
+      pill.textContent = t("todayClear");
+      pill.classList.remove("active");
+    } else {
+      const parts = [];
+      if (evN > 0) parts.push(lang === "zh" ? `${evN} 场今日日程` : `${evN} today`);
+      if (tskN > 0) parts.push(lang === "zh" ? `${tskN} 项待办` : `${tskN} to-do`);
+      pill.textContent = parts.join(" · ");
+      pill.classList.add("active");
+    }
+  }
+
+  function formatScheduleAnchor(rawTs, allDay) {
+    if (!rawTs) return "";
+    const d = new Date(rawTs);
+    if (isNaN(d.getTime())) return "";
+    const now = new Date();
+    const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    const tmr = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    if (allDay) {
+      if (sameDay(d, now)) return t("allDay");
+      return `${d.getMonth() + 1}/${d.getDate()} ${t("allDay")}`;
+    }
+    if (sameDay(d, now)) return hm;
+    if (sameDay(d, tmr)) return (lang === "zh" ? "明日 " : "Tmr ") + hm;
+    return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+  }
+
+  function formatShortTime(msOrIso) {
+    if (!msOrIso) return "";
+    const d = new Date(msOrIso);
+    if (isNaN(d.getTime())) return "";
+    const diffMin = Math.round((Date.now() - d.getTime()) / 60000);
+    if (diffMin >= 0 && diffMin < 2) return lang === "zh" ? "刚刚" : "Just now";
+    if (diffMin >= 2 && diffMin < 60) return lang === "zh" ? `${diffMin} 分钟前` : `${diffMin}m ago`;
+    const now = new Date();
+    const hm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+    if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) {
+      return hm;
+    }
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  }
+
+  function cleanPlainExcerpt(raw) {
+    if (!raw) return "";
+    return String(raw)
+      .replace(/^#{1,6}\s+/gm, "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/^\s*[-*•]\s+/gm, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function fileVisualMeta(doc) {
+    const kindLow = String(doc.kind || "").toLowerCase();
+    const titleLow = String(doc.title || "").toLowerCase();
+    const rel = doc.updated_at_ms ? (" · " + formatShortTime(doc.updated_at_ms)) : "";
+    if (kindLow === "pdf" || titleLow.endsWith(".pdf")) {
+      return { cls: "t-pdf", svg: WIDGET_SVGS.pdf, tag: "PDF", sub: (lang === "zh" ? "PDF 文档" : "PDF Document") + rel };
+    }
+    if (kindLow === "sheets" || kindLow === "xlsx" || titleLow.endsWith(".xlsx") || titleLow.endsWith(".csv")) {
+      const tag = titleLow.endsWith(".xlsx") ? "XLSX" : "SHEETS";
+      return { cls: "t-sheet", svg: WIDGET_SVGS.sheet, tag, sub: (lang === "zh" ? "数据表格" : "Spreadsheet") + rel };
+    }
+    if (kindLow === "slides" || kindLow === "pptx" || titleLow.endsWith(".pptx")) {
+      const tag = titleLow.endsWith(".pptx") ? "PPTX" : "SLIDES";
+      return { cls: "t-slide", svg: WIDGET_SVGS.slide, tag, sub: (lang === "zh" ? "演示文稿" : "Presentation") + rel };
+    }
+    if (kindLow === "canvas" || kindLow === "whiteboard" || kindLow === "design") {
+      const tag = kindLow.toUpperCase();
+      const label = kindLow === "design"
+        ? (lang === "zh" ? "视觉画布" : "Visual Design")
+        : (lang === "zh" ? "无限协作画布" : "Infinite Canvas");
+      return { cls: "t-canvas", svg: WIDGET_SVGS.canvas, tag, sub: label + rel };
+    }
+    const isDocx = doc.family === "office" || titleLow.endsWith(".docx");
+    return {
+      cls: "t-doc",
+      svg: WIDGET_SVGS.doc,
+      tag: isDocx ? "DOCX" : (kindLow ? kindLow.toUpperCase() : "DOC"),
+      sub: (isDocx ? (lang === "zh" ? "Office 排版文档" : "Office Document") : (lang === "zh" ? "在线协作文档" : "Collaborative Doc")) + rel
+    };
+  }
+
   function renderDeskCards() {
     const ov = state.overview;
     if (!ov) return;
 
     $("ownerName").textContent = ov.owner?.display_name || ov.owner?.vault_key || "Owner";
+    updateTodayBanner();
 
     const links = ov.app_links || {};
     if (links.calendar) {
@@ -1204,83 +1561,156 @@ a.desk-item:hover {
       $("docOpenLink").style.display = "inline-flex";
     }
 
+    const calHrefBase = (!window.isSecureContext && ov.https_lan_base && (links.calendar || "").startsWith("/"))
+      ? (ov.https_lan_base.replace(/\/+$/, "") + links.calendar)
+      : (links.calendar || "");
+    $("quickMeetingLink").href = calHrefBase ? `${calHrefBase}?tab=meetings` : "#";
+    $("quickFeedLink").href = links.feed || links.subscriptions || "#";
+
     const items = ov.desk_items || {};
     const events = Array.isArray(items.events) ? items.events : [];
     $("calList").innerHTML = events.length
       ? events.slice(0, 4).map((ev) => {
-          const isTask = ev.kind === "task" || ev.category === "task";
-          const rawTs = ev.due_at || ev.start_at || "";
-          const when = rawTs ? new Date(rawTs).toLocaleString([], { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) : (lang === "zh" ? "待办事项" : "To-Do");
-          const loc = ev.location ? (" · " + ev.location) : "";
-          const href = (links.calendar || "#") + (isTask ? "?tab=tasks" : "");
-          return `<a class="desk-item" href="${esc(href)}">
-            <span class="di-glyph">${isTask ? "☑️" : "📅"}</span>
+          const cat = String(ev.category || "").toLowerCase();
+          const isTask = ev.kind === "task" || cat === "task" || cat === "todo";
+          if (isTask) {
+            const dueLbl = formatScheduleAnchor(ev.due_at || ev.start_at, !!ev.all_day);
+            const subTxt = dueLbl
+              ? (lang === "zh" ? `${dueLbl} 截止` : `Due ${dueLbl}`)
+              : (lang === "zh" ? "待办事项" : "To-Do");
+            const isHigh = String(ev.priority || "").toLowerCase() === "high";
+            const taskHref = (links.calendar || "#") + "?tab=tasks";
+            return `<div class="w-task-row" data-row-id="${esc(ev.id || "")}">
+              <button type="button" class="w-task-chk" data-complete-task="${esc(ev.id || "")}" title="Complete">${WIDGET_SVGS.check}</button>
+              <a class="w-task-link" href="${esc(taskHref)}">
+                <div class="item-title">${esc(ev.title || "Untitled")}</div>
+                <div class="item-sub">${esc(subTxt)}</div>
+              </a>
+              ${isHigh ? `<span class="w-prio-tag">${esc(t("prioHigh"))}</span>` : ""}
+            </div>`;
+          }
+          const urgent = cat === "deadline" || cat === "hearing";
+          const barCls = urgent ? "urgent" : (cat === "personal" ? "personal" : (cat === "focus" ? "focus" : ""));
+          const timeLbl = formatScheduleAnchor(ev.start_at || ev.due_at, !!ev.all_day) || t("allDay");
+          const loc = ev.location ? String(ev.location) : "";
+          return `<a class="w-event-row" href="${esc(links.calendar || "#")}">
+            <span class="w-ev-bar ${barCls}"></span>
             <div class="di-body">
               <div class="item-title">${esc(ev.title || "Untitled")}</div>
-              <div class="item-sub">${esc(when + loc)}</div>
+              ${loc ? `<div class="item-sub">${esc(loc)}</div>` : ""}
             </div>
+            <span class="w-ev-time ${urgent ? "urgent" : ""}">${esc(timeLbl)}</span>
           </a>`;
         }).join("")
-      : `<div class="empty-note">${esc(t("emptyCal"))}</div>`;
+      : `<div class="w-calm-empty"><span class="w-calm-ico">${WIDGET_SVGS.calmCheck}</span><span>${esc(t("emptyCal"))}</span></div>`;
+
+    $("calList").querySelectorAll("[data-complete-task]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const taskId = btn.getAttribute("data-complete-task");
+        if (!taskId || btn.disabled) return;
+        btn.disabled = true;
+        const row = btn.closest(".w-task-row");
+        if (row) row.classList.add("completing");
+        try {
+          const r = await fetch(`${apiBase()}/desk/tasks/${encodeURIComponent(taskId)}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ completed: true })
+          });
+          if (r.ok) {
+            showToast(t("taskDoneToast"));
+            setTimeout(() => refreshOverview(), 220);
+          } else {
+            btn.disabled = false;
+            if (row) row.classList.remove("completing");
+          }
+        } catch (_) {
+          btn.disabled = false;
+          if (row) row.classList.remove("completing");
+        }
+      });
+    });
 
     const meetings = Array.isArray(items.meetings) ? items.meetings : [];
     const articles = Array.isArray(items.articles) ? items.articles : [];
+    const totalFeedCount = Math.min(2, meetings.length) + Math.min(3, articles.length);
+    const expandSum = totalFeedCount <= 2 ? "expanded" : "";
     const feedCombined = [];
-    const calHrefBase = (!window.isSecureContext && ov.https_lan_base && (links.calendar || "").startsWith("/"))
-      ? (ov.https_lan_base.replace(/\/+$/, "") + links.calendar)
-      : (links.calendar || "");
+
     meetings.slice(0, 2).forEach((m) => {
       const href = calHrefBase ? `${calHrefBase}?tab=meetings&meeting=${encodeURIComponent(m.id)}` : "#";
-      const sub = m.status === "recording" ? (lang === "zh" ? "🔴 正在录音转写中" : "🔴 Recording live") : (lang === "zh" ? "会议纪要 · 点击查看与提问" : "Meeting Minutes & Q&A");
-      feedCombined.push(`<a class="desk-item" href="${esc(href)}">
-        <span class="di-glyph">🎙️</span>
-        <div class="di-body">
-          <div class="item-title">${esc(m.title || "Meeting")}</div>
-          <div class="item-sub">${esc(sub)}</div>
+      const isRec = m.status === "recording";
+      const hasMin = m.status === "ready" || !!m.minutes_markdown;
+      const durSec = Number(m.duration_sec || 0);
+      const durTxt = durSec > 0
+        ? ` · ${String(Math.floor(durSec / 60)).padStart(2, "0")}:${String(Math.round(durSec % 60)).padStart(2, "0")}`
+        : "";
+      const timeTxt = formatShortTime(m.created_at_ms) + durTxt;
+      const excerpt = cleanPlainExcerpt(m.summary || m.minutes_markdown)
+        || (lang === "zh" ? "点击查看智能会议纪要、分段发言逐字稿，或针对本次会议向 Lawrence 提问。" : "Open AI meeting minutes, transcript segments, and interactive Q&A.");
+      feedCombined.push(`<a class="w-feed-card" href="${esc(href)}">
+        <div class="w-feed-meta">
+          <div class="w-feed-badges">
+            <span class="w-tag meeting">${WIDGET_SVGS.micMini}${esc(t("tagMinutes"))}</span>
+            ${isRec ? `<span class="w-tag rec">${esc(t("tagRecording"))}</span>` : (hasMin ? `<span class="w-tag ready">${esc(t("tagMinutesReady"))}</span>` : "")}
+          </div>
+          <span class="w-feed-time">${esc(timeTxt)}</span>
         </div>
+        <div class="w-feed-title">${esc(m.title || "Meeting")}</div>
+        <div class="w-feed-sum ${expandSum}">${esc(excerpt)}</div>
       </a>`);
     });
+
     articles.slice(0, 3).forEach((ar) => {
-      const sum = ar.summary || ar.subtitle || "";
-      feedCombined.push(`<a class="desk-item" href="${esc(links.feed || links.subscriptions || "#")}">
-        <span class="di-glyph">🗞️</span>
-        <div class="di-body">
-          <div class="item-title">${esc(ar.title || "Briefing")}</div>
-          <div class="item-sub">${esc(sum)}</div>
+      const rawSum = cleanPlainExcerpt(ar.summary || ar.subtitle || ar.excerpt || ar.content || "");
+      const topicLbl = ar.topic || ar.category || t("tagBriefing");
+      const timeTxt = formatShortTime(ar.published_at_ms || ar.created_at_ms || ar.published_at || ar.created_at);
+      feedCombined.push(`<a class="w-feed-card" href="${esc(links.feed || links.subscriptions || "#")}">
+        <div class="w-feed-meta">
+          <div class="w-feed-badges">
+            <span class="w-tag feed">${WIDGET_SVGS.rssMini}${esc(topicLbl)}</span>
+          </div>
+          ${timeTxt ? `<span class="w-feed-time">${esc(timeTxt)}</span>` : ""}
         </div>
+        <div class="w-feed-title">${esc(ar.title || "Briefing")}</div>
+        ${rawSum ? `<div class="w-feed-sum ${expandSum}">${esc(rawSum)}</div>` : ""}
       </a>`);
     });
+
     $("subList").innerHTML = feedCombined.length
-      ? feedCombined.slice(0, 4).join("")
-      : `<div class="empty-note">${esc(t("emptySub"))}</div>`;
+      ? feedCombined.slice(0, 3).join("")
+      : `<div class="w-calm-empty"><span class="w-calm-ico violet">${WIDGET_SVGS.rssMini}</span><span>${esc(t("emptySub"))}</span></div>`;
 
     const docs = Array.isArray(items.workspace_docs) ? items.workspace_docs : [];
     const forms = (Array.isArray(items.forms) ? items.forms : []).filter((f) => f.status !== "submitted");
     const combined = [];
     forms.forEach((f) => {
       const href = links.form ? `${links.form}?id=${encodeURIComponent(f.id)}` : "#";
-      combined.push(`<a class="desk-item" href="${esc(href)}">
-        <span class="di-glyph">📋</span>
+      combined.push(`<a class="w-file-row" href="${esc(href)}">
+        <span class="w-file-ico t-form">${WIDGET_SVGS.form}</span>
         <div class="di-body">
           <div class="item-title">${esc(f.title || f.id)}</div>
           <div class="item-sub">${esc(lang === "zh" ? "待填写交互表单" : "Pending interactive form")}</div>
         </div>
+        <span class="w-file-pill pending">${esc(t("fillFormPill"))}</span>
       </a>`);
     });
     docs.forEach((d) => {
-      const kindUp = String(d.kind || "").toUpperCase();
-      const badge = d.family === "office" ? "📄" : (kindUp === "CANVAS" || kindUp === "WHITEBOARD" ? "🎨" : "📑");
-      combined.push(`<a class="desk-item" href="${esc(d.open_url || "#")}" target="_blank" rel="noopener">
-        <span class="di-glyph">${badge}</span>
+      const fm = fileVisualMeta(d);
+      combined.push(`<a class="w-file-row" href="${esc(d.open_url || "#")}" target="_blank" rel="noopener">
+        <span class="w-file-ico ${fm.cls}">${fm.svg}</span>
         <div class="di-body">
           <div class="item-title">${esc(d.title || d.id)}</div>
-          <div class="item-sub">${esc(kindUp)}</div>
+          <div class="item-sub">${esc(fm.sub)}</div>
         </div>
+        <span class="w-file-pill">${esc(fm.tag)}</span>
       </a>`);
     });
     $("docList").innerHTML = combined.length
       ? combined.slice(0, 4).join("")
-      : `<div class="empty-note">${esc(t("emptyDoc"))}</div>`;
+      : `<div class="w-calm-empty"><span class="w-calm-ico neutral">${WIDGET_SVGS.doc}</span><span>${esc(t("emptyDoc"))}</span></div>`;
 
     renderDock();
   }
@@ -1662,6 +2092,29 @@ a.desk-item:hover {
       }
     } finally {
       $("modalGoBtn").disabled = false;
+    }
+  });
+
+  $("quickTaskForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = $("quickTaskInput");
+    const title = input.value.trim();
+    if (!title) return;
+    $("quickTaskBtn").disabled = true;
+    try {
+      const r = await fetch(`${apiBase()}/desk/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title })
+      });
+      if (r.ok) {
+        input.value = "";
+        showToast(t("taskAddedToast"));
+        await refreshOverview();
+      }
+    } catch (_) {
+    } finally {
+      $("quickTaskBtn").disabled = false;
     }
   });
 

@@ -240,3 +240,133 @@ func TestChunkedMeetingUploadTranscriptionAndBM25(t *testing.T) {
 		t.Fatalf("BM25 failed to retrieve target segment: excerpts=%q cites=%v", excerpts, cites)
 	}
 }
+
+func TestDeskWidgetScheduleSortAndQuickTasks(t *testing.T) {
+	tmp := t.TempDir()
+	store, err := NewStore(filepath.Join(tmp, "owners"))
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	reg, err := NewRegistry(filepath.Join(tmp, "apps"), filepath.Join("..", "..", "skills"))
+	if err != nil {
+		t.Fatalf("NewRegistry: %v", err)
+	}
+	svc := NewService(store, reg, nil, "http://127.0.0.1:0", "http://127.0.0.1:0")
+	defer svc.Close()
+
+	mux := http.NewServeMux()
+	svc.RegisterRoutes(mux)
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	meta := store.EnsureVault(ResolvedIdentity{
+		VaultKey:    "owner-desk-widgets",
+		Kind:        "owner",
+		OwnerName:   "deskuser",
+		DisplayName: "Desk User",
+	})
+
+	now := time.Now()
+	yesterday := now.Add(-36 * time.Hour)
+	todayLater := time.Date(now.Year(), now.Month(), now.Day(), 20, 0, 0, 0, now.Location())
+	if todayLater.Before(now) {
+		todayLater = now.Add(20 * time.Minute)
+	}
+	nextWeek := now.Add(5 * 24 * time.Hour)
+
+	// Seed 1 stale event (yesterday), 1 future event (next week), and 1 today event
+	_, _ = store.UpsertCollectionItem(meta.VaultKey, "calendar", "events", map[string]any{
+		"id":       "ev_past",
+		"kind":     "event",
+		"title":    "昨日已结束会议",
+		"start_at": yesterday.Format(time.RFC3339),
+		"end_at":   yesterday.Add(1 * time.Hour).Format(time.RFC3339),
+		"status":   "scheduled",
+	}, false)
+	_, _ = store.UpsertCollectionItem(meta.VaultKey, "calendar", "events", map[string]any{
+		"id":       "ev_future",
+		"kind":     "event",
+		"title":    "下周客户路演",
+		"start_at": nextWeek.Format(time.RFC3339),
+		"end_at":   nextWeek.Add(1 * time.Hour).Format(time.RFC3339),
+		"status":   "scheduled",
+	}, false)
+	_, _ = store.UpsertCollectionItem(meta.VaultKey, "calendar", "events", map[string]any{
+		"id":       "ev_today",
+		"kind":     "event",
+		"title":    "今日并购条款核对",
+		"start_at": todayLater.Format(time.RFC3339),
+		"end_at":   todayLater.Add(45 * time.Minute).Format(time.RFC3339),
+		"status":   "scheduled",
+	}, false)
+
+	// Quick-add an open task directly via Desk Widget API
+	addBody := strings.NewReader(`{"title":"核查补充协议违约金上限","priority":"high"}`)
+	resp, err := http.Post(fmt.Sprintf("%s/app/%s/desk/api/desk/tasks", ts.URL, meta.AccessToken), "application/json", addBody)
+	if err != nil {
+		t.Fatalf("POST /desk/tasks: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 from POST /desk/tasks, got %d", resp.StatusCode)
+	}
+	var addOut struct {
+		OK   bool           `json:"ok"`
+		Item map[string]any `json:"item"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&addOut)
+	taskID := asString(addOut.Item["id"])
+	if !addOut.OK || taskID == "" {
+		t.Fatalf("unexpected task response: %+v", addOut)
+	}
+
+	// Verify /desk/overview excludes ev_past and orders: ev_today (bucket 0) -> quick task (bucket 1) -> ev_future (bucket 2)
+	ovResp, err := http.Get(fmt.Sprintf("%s/app/%s/desk/api/desk/overview", ts.URL, meta.AccessToken))
+	if err != nil {
+		t.Fatalf("GET /desk/overview: %v", err)
+	}
+	defer ovResp.Body.Close()
+	var ov struct {
+		OK        bool           `json:"ok"`
+		Counts    map[string]any `json:"counts"`
+		DeskItems struct {
+			Events []map[string]any `json:"events"`
+		} `json:"desk_items"`
+	}
+	_ = json.NewDecoder(ovResp.Body).Decode(&ov)
+	if len(ov.DeskItems.Events) != 3 {
+		t.Fatalf("expected 3 active items (ev_past excluded), got %d: %+v", len(ov.DeskItems.Events), ov.DeskItems.Events)
+	}
+	if asString(ov.DeskItems.Events[0]["id"]) != "ev_today" ||
+		asString(ov.DeskItems.Events[1]["id"]) != taskID ||
+		asString(ov.DeskItems.Events[2]["id"]) != "ev_future" {
+		t.Fatalf("unexpected desk schedule sort order: %+v", ov.DeskItems.Events)
+	}
+
+	// Complete the task from Desk Widget API and confirm open tasks count drops to 0
+	patchReq, _ := http.NewRequest(http.MethodPatch,
+		fmt.Sprintf("%s/app/%s/desk/api/desk/tasks/%s", ts.URL, meta.AccessToken, taskID),
+		strings.NewReader(`{"completed":true}`))
+	patchReq.Header.Set("Content-Type", "application/json")
+	pResp, err := http.DefaultClient.Do(patchReq)
+	if err != nil {
+		t.Fatalf("PATCH /desk/tasks/%s: %v", taskID, err)
+	}
+	pResp.Body.Close()
+	if pResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 from PATCH /desk/tasks, got %d", pResp.StatusCode)
+	}
+
+	ovResp2, err := http.Get(fmt.Sprintf("%s/app/%s/desk/api/desk/overview", ts.URL, meta.AccessToken))
+	if err != nil {
+		t.Fatalf("GET /desk/overview after complete: %v", err)
+	}
+	defer ovResp2.Body.Close()
+	var ov2 struct {
+		Counts map[string]any `json:"counts"`
+	}
+	_ = json.NewDecoder(ovResp2.Body).Decode(&ov2)
+	if int(asInt64(ov2.Counts["tasks"])) != 0 {
+		t.Fatalf("expected counts.tasks == 0 after completion, got %v", ov2.Counts["tasks"])
+	}
+}
