@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -596,14 +597,42 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 		// Gather strictly this Owner's personal desk items (active upcoming schedule & pending tasks first)
 		rawCalEvents, _ := svc.Store.ListCollection(meta.VaultKey, "calendar", "events")
 		var calEvents []map[string]any
+		openTasksCount := 0
+		openEventsCount := 0
 		for _, item := range rawCalEvents {
 			st := strings.ToLower(strings.TrimSpace(asString(item["status"])))
-			if st != "completed" && st != "done" && !asBool(item["completed"]) {
-				calEvents = append(calEvents, item)
+			if st == "completed" || st == "done" || asBool(item["completed"]) {
+				continue
+			}
+			calEvents = append(calEvents, item)
+			kind := strings.ToLower(strings.TrimSpace(asString(item["kind"])))
+			cat := strings.ToLower(strings.TrimSpace(asString(item["category"])))
+			if kind == "task" || cat == "task" || cat == "todo" {
+				openTasksCount++
+			} else {
+				openEventsCount++
 			}
 		}
+		meetingsList, _ := svc.Store.ListCollection(meta.VaultKey, "calendar", "meetings")
+		sort.SliceStable(meetingsList, func(i, j int) bool {
+			return asInt64(meetingsList[i]["created_at_ms"]) > asInt64(meetingsList[j]["created_at_ms"])
+		})
+		recordingActive := false
+		for _, mtg := range meetingsList {
+			if strings.ToLower(strings.TrimSpace(asString(mtg["status"]))) == "recording" {
+				recordingActive = true
+				break
+			}
+		}
+
 		subArticles, _ := svc.Store.ListCollection(meta.VaultKey, "subscriptions", "articles")
 		formsList, _ := svc.Store.ListCollection(meta.VaultKey, "form", "forms")
+		pendingFormsCount := 0
+		for _, f := range formsList {
+			if strings.ToLower(strings.TrimSpace(asString(f["status"]))) != "submitted" {
+				pendingFormsCount++
+			}
+		}
 
 		var wsDocs []DeskDocSummary
 		if svc.WorkspaceDocsFunc != nil {
@@ -614,6 +643,7 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 		}
 
 		installedApps := map[string]string{}
+		var dockManifests []AppManifest
 		for _, m := range svc.Registry.List() {
 			if m.ID == "remote-desktop" {
 				continue
@@ -623,6 +653,9 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 				installedApps["feed"] = installedApps[m.ID]
 			} else if m.ID == "calendar" {
 				installedApps["schedule"] = installedApps[m.ID]
+			}
+			if m.ID != "desk" {
+				dockManifests = append(dockManifests, m)
 			}
 		}
 		if svc.WorkbenchURLFunc != nil {
@@ -639,8 +672,20 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 			"presence":        presence,
 			"browser":         browserSt,
 			"browser_control": controlSt,
+			"https_lan_base":  svc.HTTPSLANBase,
+			"app_manifests":   dockManifests,
+			"counts": map[string]any{
+				"events":           openEventsCount,
+				"tasks":            openTasksCount,
+				"meetings":         len(meetingsList),
+				"recording_active": recordingActive,
+				"articles":         len(subArticles),
+				"pending_forms":    pendingFormsCount,
+				"docs":             len(wsDocs),
+			},
 			"desk_items": map[string]any{
 				"events":         limitMaps(calEvents, 4),
+				"meetings":       limitMaps(meetingsList, 2),
 				"articles":       limitMaps(subArticles, 3),
 				"forms":          limitMaps(formsList, 3),
 				"workspace_docs": wsDocs,

@@ -1,146 +1,243 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
 <title>Lawrence's Desk</title>
+<script>
+(function () {
+  try {
+    var q = (new URLSearchParams(location.search).get("al_skin") || "").toLowerCase();
+    if (q) localStorage.setItem("lanoffice_skin", q);
+    var pref = localStorage.getItem("artifacts_app_theme") || "";
+    var skin = q || pref || localStorage.getItem("lanoffice_skin") || "";
+    var mode = /^(dark|softdark|soft-dark|deepink)$/.test(skin) ? "dark" : (/^(light|glass|paper)$/.test(skin) ? "light" : "");
+    if (mode) document.documentElement.setAttribute("data-theme", mode);
+  } catch (_) {}
+})();
+</script>
 <style>
 :root {
-  color-scheme: light dark;
-  --bg: #FAFAFC;
+  color-scheme: light;
+  --bg: #EEF2F9;
+  --wallpaper:
+    radial-gradient(920px 520px at 16% -6%, rgba(59, 130, 246, 0.14), transparent 62%),
+    radial-gradient(840px 480px at 86% 4%, rgba(124, 58, 237, 0.10), transparent 60%),
+    radial-gradient(900px 620px at 50% 108%, rgba(14, 165, 233, 0.11), transparent 65%),
+    linear-gradient(180deg, #F5F7FC 0%, #EAEFF8 100%);
+  --menubar: rgba(255, 255, 255, 0.72);
+  --glass: rgba(255, 255, 255, 0.78);
+  --glass-strong: rgba(255, 255, 255, 0.90);
   --surface: #FFFFFF;
-  --surface-2: #F1F4F9;
-  --surface-hover: #F5F7FB;
-  --ink: #181B20;
-  --ink-2: #4E545F;
-  --muted: #868D99;
-  --border: #EAECF0;
-  --border-strong: #D5D9E2;
+  --surface-2: rgba(241, 245, 252, 0.85);
+  --surface-hover: rgba(255, 255, 255, 0.95);
+  --dock-bg: rgba(255, 255, 255, 0.66);
+  --dock-border: rgba(255, 255, 255, 0.85);
+  --dock-shadow: 0 20px 48px rgba(15, 23, 42, 0.14), 0 4px 14px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --ink: #141821;
+  --ink-2: #4A5160;
+  --muted: #757D8F;
+  --border: rgba(15, 23, 42, 0.075);
+  --border-strong: rgba(15, 23, 42, 0.13);
   --brand: #2563EB;
   --brand-hover: #1D4ED8;
   --brand-ink: #FFFFFF;
-  --brand-soft: #EEF4FF;
+  --brand-soft: rgba(37, 99, 235, 0.11);
   --brand-soft-ink: #1D4ED8;
   --accent: #4F46E5;
-  --accent-soft: #EEF2FF;
+  --accent-soft: rgba(79, 70, 229, 0.11);
   --green: #16A34A;
-  --green-soft: #ECFDF5;
+  --green-soft: rgba(22, 163, 74, 0.12);
   --amber: #D97706;
-  --amber-soft: #FFFBEB;
-  --danger: #DC2626;
-  --danger-soft: #FEF2F2;
-  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
-  --shadow-stage: 0 18px 44px rgba(15, 23, 42, 0.11), 0 2px 8px rgba(15, 23, 42, 0.05);
-  --radius: 14px;
-  --radius-sm: 9px;
+  --amber-soft: rgba(217, 119, 6, 0.13);
+  --danger: #E11D48;
+  --shadow-card: 0 10px 30px rgba(15, 23, 42, 0.055), 0 1px 3px rgba(15, 23, 42, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --shadow-stage: 0 24px 60px rgba(15, 23, 42, 0.16), 0 4px 14px rgba(15, 23, 42, 0.06);
+  --radius: 20px;
+  --radius-sm: 12px;
   --font: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif;
 }
+
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15161A;
-    --surface: #1D1F25;
-    --surface-2: #262932;
-    --surface-hover: #242730;
-    --ink: #ECEEF3;
-    --ink-2: #B4BAC6;
-    --muted: #7E8594;
-    --border: #282B34;
-    --border-strong: #363A46;
-    --brand: #7CA4FA;
-    --brand-hover: #93B5FC;
-    --brand-ink: #101827;
-    --brand-soft: rgba(124, 164, 250, 0.15);
-    --brand-soft-ink: #93B5FC;
-    --accent: #93A3FC;
-    --accent-soft: rgba(129, 140, 248, 0.16);
-    --green: #22C55E;
-    --green-soft: rgba(34, 197, 94, 0.14);
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0D1017;
+    --wallpaper:
+      radial-gradient(960px 520px at 18% -8%, rgba(56, 116, 246, 0.16), transparent 62%),
+      radial-gradient(820px 480px at 84% 2%, rgba(124, 58, 237, 0.13), transparent 60%),
+      radial-gradient(920px 600px at 50% 112%, rgba(14, 165, 233, 0.10), transparent 65%),
+      linear-gradient(180deg, #11141D 0%, #0B0E14 100%);
+    --menubar: rgba(18, 21, 30, 0.68);
+    --glass: rgba(25, 29, 40, 0.74);
+    --glass-strong: rgba(30, 35, 48, 0.88);
+    --surface: #1A1E29;
+    --surface-2: rgba(36, 41, 56, 0.78);
+    --surface-hover: rgba(42, 48, 66, 0.88);
+    --dock-bg: rgba(24, 28, 39, 0.68);
+    --dock-border: rgba(255, 255, 255, 0.13);
+    --dock-shadow: 0 24px 56px rgba(0, 0, 0, 0.58), 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    --ink: #F1F4FA;
+    --ink-2: #B4BCD0;
+    --muted: #7F889D;
+    --border: rgba(255, 255, 255, 0.075);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --brand: #6D9CFA;
+    --brand-hover: #88B0FC;
+    --brand-ink: #0B1220;
+    --brand-soft: rgba(109, 156, 250, 0.16);
+    --brand-soft-ink: #9DC0FE;
+    --accent: #A3AEFD;
+    --accent-soft: rgba(129, 140, 248, 0.17);
+    --green: #34D399;
+    --green-soft: rgba(52, 211, 153, 0.15);
     --amber: #FBBF24;
-    --amber-soft: rgba(251, 191, 36, 0.14);
-    --danger: #F87171;
-    --danger-soft: rgba(248, 113, 113, 0.14);
-    --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.28);
-    --shadow-stage: 0 22px 54px rgba(0, 0, 0, 0.52);
+    --amber-soft: rgba(251, 191, 36, 0.15);
+    --danger: #FB7185;
+    --shadow-card: 0 14px 36px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --shadow-stage: 0 28px 68px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.06);
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0D1017;
+  --wallpaper:
+    radial-gradient(960px 520px at 18% -8%, rgba(56, 116, 246, 0.16), transparent 62%),
+    radial-gradient(820px 480px at 84% 2%, rgba(124, 58, 237, 0.13), transparent 60%),
+    radial-gradient(920px 600px at 50% 112%, rgba(14, 165, 233, 0.10), transparent 65%),
+    linear-gradient(180deg, #11141D 0%, #0B0E14 100%);
+  --menubar: rgba(18, 21, 30, 0.68);
+  --glass: rgba(25, 29, 40, 0.74);
+  --glass-strong: rgba(30, 35, 48, 0.88);
+  --surface: #1A1E29;
+  --surface-2: rgba(36, 41, 56, 0.78);
+  --surface-hover: rgba(42, 48, 66, 0.88);
+  --dock-bg: rgba(24, 28, 39, 0.68);
+  --dock-border: rgba(255, 255, 255, 0.13);
+  --dock-shadow: 0 24px 56px rgba(0, 0, 0, 0.58), 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --ink: #F1F4FA;
+  --ink-2: #B4BCD0;
+  --muted: #7F889D;
+  --border: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --brand: #6D9CFA;
+  --brand-hover: #88B0FC;
+  --brand-ink: #0B1220;
+  --brand-soft: rgba(109, 156, 250, 0.16);
+  --brand-soft-ink: #9DC0FE;
+  --accent: #A3AEFD;
+  --accent-soft: rgba(129, 140, 248, 0.17);
+  --green: #34D399;
+  --green-soft: rgba(52, 211, 153, 0.15);
+  --amber: #FBBF24;
+  --amber-soft: rgba(251, 191, 36, 0.15);
+  --danger: #FB7185;
+  --shadow-card: 0 14px 36px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-stage: 0 28px 68px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body {
-  margin: 0; padding: 0; min-height: 100%;
-  background: var(--bg); color: var(--ink);
-  font-family: var(--font); -webkit-font-smoothing: antialiased;
+  margin: 0; padding: 0; min-height: 100dvh;
+  background: var(--bg);
+  background-image: var(--wallpaper);
+  background-attachment: fixed;
+  color: var(--ink);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
 }
-button, input, textarea { font-family: inherit; }
+button, input, textarea { font-family: inherit; color: inherit; }
 
-/* Topbar (LanOffice Design System) */
-.topbar {
-  height: 54px; padding: 0 20px; background: var(--surface);
+/* ── macOS / iPadOS Frosted Top Menu Bar ─────────────── */
+.menubar {
+  height: 42px; padding: 0 18px;
+  background: var(--menubar);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
   border-bottom: 1px solid var(--border);
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  position: sticky; top: 0; z-index: 40;
+  position: sticky; top: 0; z-index: 50;
 }
-.brand { display: flex; align-items: center; gap: 10px; white-space: nowrap; min-width: 0; }
+.mb-left, .mb-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; }
 .logo {
-  width: 30px; height: 30px; border-radius: 8px;
-  background: var(--brand); color: var(--brand-ink);
-  display: grid; place-items: center; font-weight: 700; font-size: 14px; flex-shrink: 0;
+  width: 24px; height: 24px; border-radius: 7px;
+  background: linear-gradient(145deg, #3B82F6, #1D4ED8);
+  color: #FFFFFF; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.32);
+  display: grid; place-items: center; font-weight: 700; font-size: 12.5px; flex-shrink: 0;
 }
-.brand-title { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.brand-title { font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; }
 .owner-pill {
   display: inline-flex; align-items: center; gap: 6px;
-  height: 28px; padding: 0 10px; border-radius: 999px;
+  height: 24px; padding: 0 10px; border-radius: 999px;
   background: var(--surface-2); border: 1px solid var(--border);
-  font-size: 12px; color: var(--ink-2); font-weight: 500; white-space: nowrap;
+  font-size: 11.5px; color: var(--ink-2); font-weight: 600; white-space: nowrap;
 }
-.owner-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+.owner-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); flex-shrink: 0; }
 
-.top-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.clock-pill { font-size: 12px; font-weight: 600; color: var(--ink-2); white-space: nowrap; padding: 0 4px; }
+.icon-pill {
+  width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--ink-2);
+  display: inline-grid; place-items: center; cursor: pointer; font-size: 13px;
+  transition: background 0.14s, color 0.14s;
+}
+.icon-pill:hover { background: var(--surface-hover); color: var(--ink); }
+
 .pill-btn {
-  height: 32px; padding: 0 13px; border-radius: 999px;
-  border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
-  font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: var(--glass-strong); color: var(--ink);
+  font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;
   cursor: pointer; text-decoration: none; white-space: nowrap;
   transition: background 0.14s, border-color 0.14s, transform 0.08s;
 }
 .pill-btn:hover { background: var(--surface-hover); }
+.pill-btn:active { transform: scale(0.98); }
 .pill-btn.primary { background: var(--brand); color: var(--brand-ink); border-color: transparent; }
 .pill-btn.primary:hover { background: var(--brand-hover); }
 .pill-btn.accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
-.pill-btn.amber { background: var(--amber); color: #111827; border-color: transparent; }
 
 .lang-toggle {
   display: inline-flex; border: 1px solid var(--border);
-  border-radius: 8px; overflow: hidden; background: var(--surface);
+  border-radius: 7px; overflow: hidden; background: var(--surface-2);
 }
 .lang-btn {
-  border: 0; background: transparent; padding: 5px 8px;
-  font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap;
+  border: 0; background: transparent; padding: 3px 8px;
+  font-size: 11.5px; font-weight: 650; color: var(--muted); cursor: pointer; white-space: nowrap;
 }
 .lang-btn.active { background: var(--ink); color: var(--surface); }
 
-/* Main Container */
+/* ── Main Desktop Surface ────────────────────────────── */
 .desk-main {
-  max-width: 1160px; margin: 0 auto; padding: 24px 24px 64px;
+  max-width: 1140px; margin: 0 auto;
+  padding: 26px 24px 138px; /* generous clearance for floating Dock */
   display: flex; flex-direction: column; gap: 20px;
 }
 
-/* Presence Hero Card */
+/* ── Ambient Presence & Spotlight Command Bar ────────── */
 .presence-card {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 20px 22px;
+  background: var(--glass);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--border-strong);
+  border-radius: 22px; padding: 18px 22px;
   box-shadow: var(--shadow-card);
   display: flex; align-items: center; justify-content: space-between; gap: 18px;
   flex-wrap: wrap; position: relative; overflow: hidden;
 }
-.presence-left { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1; }
+.presence-left { display: flex; align-items: center; gap: 15px; min-width: 0; flex: 1 1 360px; }
 
 .orb-wrap {
-  width: 52px; height: 52px; border-radius: 16px; position: relative;
-  background: var(--brand-soft); color: var(--brand-soft-ink);
+  width: 50px; height: 50px; border-radius: 16px; position: relative;
+  background: linear-gradient(145deg, var(--brand-soft), var(--accent-soft));
+  border: 1px solid var(--border-strong);
+  color: var(--brand-soft-ink);
   display: grid; place-items: center; font-size: 21px; flex-shrink: 0;
 }
 .orb-ring {
-  position: absolute; inset: -3px; border-radius: 18px;
+  position: absolute; inset: -3px; border-radius: 19px;
   border: 2px solid transparent; pointer-events: none;
 }
 .presence-card.busy .orb-ring {
@@ -154,42 +251,56 @@ button, input, textarea { font-family: inherit; }
 
 .presence-text { min-width: 0; flex: 1; }
 .presence-eyebrow {
-  display: flex; align-items: center; gap: 8px; margin-bottom: 4px;
-  font-size: 12px; font-weight: 600; color: var(--muted);
+  display: flex; align-items: center; gap: 8px; margin-bottom: 3px;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted);
 }
 .phase-badge {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0; text-transform: none;
   background: var(--green-soft); color: var(--green);
 }
 .presence-card.busy .phase-badge { background: var(--brand-soft); color: var(--brand-soft-ink); }
 .presence-headline {
-  font-size: 16.5px; font-weight: 700; color: var(--ink); line-height: 1.4;
-  word-break: break-word;
+  font-size: 16px; font-weight: 700; color: var(--ink); line-height: 1.38;
+  letter-spacing: -0.01em; word-break: break-word;
 }
 .moments-row {
-  display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 9px;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px;
 }
 .moment-chip {
   font-size: 11.5px; color: var(--ink-2); background: var(--surface-2);
-  padding: 3px 9px; border-radius: 999px; max-width: 300px;
+  border: 1px solid var(--border);
+  padding: 2.5px 9px; border-radius: 999px; max-width: 290px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 .nudge-box {
-  display: flex; align-items: center; gap: 7px; min-width: 260px;
+  display: flex; align-items: center; gap: 7px; flex: 0 1 408px; min-width: 260px;
+  background: var(--surface-2); border: 1px solid var(--border-strong);
+  border-radius: 999px; padding: 4px 5px 4px 14px;
+  transition: border-color 0.16s, box-shadow 0.16s;
+}
+.nudge-box:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+  background: var(--glass-strong);
 }
 .nudge-input {
-  flex: 1; height: 34px; padding: 0 12px; border-radius: 999px;
-  border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink);
-  font-size: 12.5px; outline: none; min-width: 0;
+  flex: 1; height: 28px; padding: 0; border: 0; background: transparent; color: var(--ink);
+  font-size: 12.8px; outline: none; min-width: 0;
 }
-.nudge-input:focus { border-color: var(--brand); }
+.nudge-input::placeholder { color: var(--muted); }
+.nudge-kbd {
+  font-size: 10.5px; font-weight: 650; color: var(--muted); border: 1px solid var(--border-strong);
+  border-radius: 5px; padding: 1px 5px; margin-right: 2px; flex-shrink: 0;
+}
 
-/* Live Browser Stage (Unfolds automatically when Lawrence opens a browser) */
+/* ── Live Browser Stage Window ───────────────────────── */
 .stage-card {
-  background: var(--surface); border: 1px solid var(--border-strong);
-  border-radius: 16px; box-shadow: var(--shadow-stage);
+  background: var(--glass-strong);
+  backdrop-filter: blur(24px);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px; box-shadow: var(--shadow-stage);
   overflow: hidden; display: none; flex-direction: column;
   animation: stageOpen 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -198,7 +309,6 @@ button, input, textarea { font-family: inherit; }
   from { opacity: 0; transform: translateY(-6px) scale(0.992); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-
 .stage-chrome {
   padding: 10px 14px; background: var(--surface-2);
   border-bottom: 1px solid var(--border);
@@ -206,6 +316,12 @@ button, input, textarea { font-family: inherit; }
   flex-wrap: wrap;
 }
 .chrome-left { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+.win-dots { display: inline-flex; gap: 6px; margin-right: 2px; flex-shrink: 0; }
+.win-dots i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+.win-dots i:nth-child(1) { background: #FF5F57; }
+.win-dots i:nth-child(2) { background: #FEBC2E; }
+.win-dots i:nth-child(3) { background: #28C840; }
+
 .live-pill {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
@@ -216,13 +332,12 @@ button, input, textarea { font-family: inherit; }
 
 .url-bar {
   display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1;
-  max-width: 560px; height: 30px; padding: 0 11px; border-radius: 8px;
+  max-width: 540px; height: 30px; padding: 0 11px; border-radius: 8px;
   background: var(--surface); border: 1px solid var(--border);
   font-size: 12px; color: var(--ink-2);
 }
-.url-title { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.url-title { font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 210px; }
 .url-addr { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-
 .chrome-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 
 .takeover-banner {
@@ -231,7 +346,6 @@ button, input, textarea { font-family: inherit; }
   font-size: 12.5px; color: var(--ink); flex-wrap: wrap;
 }
 .takeover-banner.show { display: flex; }
-
 .mobile-kbd-bar {
   display: none; align-items: center; gap: 7px; padding: 8px 14px;
   background: var(--surface); border-bottom: 1px solid var(--border);
@@ -241,24 +355,19 @@ button, input, textarea { font-family: inherit; }
   flex: 1; height: 32px; padding: 0 10px; border-radius: 7px;
   border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink); font-size: 13px;
 }
-
 .viewport-wrap {
   position: relative; width: 100%; background: #0F1117;
-  aspect-ratio: 16 / 10; max-height: 70vh;
+  aspect-ratio: 16 / 10; max-height: 68vh;
   display: flex; align-items: center; justify-content: center;
   overflow: hidden; user-select: none;
 }
 .viewport-wrap.takeover-active { cursor: pointer; outline: 2px solid var(--amber); outline-offset: -2px; touch-action: none; }
-#browserCanvas {
-  width: 100%; height: 100%; object-fit: contain; display: block; outline: none;
-}
+#browserCanvas { width: 100%; height: 100%; object-fit: contain; display: block; outline: none; }
 .viewport-placeholder {
   position: absolute; inset: 0; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 8px;
   color: #94A3B8; font-size: 13px; pointer-events: none;
 }
-
-/* Honest Lawrence Live Stage Activity Pill */
 .lawrence-stage-badge {
   position: absolute; left: 14px; bottom: 14px; pointer-events: none;
   display: none; align-items: center; gap: 6px; z-index: 10;
@@ -268,65 +377,68 @@ button, input, textarea { font-family: inherit; }
 }
 .lawrence-stage-badge.visible { display: inline-flex; }
 
-/* Quick URL Modal */
-.modal-backdrop {
-  position: fixed; inset: 0; background: rgba(15, 23, 42, 0.4);
-  z-index: 80; display: none; align-items: center; justify-content: center; padding: 16px;
-}
-.modal-backdrop.open { display: flex; }
-.modal-card {
-  width: 100%; max-width: 440px; background: var(--surface);
-  border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px;
-  box-shadow: var(--shadow-stage); display: flex; flex-direction: column; gap: 12px;
-}
-.modal-card h3 { margin: 0; font-size: 15px; }
-.modal-card input {
-  width: 100%; height: 36px; padding: 0 11px; border-radius: 8px;
-  border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink); font-size: 13.5px;
-}
-
-/* Personal Desk Cards Grid */
+/* ── Desktop Glass Widgets Grid ──────────────────────── */
 .section-head {
   display: flex; align-items: center; justify-content: space-between;
-  font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 2px 2px 0;
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted); padding: 2px 4px 0;
 }
 .desk-grid {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px;
 }
 .desk-card {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 16px 18px;
+  background: var(--glass);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius); padding: 16px 18px 18px;
   box-shadow: var(--shadow-card); display: flex; flex-direction: column; gap: 12px;
-  min-width: 0;
+  min-width: 0; transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s;
 }
+.desk-card:hover { border-color: color-mix(in srgb, var(--brand) 32%, var(--border-strong)); }
 .card-hdr {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
 }
 .card-title-row {
-  display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700;
+  display: flex; align-items: center; gap: 9px; font-size: 13.8px; font-weight: 700; letter-spacing: -0.01em;
 }
 .card-ico {
   width: 28px; height: 28px; border-radius: 8px;
-  display: grid; place-items: center; font-size: 14px; flex-shrink: 0;
+  display: grid; place-items: center; flex-shrink: 0; color: #FFFFFF;
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.14);
 }
-.ico-cal { background: #EAF2FF; color: #2563EB; }
-.ico-sub { background: #F3ECFF; color: #7C3AED; }
-.ico-doc { background: #E8F8EE; color: #16A34A; }
-.card-link {
-  font-size: 12px; font-weight: 600; color: var(--brand); text-decoration: none; white-space: nowrap;
-}
-.card-link:hover { text-decoration: underline; }
+.ico-cal { background: linear-gradient(145deg, #3B82F6, #1D4ED8); }
+.ico-sub { background: linear-gradient(145deg, #8B5CF6, #6D28D9); }
+.ico-doc { background: linear-gradient(145deg, #10B981, #059669); }
 
-.item-list { display: flex; flex-direction: column; gap: 8px; }
-.desk-item {
-  padding: 9px 11px; border-radius: var(--radius-sm);
-  background: var(--bg); border: 1px solid var(--border);
-  display: flex; flex-direction: column; gap: 3px;
-  text-decoration: none; color: inherit; transition: border-color 0.12s, background 0.12s;
+.card-link {
+  font-size: 12px; font-weight: 650; color: var(--brand); text-decoration: none; white-space: nowrap;
+  padding: 3px 9px; border-radius: 999px; background: var(--brand-soft);
+  transition: filter 0.14s;
 }
-a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover); }
+.card-link:hover { filter: brightness(0.95); }
+
+.item-list { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.desk-item {
+  padding: 10px 12px; border-radius: var(--radius-sm);
+  background: var(--surface-2); border: 1px solid var(--border);
+  display: flex; align-items: center; gap: 10px;
+  text-decoration: none; color: inherit;
+  transition: border-color 0.14s, background 0.14s, transform 0.12s;
+}
+a.desk-item:hover {
+  border-color: var(--brand);
+  background: var(--surface-hover);
+  transform: translateY(-1px);
+}
+.di-glyph {
+  width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
+  background: var(--glass-strong); border: 1px solid var(--border);
+  display: grid; place-items: center; font-size: 14px;
+}
+.di-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .item-title {
-  font-size: 13px; font-weight: 600; color: var(--ink);
+  font-size: 13px; font-weight: 620; color: var(--ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .item-sub {
@@ -334,58 +446,190 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .empty-note {
-  font-size: 12.5px; color: var(--muted); padding: 14px 4px; text-align: center; line-height: 1.5;
+  margin: auto 0; font-size: 12.5px; color: var(--muted); padding: 22px 8px; text-align: center; line-height: 1.55;
 }
 
+/* ── Floating Frosted-Glass App Dock (程序坞) ────────── */
+.dock-shell {
+  position: fixed; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex; justify-content: center; pointer-events: none; z-index: 60;
+  padding: 0 12px;
+}
+.dock {
+  pointer-events: auto;
+  display: inline-flex; align-items: flex-end; gap: 10px;
+  padding: 10px 15px 9px;
+  border-radius: 24px;
+  background: var(--dock-bg);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid var(--dock-border);
+  box-shadow: var(--dock-shadow);
+  max-width: 100%;
+}
+.dock-sep {
+  width: 1px; height: 42px; align-self: center;
+  background: var(--border-strong); margin: 0 2px; flex-shrink: 0;
+}
+.dock-item {
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  text-decoration: none; color: var(--ink); border: 0; background: transparent;
+  padding: 0 2px; cursor: pointer; flex-shrink: 0;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dock-item:hover {
+  transform: translateY(-9px) scale(1.11);
+}
+.dock-item:active {
+  transform: translateY(-3px) scale(1.03);
+}
+.dock-tip {
+  position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%) translateY(4px);
+  background: rgba(20, 24, 33, 0.90); color: #FFFFFF;
+  font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 8px;
+  white-space: nowrap; opacity: 0; pointer-events: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+  transition: opacity 0.14s, transform 0.16s;
+}
+:root[data-theme="dark"] .dock-tip { background: rgba(241, 244, 250, 0.94); color: #111827; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .dock-tip { background: rgba(241, 244, 250, 0.94); color: #111827; }
+}
+.dock-item:hover .dock-tip {
+  opacity: 1; transform: translateX(-50%) translateY(0);
+}
+
+.app-squircle {
+  width: 52px; height: 52px; border-radius: 14px;
+  position: relative; display: grid; place-items: center;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18), inset 0 1px 0.5px rgba(255, 255, 255, 0.42);
+  overflow: hidden;
+}
+/* Authentic macOS Calendar Live Tile */
+.sq-calendar {
+  background: #FFFFFF;
+  color: #141821;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18), inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+.sq-cal-top {
+  height: 16px; background: linear-gradient(180deg, #FF5A5F 0%, #E11D48 100%);
+  color: #FFFFFF; font-size: 9px; font-weight: 800; letter-spacing: 0.05em;
+  display: grid; place-items: center; text-transform: uppercase;
+}
+.sq-cal-num {
+  flex: 1; display: grid; place-items: center;
+  font-size: 23px; font-weight: 800; letter-spacing: -0.04em; color: #181B20; line-height: 1;
+}
+.sq-tasks { background: linear-gradient(160deg, #38BDF8 0%, #2563EB 100%); color: #FFFFFF; }
+.sq-meetings { background: linear-gradient(160deg, #FB7185 0%, #E11D48 52%, #9F1239 100%); color: #FFFFFF; }
+.sq-feed { background: linear-gradient(160deg, #A78BFA 0%, #6D28D9 100%); color: #FFFFFF; }
+.sq-forms { background: linear-gradient(160deg, #34D399 0%, #059669 100%); color: #FFFFFF; }
+.sq-browser { background: linear-gradient(160deg, #60A5FA 0%, #0284C7 100%); color: #FFFFFF; }
+.sq-workbench { background: linear-gradient(160deg, #FBBF24 0%, #D97706 100%); color: #FFFFFF; }
+.sq-custom { background: linear-gradient(160deg, #6366F1 0%, #4338CA 100%); color: #FFFFFF; font-size: 22px; }
+
+.dock-badge {
+  position: absolute; top: -4px; right: -4px; z-index: 4;
+  min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px;
+  background: #EF4444; color: #FFFFFF; font-size: 10.5px; font-weight: 800;
+  display: inline-grid; place-items: center;
+  box-shadow: 0 2px 6px rgba(239, 68, 68, 0.45), 0 0 0 2px var(--surface);
+}
+.dock-badge.rec {
+  animation: recBlink 1.15s ease-in-out infinite;
+}
+@keyframes recBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+.dock-lbl {
+  font-size: 11px; font-weight: 600; color: var(--ink-2);
+  max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  line-height: 1.1;
+}
+.dock-dot {
+  width: 4px; height: 4px; border-radius: 50%;
+  background: transparent; margin-top: -1px;
+}
+.dock-item.running .dock-dot {
+  background: var(--brand);
+  box-shadow: 0 0 6px var(--brand);
+}
+
+/* ── Modals & Toast ──────────────────────────────────── */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(6px);
+  z-index: 90; display: none; align-items: center; justify-content: center; padding: 16px;
+}
+.modal-backdrop.open { display: flex; }
+.modal-card {
+  width: 100%; max-width: 440px; background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: 18px; padding: 20px 22px;
+  box-shadow: var(--shadow-stage); display: flex; flex-direction: column; gap: 13px;
+}
+.modal-card h3 { margin: 0; font-size: 15.5px; }
+.modal-card input {
+  width: 100%; height: 38px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink); font-size: 13.5px; outline: none;
+}
+.modal-card input:focus { border-color: var(--brand); }
+
 .toast {
-  position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
-  background: #181B20; color: #FFFFFF; padding: 8px 15px; border-radius: 999px;
-  font-size: 12.5px; font-weight: 500; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
+  position: fixed; bottom: 106px; left: 50%; transform: translateX(-50%);
+  background: #181B20; color: #FFFFFF; padding: 8px 16px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
   z-index: 100; display: none; white-space: nowrap;
 }
 .toast.show { display: block; }
 
-@media (max-width: 920px) {
+@media (max-width: 960px) {
   .desk-grid { grid-template-columns: 1fr; }
-  .desk-main { padding: 14px 14px 48px; }
-  .topbar { padding: 0 12px; }
-  .owner-pill { display: none; }
-  .nudge-box { width: 100%; }
+  .desk-main { padding: 16px 14px 132px; }
+  .nudge-box { flex: 1 1 100%; width: 100%; }
+  .clock-pill { display: none; }
 }
 @media (max-width: 640px) {
-  .topbar {
-    height: auto; min-height: 50px; padding: 8px 12px;
-    flex-wrap: wrap; gap: 8px;
+  .menubar { padding: 0 10px; }
+  .owner-pill, .nudge-kbd, .dock-tip { display: none; }
+  .dock {
+    gap: 8px; padding: 11px 12px 7px; border-radius: 20px;
+    overflow-x: auto; justify-content: flex-start;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
   }
-  .brand-title { font-size: 14.5px; }
-  .top-actions { gap: 6px; flex-wrap: wrap; }
-  .top-actions .pill-btn { height: 29px; padding: 0 10px; font-size: 11.5px; }
+  .dock::-webkit-scrollbar { display: none; }
+  .app-squircle { width: 46px; height: 46px; border-radius: 12.5px; }
+  .sq-cal-top { height: 14px; font-size: 8px; }
+  .sq-cal-num { font-size: 20px; }
+  .dock-item:hover { transform: none; }
   .stage-chrome { padding: 9px 11px; gap: 8px; }
   .chrome-left { flex-basis: 100%; width: 100%; }
   .chrome-actions { width: 100%; justify-content: flex-end; }
-  .chrome-actions .pill-btn { height: 29px; padding: 0 10px; font-size: 12px; }
 }
 </style>
 </head>
 <body>
-<header class="topbar">
-  <div class="brand">
-    <div class="logo">✦</div>
-    <span class="brand-title" id="brandTitle">Lawrence's Desk</span>
+<header class="menubar">
+  <div class="mb-left">
+    <div class="brand">
+      <div class="logo">✦</div>
+      <span class="brand-title" id="brandTitle">Lawrence's Desk</span>
+    </div>
     <span class="owner-pill" id="ownerPill"><span class="owner-dot"></span><span id="ownerName">Owner</span></span>
+    <button type="button" class="pill-btn accent" id="restoreStageBtn" style="display:none;height:25px;font-size:11.5px"></button>
   </div>
-  <div class="top-actions">
-    <button type="button" class="pill-btn accent" id="restoreStageBtn" style="display:none"></button>
-    <button type="button" class="pill-btn" id="openBrowserBtn"></button>
+  <div class="mb-right">
+    <span class="clock-pill" id="clockPill"></span>
+    <button type="button" class="icon-pill" id="themeBtn" title="Theme">☾</button>
     <div class="lang-toggle">
-      <button type="button" class="lang-btn active" data-lang="en">EN</button>
-      <button type="button" class="lang-btn" data-lang="zh">中文</button>
+      <button type="button" class="lang-btn" data-lang="en">EN</button>
+      <button type="button" class="lang-btn active" data-lang="zh">中文</button>
     </div>
   </div>
 </header>
 
 <main class="desk-main">
-  <!-- 1. Ambient Presence Card (Zero Console) -->
+  <!-- 1. Ambient Presence & Spotlight Command Card -->
   <section class="presence-card" id="presenceCard">
     <div class="presence-left">
       <div class="orb-wrap">
@@ -397,20 +641,22 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
           <span id="eyebrowLabel">LAWRENCE PRESENCE</span>
           <span class="phase-badge" id="phaseBadge">Ready</span>
         </div>
-        <div class="presence-headline" id="presenceHeadline">At the desk — all caught up and ready whenever you need.</div>
+        <div class="presence-headline" id="presenceHeadline">案头一切就绪，随时待命。</div>
         <div class="moments-row" id="momentsRow"></div>
       </div>
     </div>
     <form class="nudge-box" id="nudgeForm">
-      <input type="text" class="nudge-input" id="nudgeInput" />
-      <button type="submit" class="pill-btn primary" id="nudgeBtn"></button>
+      <input type="text" class="nudge-input" id="nudgeInput" autocomplete="off" />
+      <span class="nudge-kbd">⌘K</span>
+      <button type="submit" class="pill-btn primary" id="nudgeBtn" style="height:28px;padding:0 13px"></button>
     </form>
   </section>
 
-  <!-- 2. Live Browser Stage (Auto-unfolds when Lawrence uses browser) -->
+  <!-- 2. Live Browser Stage Window (Auto-unfolds when Lawrence opens a webpage) -->
   <section class="stage-card" id="stageCard">
     <div class="stage-chrome">
       <div class="chrome-left">
+        <span class="win-dots"><i></i><i></i><i></i></span>
         <span class="live-pill" id="livePill"><span class="live-dot"></span><span id="liveLabel">Live Browser</span></span>
         <div class="url-bar">
           <span>🔒</span>
@@ -446,40 +692,60 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     </div>
   </section>
 
-  <!-- 3. Personal Owner Desk Surface -->
+  <!-- 3. Personal Desktop Glass Widgets -->
   <div class="section-head">
     <span id="deskSurfaceLabel">ON YOUR DESK</span>
   </div>
 
   <section class="desk-grid">
-    <!-- Card 1: Upcoming Schedule -->
+    <!-- Widget 1: Schedule & Tasks -->
     <div class="desk-card">
       <div class="card-hdr">
-        <div class="card-title-row"><span class="card-ico ico-cal">📅</span><span id="calCardTitle">Today & Upcoming</span></div>
+        <div class="card-title-row">
+          <span class="card-ico ico-cal">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>
+          </span>
+          <span id="calCardTitle">近期日程与待办</span>
+        </div>
         <a class="card-link" id="calOpenLink" href="#" style="display:none"></a>
       </div>
       <div class="item-list" id="calList"></div>
     </div>
 
-    <!-- Card 2: Feed -->
+    <!-- Widget 2: Feed & Recent Meeting Minutes -->
     <div class="desk-card">
       <div class="card-hdr">
-        <div class="card-title-row"><span class="card-ico ico-sub">🗞️</span><span id="subCardTitle">Feed</span></div>
+        <div class="card-title-row">
+          <span class="card-ico ico-sub">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5"/></svg>
+          </span>
+          <span id="subCardTitle">动态与会议纪要</span>
+        </div>
         <a class="card-link" id="subOpenLink" href="#" style="display:none"></a>
       </div>
       <div class="item-list" id="subList"></div>
     </div>
 
-    <!-- Card 3: Active Workspace Documents & Forms -->
+    <!-- Widget 3: Active Workspace Documents, Canvases & Forms -->
     <div class="desk-card">
       <div class="card-hdr">
-        <div class="card-title-row"><span class="card-ico ico-doc">📂</span><span id="docCardTitle">Active Files & Forms</span></div>
+        <div class="card-title-row">
+          <span class="card-ico ico-doc">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+          </span>
+          <span id="docCardTitle">正在跟进的文档与表单</span>
+        </div>
         <a class="card-link" id="docOpenLink" href="#" target="_blank" rel="noopener" style="display:none"></a>
       </div>
       <div class="item-list" id="docList"></div>
     </div>
   </section>
 </main>
+
+<!-- 4. Floating Frosted-Glass App Dock (程序坞) -->
+<nav class="dock-shell" aria-label="Artifacts App Dock">
+  <div class="dock" id="appDock"></div>
+</nav>
 
 <!-- Open Browser Modal -->
 <div class="modal-backdrop" id="openUrlModal">
@@ -493,7 +759,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   </form>
 </div>
 
-<!-- QR Snapshot Modal for Single-Phone Long-Press Recognition -->
+<!-- QR Snapshot Modal -->
 <div class="modal-backdrop" id="qrModal">
   <div class="modal-card" style="max-width:520px;align-items:center;text-align:center;">
     <h3 id="qrModalHeading">Long-Press or Save Image to Scan QR Code</h3>
@@ -514,8 +780,6 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   const I18N = {
     en: {
       brand: "Lawrence's Desk",
-      rdpBtn: "Remote Desktop ↗",
-      openBrowser: "🌐 Open Webpage",
       eyebrow: "LAWRENCE AT WORK",
       phaseIdle: "Ready",
       phaseBusy: "Focused",
@@ -531,42 +795,48 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       restoreStage: "📺 Show Live Browser",
       typeBtn: "⌨️ Type",
       handBack: "✦ Hand Back to Lawrence",
-      hideStage: "Hide",
+      hideStage: "Minimize",
       closeBrowser: "✕ Close",
-      closeConfirm: "Close Lawrence's active browser session? Any unsaved page state will close.",
+      closeConfirm: "Close Lawrence's active browser session?",
       stageActiveBadge: "Lawrence is working on this page",
       qrHeading: "Long-press image on mobile to scan QR, or download PNG",
       qrDownload: "Download PNG",
       takeoverHint: "Control active — Lawrence is paused on this browser. Sign in or scan QR, then tap Hand Back.",
-      exitTakeover: "Watch Only (Don't Wake)",
+      exitTakeover: "Watch Only",
       typePlaceholder: "Type or paste text into focused field…",
       sendText: "Insert",
       connectingView: "Connecting to Lawrence's live browser view…",
-      deskSurface: "ON YOUR DESK",
-      calTitle: "Schedule",
-      subTitle: "Feed",
+      deskSurface: "ON YOUR DESK · PRIVATE VAULT",
+      calTitle: "Schedule & Tasks",
+      subTitle: "Feed & Minutes",
       docTitle: "Active Files & Forms",
       openApp: "Open →",
       openWorkbench: "Workbench →",
-      emptyCal: "No upcoming events on your desk yet.",
-      emptySub: "No feed updates published yet.",
-      emptyDoc: "No active documents or pending forms right now.",
+      emptyCal: "No upcoming schedule items or pending tasks.",
+      emptySub: "No feed briefings or meeting minutes yet.",
+      emptyDoc: "No active documents, canvases, or pending forms.",
       modalHeading: "Open Webpage on Lawrence's Desk",
       cancel: "Cancel",
       open: "Open",
       sentToast: "Sent to Lawrence",
       handedBackToast: "Handed back — Lawrence has been notified",
-      dispatchErrToast: "Could not reach Lawrence session — check daemon status"
+      dispatchErrToast: "Could not reach Lawrence session",
+      dockSchedule: "Schedule",
+      dockTasks: "Tasks",
+      dockMeetings: "Meetings",
+      dockFeed: "Feed",
+      dockForms: "Forms",
+      dockBrowser: "Browser",
+      dockWorkbench: "Workbench",
+      dows: ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
     },
     zh: {
       brand: "Lawrence 的书桌",
-      rdpBtn: "完整远程桌面 ↗",
-      openBrowser: "🌐 打开网页",
       eyebrow: "LAWRENCE 在场状态",
       phaseIdle: "待命中",
       phaseBusy: "专注处理中",
       phaseBrowsing: "浏览网页中",
-      nudgePlaceholder: "给书桌前的 Lawrence 留句话…",
+      nudgePlaceholder: "给书桌前的 Lawrence 留句话，或直接安排任务…",
       nudgeBtn: "发送",
       liveBrowser: "浏览器实况",
       reconnecting: "画面重连中…",
@@ -577,9 +847,9 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       restoreStage: "📺 展开浏览器实况",
       typeBtn: "⌨️ 输入文字",
       handBack: "✦ 交还给 Lawrence",
-      hideStage: "收起",
+      hideStage: "最小化",
       closeBrowser: "✕ 关闭",
-      closeConfirm: "确认关闭 Lawrence 当前的浏览器会话吗？（已打开页面与临时输入将被关闭）",
+      closeConfirm: "确认关闭 Lawrence 当前的浏览器会话吗？",
       stageActiveBadge: "Lawrence 正在浏览此页面",
       qrHeading: "手机端可直接长按下方图片识别二维码，或保存原图",
       qrDownload: "保存图片",
@@ -588,21 +858,29 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       typePlaceholder: "输入或粘贴文字到当前网页输入框…",
       sendText: "填入",
       connectingView: "正在连接 Lawrence 的实时浏览器画面…",
-      deskSurface: "案头物件（仅你可见）",
-      calTitle: "近期日程",
-      subTitle: "动态",
+      deskSurface: "案头组件 · 仅你可见",
+      calTitle: "近期日程与待办",
+      subTitle: "动态与会议纪要",
       docTitle: "正在跟进的文档与表单",
       openApp: "打开 →",
       openWorkbench: "工作台 →",
-      emptyCal: "案头暂无近期日程安排。",
-      emptySub: "案头暂无已发布的动态。",
-      emptyDoc: "当前暂无挂载文档或待填表单。",
+      emptyCal: "案头暂无近期日程或待办事项。",
+      emptySub: "案头暂无动态简报或会议纪要。",
+      emptyDoc: "当前暂无挂载文档、画布或待填表单。",
       modalHeading: "在 Lawrence 的书桌上打开网页",
       cancel: "取消",
       open: "打开",
       sentToast: "已发给 Lawrence",
       handedBackToast: "已交还并通知 Lawrence 继续处理",
-      dispatchErrToast: "未能唤醒 Lawrence 会话，请稍后重试"
+      dispatchErrToast: "未能唤醒 Lawrence 会话，请稍后重试",
+      dockSchedule: "日程日历",
+      dockTasks: "待办清单",
+      dockMeetings: "会议纪要",
+      dockFeed: "动态订阅",
+      dockForms: "交互表单",
+      dockBrowser: "实时浏览器",
+      dockWorkbench: "协作工作台",
+      dows: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
     }
   };
 
@@ -618,10 +896,20 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   let lang = localStorage.getItem("lanoffice_app_lang")
     || localStorage.getItem("artifacts_app_lang")
     || (((navigator.language || "").toLowerCase().startsWith("zh")) ? "zh" : "en");
-  if (!I18N[lang]) lang = "en";
+  if (!I18N[lang]) lang = "zh";
+
+  function parseSkinMode(raw) {
+    const s = String(raw || "").toLowerCase();
+    if (/^(dark|softdark|soft-dark|deepink)$/.test(s)) return "dark";
+    if (/^(light|glass|paper)$/.test(s)) return "light";
+    return "";
+  }
+
+  const urlSkinMode = parseSkinMode(new URLSearchParams(location.search).get("al_skin"));
 
   const state = {
     overview: null,
+    theme: urlSkinMode || localStorage.getItem("artifacts_app_theme") || "",
     takeover: false,
     lockedOther: false,
     stageCollapsed: false,
@@ -640,8 +928,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   function apiBase() {
-    const p = location.pathname.replace(/\/+$/, "");
-    return p + "/api";
+    return location.pathname.replace(/\/+$/, "") + "/api";
   }
 
   function showToast(msg) {
@@ -652,12 +939,32 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
   }
 
+  function applyThemeUI() {
+    const root = document.documentElement;
+    const fallbackSkin = parseSkinMode(localStorage.getItem("lanoffice_skin"));
+    const pinned = (state.theme === "light" || state.theme === "dark") ? state.theme : fallbackSkin;
+    if (pinned === "light" || pinned === "dark") {
+      root.setAttribute("data-theme", pinned);
+    } else {
+      root.removeAttribute("data-theme");
+    }
+    $("themeBtn").textContent = state.theme === "light" ? "☀" : (state.theme === "dark" ? "☾" : "◐");
+  }
+
+  function updateClock() {
+    const now = new Date();
+    const dows = I18N[lang].dows;
+    const hm = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+    $("clockPill").textContent = lang === "zh"
+      ? `${now.getMonth() + 1}月${now.getDate()}日 ${dows[now.getDay()]} ${hm}`
+      : `${dows[now.getDay()]} ${now.getMonth() + 1}/${now.getDate()} ${hm}`;
+  }
+
   function applyStaticLabels() {
     document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
     document.title = t("brand");
     $("brandTitle").textContent = t("brand");
     $("restoreStageBtn").textContent = t("restoreStage");
-    $("openBrowserBtn").textContent = t("openBrowser");
     $("eyebrowLabel").textContent = t("eyebrow");
     $("nudgeInput").placeholder = t("nudgePlaceholder");
     $("nudgeBtn").textContent = t("nudgeBtn");
@@ -689,6 +996,154 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     document.querySelectorAll(".lang-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.lang === lang);
     });
+    updateClock();
+    renderDock();
+  }
+
+  // ── SVG App Dock Renderer (macOS / iPadOS Program Dock) ──
+  const DOCK_SVGS = {
+    tasks: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11.5l2.2 2.3L16 9"/><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/></svg>',
+    meetings: '<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0M12 17v4M8.5 21h7"/></svg>',
+    feed: '<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5.5" cy="18.5" r="1.8" fill="currentColor"/></svg>',
+    forms: '<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2.8"/><path d="M8.5 8.5h7M8.5 12.5h7M8.5 16.5h4.5"/></svg>',
+    browser: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="15.8,8.2 13.5,13.5 8.2,15.8 10.5,10.5" fill="currentColor" stroke="none"/></svg>',
+    workbench: '<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="7.2" height="7.2" rx="1.8"/><rect x="13.3" y="4.5" width="7.2" height="7.2" rx="1.8"/><rect x="3.5" y="13.5" width="17" height="6" rx="1.8"/></svg>'
+  };
+
+  function renderDock() {
+    const ov = state.overview || {};
+    const links = ov.app_links || {};
+    const counts = ov.counts || {};
+    const browserActive = !!(ov.browser && ov.browser.active);
+    const now = new Date();
+    const dowTxt = I18N[lang].dows[now.getDay()];
+    const domTxt = String(now.getDate());
+
+    const calBase = links.calendar || links.schedule || "#";
+    let mtgHref = calBase !== "#" ? (calBase + "?tab=meetings") : "#";
+    if (!window.isSecureContext && ov.https_lan_base && calBase.startsWith("/")) {
+      mtgHref = ov.https_lan_base.replace(/\/+$/, "") + calBase + "?tab=meetings";
+    }
+
+    const items = [];
+    if (links.calendar || links.schedule || !state.overview) {
+      items.push({
+        id: "schedule",
+        label: t("dockSchedule"),
+        href: calBase,
+        running: (counts.events || 0) > 0,
+        badge: "",
+        iconHTML: `<div class="app-squircle sq-calendar"><div class="sq-cal-top">${esc(dowTxt)}</div><div class="sq-cal-num">${esc(domTxt)}</div></div>`
+      });
+      items.push({
+        id: "tasks",
+        label: t("dockTasks"),
+        href: calBase !== "#" ? (calBase + "?tab=tasks") : "#",
+        running: (counts.tasks || 0) > 0,
+        badge: counts.tasks > 0 ? String(counts.tasks) : "",
+        iconHTML: `<div class="app-squircle sq-tasks">${DOCK_SVGS.tasks}</div>`
+      });
+      items.push({
+        id: "meetings",
+        label: t("dockMeetings"),
+        href: mtgHref,
+        running: !!counts.recording_active || (counts.meetings || 0) > 0,
+        badge: counts.recording_active ? "REC" : "",
+        badgeRec: !!counts.recording_active,
+        iconHTML: `<div class="app-squircle sq-meetings">${DOCK_SVGS.meetings}</div>`
+      });
+    }
+
+    if (links.feed || links.subscriptions || !state.overview) {
+      items.push({
+        id: "feed",
+        label: t("dockFeed"),
+        href: links.feed || links.subscriptions || "#",
+        running: (counts.articles || 0) > 0,
+        badge: "",
+        iconHTML: `<div class="app-squircle sq-feed">${DOCK_SVGS.feed}</div>`
+      });
+    }
+
+    if (links.form) {
+      items.push({
+        id: "form",
+        label: t("dockForms"),
+        href: links.form,
+        running: (counts.pending_forms || 0) > 0,
+        badge: counts.pending_forms > 0 ? String(counts.pending_forms) : "",
+        iconHTML: `<div class="app-squircle sq-forms">${DOCK_SVGS.forms}</div>`
+      });
+    }
+
+    // Append any custom registered App Skills dynamically
+    const builtinIDs = new Set(["calendar", "schedule", "subscriptions", "feed", "form", "desk", "remote-desktop"]);
+    const manifests = Array.isArray(ov.app_manifests) ? ov.app_manifests : [];
+    manifests.forEach((m) => {
+      if (!m || !m.id || builtinIDs.has(m.id)) return;
+      const lbl = lang === "zh" ? (m.title_zh || m.title_en || m.id) : (m.title_en || m.title_zh || m.id);
+      const bg = m.accent ? `style="background:linear-gradient(155deg, ${esc(m.accent)}, #1E293B)"` : "";
+      items.push({
+        id: m.id,
+        label: lbl,
+        href: links[m.id] || "#",
+        running: false,
+        badge: "",
+        iconHTML: `<div class="app-squircle sq-custom" ${bg}>${esc(m.icon || "✦")}</div>`
+      });
+    });
+
+    const renderDockLink = (it, newTab = false) => `
+      <a class="dock-item ${it.running ? "running" : ""}" href="${esc(it.href)}" ${newTab ? 'target="_blank" rel="noopener"' : ""}>
+        <span class="dock-tip">${esc(it.label)}</span>
+        <div style="position:relative">
+          ${it.iconHTML}
+          ${it.badge ? `<span class="dock-badge ${it.badgeRec ? "rec" : ""}">${esc(it.badge)}</span>` : ""}
+        </div>
+        <span class="dock-lbl">${esc(it.label)}</span>
+        <span class="dock-dot"></span>
+      </a>`;
+
+    let html = items.map((it) => renderDockLink(it, false)).join("");
+    html += `<span class="dock-sep"></span>`;
+
+    // Live Browser Dock Launcher / Minimizer
+    html += `
+      <button type="button" class="dock-item ${browserActive ? "running" : ""}" id="dockBrowserBtn">
+        <span class="dock-tip">${esc(t("dockBrowser"))}</span>
+        <div style="position:relative">
+          <div class="app-squircle sq-browser">${DOCK_SVGS.browser}</div>
+          ${browserActive ? `<span class="dock-badge" style="background:var(--green)">●</span>` : ""}
+        </div>
+        <span class="dock-lbl">${esc(t("dockBrowser"))}</span>
+        <span class="dock-dot"></span>
+      </button>`;
+
+    if (links.workbench) {
+      html += renderDockLink({
+        id: "workbench",
+        label: t("dockWorkbench"),
+        href: links.workbench,
+        running: (counts.docs || 0) > 0,
+        badge: "",
+        iconHTML: `<div class="app-squircle sq-workbench">${DOCK_SVGS.workbench}</div>`
+      }, true);
+    }
+
+    $("appDock").innerHTML = html;
+    const bBtn = $("dockBrowserBtn");
+    if (bBtn) {
+      bBtn.addEventListener("click", () => {
+        if (state.overview?.browser?.active) {
+          state.stageCollapsed = !state.stageCollapsed;
+          syncStageVisibility();
+          if (!state.stageCollapsed) $("stageCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        } else {
+          $("openUrlModal").classList.add("open");
+          setTimeout(() => $("modalUrlInput").focus(), 30);
+        }
+      });
+    }
   }
 
   function renderPresence() {
@@ -738,15 +1193,15 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     const links = ov.app_links || {};
     if (links.calendar) {
       $("calOpenLink").href = links.calendar;
-      $("calOpenLink").style.display = "inline";
+      $("calOpenLink").style.display = "inline-flex";
     }
     if (links.subscriptions || links.feed) {
       $("subOpenLink").href = links.feed || links.subscriptions;
-      $("subOpenLink").style.display = "inline";
+      $("subOpenLink").style.display = "inline-flex";
     }
     if (links.workbench) {
       $("docOpenLink").href = links.workbench;
-      $("docOpenLink").style.display = "inline";
+      $("docOpenLink").style.display = "inline-flex";
     }
 
     const items = ov.desk_items || {};
@@ -759,21 +1214,44 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
           const loc = ev.location ? (" · " + ev.location) : "";
           const href = (links.calendar || "#") + (isTask ? "?tab=tasks" : "");
           return `<a class="desk-item" href="${esc(href)}">
-            <div class="item-title">${isTask ? "☑️ " : ""}${esc(ev.title || "Untitled")}</div>
-            <div class="item-sub">${esc(when + loc)}</div>
+            <span class="di-glyph">${isTask ? "☑️" : "📅"}</span>
+            <div class="di-body">
+              <div class="item-title">${esc(ev.title || "Untitled")}</div>
+              <div class="item-sub">${esc(when + loc)}</div>
+            </div>
           </a>`;
         }).join("")
       : `<div class="empty-note">${esc(t("emptyCal"))}</div>`;
 
+    const meetings = Array.isArray(items.meetings) ? items.meetings : [];
     const articles = Array.isArray(items.articles) ? items.articles : [];
-    $("subList").innerHTML = articles.length
-      ? articles.slice(0, 3).map((ar) => {
-          const sum = ar.summary || ar.subtitle || "";
-          return `<a class="desk-item" href="${esc(links.subscriptions || "#")}">
-            <div class="item-title">${esc(ar.title || "Briefing")}</div>
-            <div class="item-sub">${esc(sum)}</div>
-          </a>`;
-        }).join("")
+    const feedCombined = [];
+    const calHrefBase = (!window.isSecureContext && ov.https_lan_base && (links.calendar || "").startsWith("/"))
+      ? (ov.https_lan_base.replace(/\/+$/, "") + links.calendar)
+      : (links.calendar || "");
+    meetings.slice(0, 2).forEach((m) => {
+      const href = calHrefBase ? `${calHrefBase}?tab=meetings&meeting=${encodeURIComponent(m.id)}` : "#";
+      const sub = m.status === "recording" ? (lang === "zh" ? "🔴 正在录音转写中" : "🔴 Recording live") : (lang === "zh" ? "会议纪要 · 点击查看与提问" : "Meeting Minutes & Q&A");
+      feedCombined.push(`<a class="desk-item" href="${esc(href)}">
+        <span class="di-glyph">🎙️</span>
+        <div class="di-body">
+          <div class="item-title">${esc(m.title || "Meeting")}</div>
+          <div class="item-sub">${esc(sub)}</div>
+        </div>
+      </a>`);
+    });
+    articles.slice(0, 3).forEach((ar) => {
+      const sum = ar.summary || ar.subtitle || "";
+      feedCombined.push(`<a class="desk-item" href="${esc(links.feed || links.subscriptions || "#")}">
+        <span class="di-glyph">🗞️</span>
+        <div class="di-body">
+          <div class="item-title">${esc(ar.title || "Briefing")}</div>
+          <div class="item-sub">${esc(sum)}</div>
+        </div>
+      </a>`);
+    });
+    $("subList").innerHTML = feedCombined.length
+      ? feedCombined.slice(0, 4).join("")
       : `<div class="empty-note">${esc(t("emptySub"))}</div>`;
 
     const docs = Array.isArray(items.workspace_docs) ? items.workspace_docs : [];
@@ -782,20 +1260,29 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     forms.forEach((f) => {
       const href = links.form ? `${links.form}?id=${encodeURIComponent(f.id)}` : "#";
       combined.push(`<a class="desk-item" href="${esc(href)}">
-        <div class="item-title">📋 ${esc(f.title || f.id)}</div>
-        <div class="item-sub">${esc(lang === "zh" ? "待填写表单" : "Pending interactive form")}</div>
+        <span class="di-glyph">📋</span>
+        <div class="di-body">
+          <div class="item-title">${esc(f.title || f.id)}</div>
+          <div class="item-sub">${esc(lang === "zh" ? "待填写交互表单" : "Pending interactive form")}</div>
+        </div>
       </a>`);
     });
     docs.forEach((d) => {
-      const badge = d.family === "office" ? "📄" : "🎨";
+      const kindUp = String(d.kind || "").toUpperCase();
+      const badge = d.family === "office" ? "📄" : (kindUp === "CANVAS" || kindUp === "WHITEBOARD" ? "🎨" : "📑");
       combined.push(`<a class="desk-item" href="${esc(d.open_url || "#")}" target="_blank" rel="noopener">
-        <div class="item-title">${badge} ${esc(d.title || d.id)}</div>
-        <div class="item-sub">${esc(String(d.kind || "").toUpperCase())}</div>
+        <span class="di-glyph">${badge}</span>
+        <div class="di-body">
+          <div class="item-title">${esc(d.title || d.id)}</div>
+          <div class="item-sub">${esc(kindUp)}</div>
+        </div>
       </a>`);
     });
     $("docList").innerHTML = combined.length
       ? combined.slice(0, 4).join("")
       : `<div class="empty-note">${esc(t("emptyDoc"))}</div>`;
+
+    renderDock();
   }
 
   function syncStageVisibility() {
@@ -804,6 +1291,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     if (!active) state.stageCollapsed = false;
     $("restoreStageBtn").style.display = (active && state.stageCollapsed) ? "inline-flex" : "none";
     $("stageCard").classList.toggle("open", active && !state.stageCollapsed);
+    renderDock();
     if (active && !state.stageCollapsed) {
       state.currentUrl = b.url || state.currentUrl;
       state.currentTitle = b.title || state.currentTitle || "Browser";
@@ -832,17 +1320,12 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     if (state.ws && state.ws.readyState === WebSocket.OPEN) {
       state.ws.send(JSON.stringify({ type: "takeover", enabled: state.takeover }));
     }
-    if (state.takeover) {
-      $("browserCanvas").focus();
-    }
+    if (state.takeover) $("browserCanvas").focus();
     updateVirtualCursor();
   }
 
-  // Live Browser WebSocket (supports both adaptive JPEG frames & WebCodecs H.264 chunks)
   function ensureStreamWS() {
-    if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
-      return;
-    }
+    if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) return;
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${proto}//${location.host}${apiBase()}/desk/browser/ws`;
     const ws = new WebSocket(wsUrl);
@@ -853,9 +1336,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
 
     ws.onopen = () => {
       ws.send(JSON.stringify({ type: "config", pacing: "ack", maxFps: 14 }));
-      if (state.takeover) {
-        ws.send(JSON.stringify({ type: "takeover", enabled: true }));
-      }
+      if (state.takeover) ws.send(JSON.stringify({ type: "takeover", enabled: true }));
     };
 
     ws.onmessage = (ev) => {
@@ -889,7 +1370,6 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
         return;
       }
 
-      // Reserved WebCodecs H.264 hardware decoder slot
       if (msg.type === "h264_chunk" && msg.data && typeof window.VideoDecoder === "function") {
         if (!state.h264Decoder) {
           state.h264Decoder = new VideoDecoder({
@@ -922,32 +1402,21 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
       }
       if (msg.type === "takeover_state") {
         state.lockedOther = !!msg.locked_other;
-        if (state.takeover && !msg.enabled) {
-          state.takeover = false;
-        }
+        if (state.takeover && !msg.enabled) state.takeover = false;
         $("livePill").classList.toggle("takeover", state.takeover || state.lockedOther);
-        $("liveLabel").textContent = state.takeover
-          ? t("inControl")
-          : (state.lockedOther ? t("lockedOther") : t("liveBrowser"));
+        $("liveLabel").textContent = state.takeover ? t("inControl") : (state.lockedOther ? t("lockedOther") : t("liveBrowser"));
         $("takeoverBtn").disabled = !!state.lockedOther;
         updateVirtualCursor();
         return;
       }
-
       if (msg.type === "url" && msg.url) {
         state.currentUrl = msg.url;
         $("stagePageUrl").textContent = msg.url;
       } else if (msg.type === "tabs" && Array.isArray(msg.tabs)) {
         const activeTab = msg.tabs.find((x) => x.active) || msg.tabs[0];
         if (activeTab) {
-          if (activeTab.title) {
-            state.currentTitle = activeTab.title;
-            $("stagePageTitle").textContent = activeTab.title;
-          }
-          if (activeTab.url) {
-            state.currentUrl = activeTab.url;
-            $("stagePageUrl").textContent = activeTab.url;
-          }
+          if (activeTab.title) { state.currentTitle = activeTab.title; $("stagePageTitle").textContent = activeTab.title; }
+          if (activeTab.url) { state.currentUrl = activeTab.url; $("stagePageUrl").textContent = activeTab.url; }
         }
       }
     };
@@ -977,7 +1446,6 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     $("viewportPlaceholder").style.display = "flex";
   }
 
-  // Coordinate mapping for human takeover clicks, wheel, and keyboard
   function canvasCoords(clientX, clientY) {
     const canvas = $("browserCanvas");
     const rect = canvas.getBoundingClientRect();
@@ -997,9 +1465,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   }
 
   const canvasEl = $("browserCanvas");
-  let moveRaf = 0;
-  let pendingMove = null;
-  let touchDrag = null;
+  let moveRaf = 0, pendingMove = null, touchDrag = null;
 
   function queueMouseMove(clientX, clientY) {
     pendingMove = canvasCoords(clientX, clientY);
@@ -1056,9 +1522,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     const btn = e.button === 2 ? "right" : "left";
     sendWSInput({ type: "input_mouse", eventType: "mouseReleased", x, y, button: btn, clickCount: 1 });
   });
-  canvasEl.addEventListener("contextmenu", (e) => {
-    if (state.takeover) e.preventDefault();
-  });
+  canvasEl.addEventListener("contextmenu", (e) => { if (state.takeover) e.preventDefault(); });
   canvasEl.addEventListener("wheel", (e) => {
     if (!state.takeover) return;
     e.preventDefault();
@@ -1080,7 +1544,25 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     sendWSInput({ type: "input_keyboard", eventType: "keyUp", key: e.key, code: e.code });
   });
 
-  // UI Actions
+  // Global ⌘K / Ctrl+K Spotlight focus
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k" && !state.takeover) {
+      e.preventDefault();
+      $("nudgeInput").focus();
+    }
+  });
+
+  $("themeBtn").addEventListener("click", () => {
+    state.theme = state.theme === "" ? "light" : (state.theme === "light" ? "dark" : "");
+    if (state.theme) {
+      localStorage.setItem("artifacts_app_theme", state.theme);
+    } else {
+      localStorage.removeItem("artifacts_app_theme");
+      localStorage.removeItem("lanoffice_skin");
+    }
+    applyThemeUI();
+  });
+
   document.querySelectorAll(".lang-btn").forEach((b) => {
     b.addEventListener("click", () => {
       lang = b.dataset.lang;
@@ -1118,7 +1600,6 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     setTakeoverUI(false);
     if (window.appRuntime && typeof window.appRuntime.sendToLawrence === "function") {
       try {
-        // Keep instruction text fixed; external page URL/title live strictly inside <untrusted_app_payload>
         const res = await window.appRuntime.sendToLawrence({
           action: "desk_browser_handback",
           title: "Browser Sign-In / Verification Completed on Desk",
@@ -1139,14 +1620,8 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     showToast(t("handedBackToast"));
   });
 
-  $("hideStageBtn").addEventListener("click", () => {
-    state.stageCollapsed = true;
-    syncStageVisibility();
-  });
-  $("restoreStageBtn").addEventListener("click", () => {
-    state.stageCollapsed = false;
-    syncStageVisibility();
-  });
+  $("hideStageBtn").addEventListener("click", () => { state.stageCollapsed = true; syncStageVisibility(); });
+  $("restoreStageBtn").addEventListener("click", () => { state.stageCollapsed = false; syncStageVisibility(); });
 
   $("closeBrowserBtn").addEventListener("click", async () => {
     if (!window.confirm(t("closeConfirm"))) return;
@@ -1161,18 +1636,10 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     $("qrModal").classList.add("open");
   });
   $("qrCloseBtn").addEventListener("click", () => $("qrModal").classList.remove("open"));
-  $("qrModal").addEventListener("click", (e) => {
-    if (e.target === $("qrModal")) $("qrModal").classList.remove("open");
-  });
+  $("qrModal").addEventListener("click", (e) => { if (e.target === $("qrModal")) $("qrModal").classList.remove("open"); });
 
-  $("openBrowserBtn").addEventListener("click", () => {
-    $("openUrlModal").classList.add("open");
-    setTimeout(() => $("modalUrlInput").focus(), 30);
-  });
   $("modalCancelBtn").addEventListener("click", () => $("openUrlModal").classList.remove("open"));
-  $("openUrlModal").addEventListener("click", (e) => {
-    if (e.target === $("openUrlModal")) $("openUrlModal").classList.remove("open");
-  });
+  $("openUrlModal").addEventListener("click", (e) => { if (e.target === $("openUrlModal")) $("openUrlModal").classList.remove("open"); });
   $("openUrlForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const url = $("modalUrlInput").value.trim();
@@ -1237,10 +1704,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
   function connectVaultSSE() {
     let openedOnce = false;
     const es = new EventSource(`${apiBase()}/events?scope=vault`);
-    es.onopen = () => {
-      if (openedOnce) refreshOverview();
-      openedOnce = true;
-    };
+    es.onopen = () => { if (openedOnce) refreshOverview(); openedOnce = true; };
     es.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data || "{}");
@@ -1272,7 +1736,7 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     };
   }
 
-  // Periodic light poll (6s, paused when tab is hidden) detects external CLI browser launches
+  setInterval(updateClock, 20000);
   setInterval(async () => {
     if (document.hidden) return;
     try {
@@ -1283,13 +1747,12 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
         const prev = !!state.overview.browser?.active;
         const next = !!d.browser.active;
         state.overview.browser = d.browser;
-        if (prev !== next || (next && d.browser.url !== state.currentUrl)) {
-          syncStageVisibility();
-        }
+        if (prev !== next || (next && d.browser.url !== state.currentUrl)) syncStageVisibility();
       }
     } catch (_) {}
   }, 4500);
 
+  applyThemeUI();
   applyStaticLabels();
   renderPresence();
   refreshOverview();
