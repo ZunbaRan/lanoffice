@@ -210,6 +210,18 @@ for sk in "${ALL_SKILLS[@]}"; do
       SYNCED_SKILLS+=("runtime:${APP_SLUG}")
     fi
   fi
+
+  # Also refresh any existing per-workspace copies copied by Lawrence into WiseProject / workspaces
+  for ws_root in "${HOME}/WiseProject" "${HOME}/.lawrence/workspaces"; do
+    [[ -d "${ws_root}" ]] || continue
+    if [[ -d "${ws_root}/.agents/skills/${sk}" ]]; then
+      sync_skill_dir "${SRC_SK}" "${ws_root}/.agents/skills/${sk}" "${sk}"
+    fi
+    for ws_sub in "${ws_root}"/*; do
+      [[ -d "${ws_sub}/.agents/skills/${sk}" ]] || continue
+      sync_skill_dir "${SRC_SK}" "${ws_sub}/.agents/skills/${sk}" "${sk}"
+    done
+  done
 done
 
 if [[ "${#SYNCED_SKILLS[@]}" -gt 0 ]]; then

@@ -1,10 +1,10 @@
 {
   "id": "calendar",
   "skill_id": "app-calendar",
-  "title_en": "Calendar",
-  "title_zh": "日程管理",
-  "description_en": "Personal visual schedule manager (Week, Day, Month, Agenda) with conflict detection.",
-  "description_zh": "个人可视化日程管理（周/日/月/列表视图）与时间冲突检测。",
+  "title_en": "Schedule & Meetings",
+  "title_zh": "日程·待办与会议",
+  "description_en": "Proactive personal schedule, tasks/to-dos with advance reminders, and chunked meeting audio recorder with local SenseVoice ASR, auto-minutes & Q&A.",
+  "description_zh": "主动式个人日程与待办管理（含提前提醒推送），内置分段防丢会议录音、本地离线转写、自动会议纪要与页内问答。",
   "icon": "📅",
   "accent": "#2563eb",
   "ui_file": "ui/index.html"

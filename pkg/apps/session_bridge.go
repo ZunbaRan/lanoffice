@@ -31,6 +31,10 @@ func NewSessionBridge(store *Store, resolver *OwnerResolver) *SessionBridge {
 }
 
 func (b *SessionBridge) Dispatch(meta VaultMeta, manifest AppManifest, req DispatchRequest, appURL string) (DispatchRecord, error) {
+	return b.DispatchWithCallback(meta, manifest, req, appURL, nil)
+}
+
+func (b *SessionBridge) DispatchWithCallback(meta VaultMeta, manifest AppManifest, req DispatchRequest, appURL string, onComplete func(meta VaultMeta, rec DispatchRecord)) (DispatchRecord, error) {
 	action := strings.TrimSpace(req.Action)
 	if action == "" {
 		action = "user_submit"
@@ -72,7 +76,7 @@ func (b *SessionBridge) Dispatch(meta VaultMeta, manifest AppManifest, req Dispa
 		}
 		prompt.WriteString("\n</untrusted_app_payload>\n")
 	}
-	if meta.ActiveBinding.ThreadID != "" {
+	if meta.ActiveBinding.ThreadID != "" && !req.SkipChannelNotify {
 		prompt.WriteString(fmt.Sprintf("\nChannel Notification Rule: After completing the `%s` actions, send a concise confirmation back to the user via `lawrence gateway send --thread %s -t \"...\"`.\n", manifest.SkillID, meta.ActiveBinding.ThreadID))
 	}
 
@@ -90,31 +94,38 @@ func (b *SessionBridge) Dispatch(meta VaultMeta, manifest AppManifest, req Dispa
 	if err != nil {
 		return DispatchRecord{}, err
 	}
-	go b.executeAsync(meta, rec)
+	go b.executeAsync(meta, rec, onComplete)
 	return rec, nil
 }
 
-func (b *SessionBridge) executeAsync(meta VaultMeta, rec DispatchRecord) {
+func (b *SessionBridge) executeAsync(meta VaultMeta, rec DispatchRecord, onComplete func(meta VaultMeta, rec DispatchRecord)) {
 	sessionID, workDir, isChannel := b.resolveTargetSession(meta.ActiveBinding)
 	b.Store.UpdateDispatch(meta.VaultKey, rec.ID, "running", sessionID, "", "")
+
+	finish := func(status, sid, reply, errStr string) {
+		finalRec, _ := b.Store.UpdateDispatch(meta.VaultKey, rec.ID, status, sid, reply, errStr)
+		if onComplete != nil {
+			onComplete(meta, finalRec)
+		}
+	}
 
 	if sessionID != "" && workDir != "" && b.Resolver != nil && b.Resolver.DaemonURL != "" {
 		reply, err := b.postToLawrenceSession(sessionID, workDir, rec.Prompt, isChannel)
 		if err == nil {
-			b.Store.UpdateDispatch(meta.VaultKey, rec.ID, "done", sessionID, reply, "")
+			finish("done", sessionID, reply, "")
 			return
 		}
 	}
 
 	reply, sid, err := b.runStandaloneOpenCode(workDir, sessionID, rec.Prompt)
 	if err != nil {
-		b.Store.UpdateDispatch(meta.VaultKey, rec.ID, "error", sessionID, "", err.Error())
+		finish("error", sessionID, "", err.Error())
 		return
 	}
 	if sid != "" {
 		sessionID = sid
 	}
-	b.Store.UpdateDispatch(meta.VaultKey, rec.ID, "done", sessionID, reply, "")
+	finish("done", sessionID, reply, "")
 }
 
 func (b *SessionBridge) resolveTargetSession(binding SessionBinding) (sessionID string, workDir string, isChannel bool) {
@@ -243,7 +254,7 @@ func (b *SessionBridge) postToLawrenceSession(sessionID, workDir, prompt string,
 	deadline := time.Now().Add(4 * time.Minute)
 	for time.Now().Before(deadline) {
 		time.Sleep(1800 * time.Millisecond)
-		done, reply, errMsg := b.checkAssistantCompletion(daemonURL, sessionID, workDir, beforeCount, lastMsgID, sentAtMs)
+		done, reply, errMsg := b.checkAssistantCompletion(daemonURL, sessionID, workDir, beforeCount, lastMsgID, sentAtMs, prompt)
 		if errMsg != "" {
 			return "", errors.New(errMsg)
 		}
@@ -259,9 +270,10 @@ func (b *SessionBridge) postToLawrenceSession(sessionID, workDir, prompt string,
 
 type ocSessionMsg struct {
 	Info struct {
-		ID   string `json:"id"`
-		Role string `json:"role"`
-		Time struct {
+		ID     string `json:"id"`
+		Role   string `json:"role"`
+		Finish string `json:"finish"`
+		Time   struct {
 			Created   int64 `json:"created"`
 			Completed int64 `json:"completed"`
 		} `json:"time"`
@@ -273,9 +285,10 @@ type ocSessionMsg struct {
 		} `json:"error"`
 	} `json:"info"`
 	Parts []struct {
-		Type  string `json:"type"`
-		Text  string `json:"text"`
-		State *struct {
+		Type   string `json:"type"`
+		Text   string `json:"text"`
+		Reason string `json:"reason"`
+		State  *struct {
 			Status string `json:"status"`
 		} `json:"state"`
 	} `json:"parts"`
@@ -308,48 +321,101 @@ func (b *SessionBridge) fetchSessionMessages(daemonURL, sessionID, workDir strin
 	return msgs, nil
 }
 
-func (b *SessionBridge) checkAssistantCompletion(daemonURL, sessionID, workDir string, beforeCount int, lastID string, sentAtMs int64) (done bool, reply string, errMsg string) {
-	msgs, err := b.fetchSessionMessages(daemonURL, sessionID, workDir, 15)
+func (b *SessionBridge) checkAssistantCompletion(daemonURL, sessionID, workDir string, beforeCount int, lastID string, sentAtMs int64, sentPrompt string) (done bool, reply string, errMsg string) {
+	msgs, err := b.fetchSessionMessages(daemonURL, sessionID, workDir, 20)
 	if err != nil || len(msgs) == 0 {
 		return false, "", ""
 	}
-	for i := len(msgs) - 1; i >= 0; i-- {
-		m := msgs[i]
-		if m.Info.ID == lastID {
-			break
+	startIdx := 0
+	matchedOwnPrompt := false
+	promptNeedle := strings.TrimSpace(sentPrompt)
+	if len(promptNeedle) > 160 {
+		promptNeedle = promptNeedle[:160]
+	}
+	if promptNeedle != "" {
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if msgs[i].Info.Role != "user" {
+				continue
+			}
+			for _, p := range msgs[i].Parts {
+				if strings.Contains(p.Text, promptNeedle) {
+					startIdx = i + 1
+					matchedOwnPrompt = true
+					break
+				}
+			}
+			if matchedOwnPrompt {
+				break
+			}
 		}
+	}
+	if !matchedOwnPrompt && lastID != "" {
+		foundLast := false
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if msgs[i].Info.ID == lastID {
+				startIdx = i + 1
+				foundLast = true
+				break
+			}
+		}
+		if !foundLast && len(msgs) <= beforeCount {
+			return false, "", ""
+		}
+	}
+
+	var assistantMsgs []ocSessionMsg
+	for i := startIdx; i < len(msgs); i++ {
+		m := msgs[i]
 		if m.Info.Role != "assistant" {
 			continue
 		}
-		if m.Info.Time.Created > 0 && m.Info.Time.Created < sentAtMs-2000 && len(msgs) <= beforeCount {
+		if lastID == "" && m.Info.Time.Created > 0 && m.Info.Time.Created < sentAtMs-2000 && len(msgs) <= beforeCount {
 			continue
 		}
-		if m.Info.Error != nil {
-			msg := strings.TrimSpace(m.Info.Error.Data.Message)
-			if msg == "" {
-				msg = m.Info.Error.Name
-			}
-			if msg != "" {
-				return true, "", msg
-			}
+		assistantMsgs = append(assistantMsgs, m)
+	}
+	if len(assistantMsgs) == 0 {
+		return false, "", ""
+	}
+
+	latest := assistantMsgs[len(assistantMsgs)-1]
+	if latest.Info.Error != nil {
+		msg := strings.TrimSpace(latest.Info.Error.Data.Message)
+		if msg == "" {
+			msg = latest.Info.Error.Name
 		}
-		runningTool := false
-		var textParts []string
-		for _, p := range m.Parts {
-			if p.Type == "tool" && p.State != nil {
-				if p.State.Status == "running" || p.State.Status == "pending" {
-					runningTool = true
-				}
-			}
-			if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
-				textParts = append(textParts, strings.TrimSpace(p.Text))
-			}
-		}
-		if !runningTool && m.Info.Time.Completed > 0 {
-			return true, strings.Join(textParts, "\n"), ""
+		if msg != "" {
+			return true, "", msg
 		}
 	}
-	return false, "", ""
+
+	runningTool := false
+	lastStepReason := strings.TrimSpace(latest.Info.Finish)
+	for _, p := range latest.Parts {
+		if p.Type == "tool" && p.State != nil {
+			if p.State.Status == "running" || p.State.Status == "pending" {
+				runningTool = true
+			}
+		}
+		if p.Type == "step-finish" && strings.TrimSpace(p.Reason) != "" {
+			lastStepReason = strings.TrimSpace(p.Reason)
+		}
+	}
+
+	// Still executing current step or chaining into next tool-call step: do NOT complete early!
+	if runningTool || latest.Info.Time.Completed == 0 || lastStepReason == "tool-calls" {
+		return false, "", ""
+	}
+
+	var allTexts []string
+	for _, m := range assistantMsgs {
+		for _, p := range m.Parts {
+			if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
+				allTexts = append(allTexts, strings.TrimSpace(p.Text))
+			}
+		}
+	}
+	return true, strings.Join(allTexts, "\n\n"), ""
 }
 
 func (b *SessionBridge) runStandaloneOpenCode(workDir, sessionID, prompt string) (reply string, outSessionID string, err error) {

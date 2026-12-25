@@ -39,11 +39,12 @@ type sseClient struct {
 //	<ownersRoot>/<vault_key>/dispatches.json
 //	<ownersRoot>/<vault_key>/apps/<app_id>/data/<key>.json
 type Store struct {
-	root    string
-	mu      sync.RWMutex
-	vaults  map[string]*vaultState // vaultKey -> state
-	byToken map[string]string      // accessToken -> vaultKey
-	subs    map[string][]*sseClient
+	root      string
+	mu        sync.RWMutex
+	vaults    map[string]*vaultState // vaultKey -> state
+	byToken   map[string]string      // accessToken -> vaultKey
+	subs      map[string][]*sseClient
+	observers []func(vaultKey, appID string, payload map[string]any)
 }
 
 func NewStore(ownersRoot string) (*Store, error) {
@@ -833,9 +834,20 @@ func (s *Store) Subscribe(vaultKey, appID string) (<-chan map[string]any, func()
 	return c.ch, unsub
 }
 
+func (s *Store) AddObserver(fn func(vaultKey, appID string, payload map[string]any)) {
+	if fn == nil {
+		return
+	}
+	s.mu.Lock()
+	s.observers = append(s.observers, fn)
+	s.mu.Unlock()
+}
+
 func (s *Store) Broadcast(vaultKey, appID string, payload map[string]any) {
 	s.mu.RLock()
 	clients := append([]*sseClient(nil), s.subs[vaultKey]...)
+	observers := make([]func(string, string, map[string]any), len(s.observers))
+	copy(observers, s.observers)
 	s.mu.RUnlock()
 	a := strings.ToLower(strings.TrimSpace(appID))
 	for _, c := range clients {
@@ -846,6 +858,9 @@ func (s *Store) Broadcast(vaultKey, appID string, payload map[string]any) {
 		case c.ch <- payload:
 		default:
 		}
+	}
+	for _, obs := range observers {
+		obs(vaultKey, a, payload)
 	}
 }
 

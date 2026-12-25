@@ -16,8 +16,10 @@ import (
 type Info struct {
 	PID          int    `json:"pid"`
 	Port         int    `json:"port"`
+	HTTPSPort    int    `json:"https_port,omitempty"`
 	LocalURL     string `json:"local_url"`
 	LANURL       string `json:"lan_url"`
+	HTTPSLANURL  string `json:"https_lan_url,omitempty"`
 	WorkspaceDir string `json:"workspace_dir"`
 	Version      string `json:"version"`
 	StartedAtMs  int64  `json:"started_at_ms"`

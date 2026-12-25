@@ -67,12 +67,13 @@ type VaultMeta struct {
 // DispatchRequest is sent by any App's browser UI via `window.appRuntime.sendToLawrence(...)`
 // (or via CLI) to wake the bound Lawrence session with targeted Skill instructions.
 type DispatchRequest struct {
-	InstanceID string          `json:"instance_id,omitempty"`
-	Action     string          `json:"action"`
-	TargetID   string          `json:"target_id,omitempty"`
-	Title      string          `json:"title"`
-	Prompt     string          `json:"prompt"`
-	Payload    json.RawMessage `json:"payload,omitempty"`
+	InstanceID        string          `json:"instance_id,omitempty"`
+	Action            string          `json:"action"`
+	TargetID          string          `json:"target_id,omitempty"`
+	Title             string          `json:"title"`
+	Prompt            string          `json:"prompt"`
+	Payload           json.RawMessage `json:"payload,omitempty"`
+	SkipChannelNotify bool            `json:"skip_channel_notify,omitempty"`
 }
 
 // DispatchRecord tracks an outbound request sent from an App UI into a Lawrence session.

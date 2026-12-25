@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const RuntimeVersion = "0.7.0"
+const RuntimeVersion = "0.8.0"
 
 // Service exposes both the authenticated loopback management API (/api/v1/apps/...) used by the
 // `artifacts-app` CLI and the standalone single-app browser surface (/app/<token>/<app_id>/...).
@@ -25,10 +25,13 @@ type Service struct {
 	Presence          *DeskPresenceMonitor
 	DeskBrowser       *DeskBrowserManager
 	HiddenRDP         *HiddenConsoleProxy
+	Reminders         *CalendarReminderScheduler
+	Meetings          *CalendarMeetingManager
 	WorkspaceDocsFunc func(workspaceDir string) []DeskDocSummary
 	WorkbenchURLFunc  func(workspaceDir string, isHost bool) string
 	LocalBase         string
 	LANBase           string
+	HTTPSLANBase      string
 }
 
 func NewService(store *Store, registry *Registry, resolver *OwnerResolver, localBase, lanBase string) *Service {
@@ -37,20 +40,32 @@ func NewService(store *Store, registry *Registry, resolver *OwnerResolver, local
 	presence := NewDeskPresenceMonitor(store, resolver)
 	presence.Start()
 	browserMgr := NewDeskBrowserManager(store)
-	return &Service{
+	bridge := NewSessionBridge(store, resolver)
+	homeDir := filepath.Dir(store.RootDir())
+	svc := &Service{
 		Store:       store,
 		Registry:    registry,
 		Resolver:    resolver,
-		Bridge:      NewSessionBridge(store, resolver),
+		Bridge:      bridge,
 		Presence:    presence,
 		DeskBrowser: browserMgr,
 		HiddenRDP:   NewHiddenConsoleProxy(),
 		LocalBase:   strings.TrimRight(localBase, "/"),
 		LANBase:     publicBase,
 	}
+	svc.Reminders = NewCalendarReminderScheduler(store, resolver, func() string { return svc.LANBase })
+	svc.Reminders.Start()
+	svc.Meetings = NewCalendarMeetingManager(homeDir, store, registry, bridge, func() string { return svc.LANBase })
+	return svc
 }
 
 func (svc *Service) Close() {
+	if svc.Reminders != nil {
+		svc.Reminders.Stop()
+	}
+	if svc.Meetings != nil {
+		svc.Meetings.Stop()
+	}
 	if svc.Presence != nil {
 		svc.Presence.Stop()
 	}
@@ -188,18 +203,22 @@ func (svc *Service) buildVaultEnvelope(meta VaultMeta) map[string]any {
 	urls := map[string]map[string]string{}
 	for _, m := range manifests {
 		p := fmt.Sprintf("/app/%s/%s", tok, m.ID)
-		urls[m.ID] = map[string]string{
+		entry := map[string]string{
 			"local_url": svc.LocalBase + p,
 			"lan_url":   svc.LANBase + p,
 			"skill_id":  m.SkillID,
 		}
+		if svc.HTTPSLANBase != "" {
+			entry["https_lan_url"] = strings.TrimRight(svc.HTTPSLANBase, "/") + p
+		}
+		urls[m.ID] = entry
 		if m.ID == "subscriptions" {
 			urls["feed"] = urls[m.ID]
 		} else if m.ID == "calendar" {
 			urls["schedule"] = urls[m.ID]
 		}
 	}
-	return map[string]any{
+	env := map[string]any{
 		"ok":         true,
 		"vault":      meta,
 		"apps":       manifests,
@@ -207,6 +226,10 @@ func (svc *Service) buildVaultEnvelope(meta VaultMeta) map[string]any {
 		"base_local": fmt.Sprintf("%s/app/%s", svc.LocalBase, tok),
 		"base_lan":   fmt.Sprintf("%s/app/%s", svc.LANBase, tok),
 	}
+	if svc.HTTPSLANBase != "" {
+		env["base_https_lan"] = fmt.Sprintf("%s/app/%s", strings.TrimRight(svc.HTTPSLANBase, "/"), tok)
+	}
+	return env
 }
 
 func (svc *Service) handleListVaults(w http.ResponseWriter, r *http.Request) {
@@ -327,7 +350,7 @@ func (svc *Service) handlePersonalApp(w http.ResponseWriter, r *http.Request) {
 		dispatches := svc.Store.ListDispatches(meta.VaultKey, manifest.ID, 15)
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write([]byte(BuildRuntimeJS(meta, manifest, dispatches)))
+		_, _ = w.Write([]byte(BuildRuntimeJS(meta, manifest, dispatches, svc.HTTPSLANBase)))
 		return
 	}
 
@@ -490,6 +513,14 @@ func (svc *Service) serveAppAPI(w http.ResponseWriter, r *http.Request, meta Vau
 			return
 		}
 
+	case "meetings":
+		if appID != "calendar" || svc.Meetings == nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "meetings endpoint is scoped to app-calendar"})
+			return
+		}
+		svc.Meetings.ServeHTTP(w, r, meta, segs[1:])
+		return
+
 	case "desk":
 		if appID != "desk" || meta.Kind == "thread" {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "desk API is scoped strictly to app-desk"})
@@ -562,8 +593,15 @@ func (svc *Service) handleDeskAPI(w http.ResponseWriter, r *http.Request, meta V
 			controlSt = svc.DeskBrowser.ControlState(meta.VaultKey)
 		}
 
-		// Gather strictly this Owner's personal desk items
-		calEvents, _ := svc.Store.ListCollection(meta.VaultKey, "calendar", "events")
+		// Gather strictly this Owner's personal desk items (active upcoming schedule & pending tasks first)
+		rawCalEvents, _ := svc.Store.ListCollection(meta.VaultKey, "calendar", "events")
+		var calEvents []map[string]any
+		for _, item := range rawCalEvents {
+			st := strings.ToLower(strings.TrimSpace(asString(item["status"])))
+			if st != "completed" && st != "done" && !asBool(item["completed"]) {
+				calEvents = append(calEvents, item)
+			}
+		}
 		subArticles, _ := svc.Store.ListCollection(meta.VaultKey, "subscriptions", "articles")
 		formsList, _ := svc.Store.ListCollection(meta.VaultKey, "form", "forms")
 

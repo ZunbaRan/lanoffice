@@ -32,7 +32,7 @@ import (
 )
 
 const (
-	EngineVersion       = "0.9.6"
+	EngineVersion       = "0.9.7"
 	defaultStreamWidth  = 1920
 	defaultStreamHeight = 1080
 	defaultStreamFPS    = 60

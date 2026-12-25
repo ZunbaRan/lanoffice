@@ -31,7 +31,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/web/hub"
 )
 
-const Version = "0.9.6"
+const Version = "0.9.7"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -596,6 +596,7 @@ func runServe(args []string) {
 			"version":        Version,
 			"local_url":      localBase,
 			"lan_url":        lanBase,
+			"https_lan_url":  appsSvc.HTTPSLANBase,
 			"port":           actualPort,
 			"office_apps":    officeSvc.AppAvailability(),
 			"apps_enabled":   true,
@@ -941,10 +942,40 @@ func runServe(args []string) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	})
 
+	var tlsSrv *http.Server
+	var httpsPort int
+	var httpsLANBase string
+	if certFile, keyFile, tlsErr := apps.EnsureLocalTLSCert(daemon.HomeDir(), lanhub.DetectLANIPv4s()); tlsErr == nil {
+		if ts, hp, sErr := apps.StartCompanionTLSServer(*host, actualPort+1, mux, certFile, keyFile); sErr == nil && hp > 0 {
+			tlsSrv = ts
+			httpsPort = hp
+			httpsHost := lanIP
+			if parsed, pErr := url.Parse(lanBase); pErr == nil && parsed.Hostname() != "" {
+				httpsHost = parsed.Hostname()
+			}
+			httpsLANBase = fmt.Sprintf("https://%s:%d", httpsHost, httpsPort)
+			appsSvc.HTTPSLANBase = httpsLANBase
+		}
+	}
+	_ = daemon.WriteInfo(daemon.Info{
+		PID:          os.Getpid(),
+		Port:         actualPort,
+		HTTPSPort:    httpsPort,
+		LocalURL:     localBase,
+		LANURL:       lanBase,
+		HTTPSLANURL:  httpsLANBase,
+		WorkspaceDir: absWS,
+		Version:      Version,
+		StartedAtMs:  time.Now().UnixMilli(),
+	})
+
 	fmt.Printf("\n  LanOffice %s is running! (Singleton PID %d)\n", Version, os.Getpid())
 	fmt.Printf("  ───────────────────────────────────────────────\n")
 	fmt.Printf("  Local Workspace : %s\n", localBase)
 	fmt.Printf("  LAN Share URL   : %s (Option B: Case-Isolated)\n", lanBase)
+	if httpsLANBase != "" {
+		fmt.Printf("  LAN HTTPS Mic   : %s (Secure Context Audio)\n", httpsLANBase)
+	}
 	fmt.Printf("  Hub State Dir   : %s\n", absWS)
 	fmt.Printf("  GenOffice Dist  : %s (%v)\n", *officeDist, officeSvc.AppAvailability())
 	fmt.Printf("  Agent Bridge    : %s (%s -> %s, allow-lan=%v)\n", *agentName, *agentAdapter, *opencodeURL, *agentAllowLAN)
@@ -957,6 +988,9 @@ func runServe(args []string) {
 		<-sigCh
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
+		if tlsSrv != nil {
+			_ = tlsSrv.Shutdown(ctx)
+		}
 		_ = srv.Shutdown(ctx)
 	}()
 

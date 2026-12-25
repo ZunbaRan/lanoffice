@@ -25,12 +25,17 @@ func InjectRuntimeScript(htmlContent, token, appID string) string {
 
 // BuildRuntimeJS generates the dynamic browser SDK (`window.appRuntime` + Claude-compatible `window.storage`)
 // scoped strictly to `(vault, appManifest)`.
-func BuildRuntimeJS(meta VaultMeta, manifest AppManifest, dispatches []DispatchRecord) string {
+func BuildRuntimeJS(meta VaultMeta, manifest AppManifest, dispatches []DispatchRecord, httpsLANBase ...string) string {
+	httpsBase := ""
+	if len(httpsLANBase) > 0 {
+		httpsBase = strings.TrimRight(strings.TrimSpace(httpsLANBase[0]), "/")
+	}
 	boot := map[string]any{
-		"token":    meta.AccessToken,
-		"appId":    manifest.ID,
-		"skillId":  manifest.SkillID,
-		"manifest": manifest,
+		"token":        meta.AccessToken,
+		"appId":        manifest.ID,
+		"skillId":      manifest.SkillID,
+		"manifest":     manifest,
+		"httpsLanBase": httpsBase,
 		"owner": map[string]any{
 			"vault_key":        meta.VaultKey,
 			"kind":             meta.Kind,
@@ -155,6 +160,20 @@ const runtimeJSBody = `
     appId: boot.appId,
     skillId: boot.skillId,
     instanceId,
+    httpsLanBase: boot.httpsLanBase || "",
+    getSecureAppUrl(extraQuery = "") {
+      if (window.isSecureContext) return window.location.href;
+      const base = boot.httpsLanBase || "";
+      if (!base) return "";
+      const path = window.location.pathname;
+      const cur = new URLSearchParams(window.location.search);
+      if (extraQuery) {
+        const add = new URLSearchParams(extraQuery);
+        add.forEach((v, k) => cur.set(k, v));
+      }
+      const qs = cur.toString();
+      return base + path + (qs ? ("?" + qs) : "");
+    },
     manifest: boot.manifest || {},
     owner: boot.owner || {},
     storage,

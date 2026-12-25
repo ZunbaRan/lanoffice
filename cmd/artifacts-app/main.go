@@ -27,7 +27,7 @@ import (
 	"github.com/ZunbaRan/lanoffice/pkg/office"
 )
 
-const Version = "0.9.6"
+const Version = "0.9.7"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -52,6 +52,10 @@ func main() {
 		runStore(os.Args[2:])
 	case "col", "collection":
 		runCollection(os.Args[2:])
+	case "schedule", "calendar", "task", "tasks":
+		runScheduleHelper(os.Args[2:])
+	case "meeting", "meetings":
+		runMeetingHelper(os.Args[2:])
 	case "dispatch":
 		runDispatch(os.Args[2:])
 	case "capture", "screenshot":
@@ -163,6 +167,9 @@ Usage:
                                                         Atomically patch fields on a single collection item
   artifacts-app col remove --app <id> --col <name> --id <item-id>
                                                         Remove an item by "id" from collection <name>
+  artifacts-app schedule <add|list|done|remove> ...     Ergonomic Schedule & Task helper (auto-binds session & sets advance reminders)
+  artifacts-app meeting <list|show|save-minutes|reply-qa|prepare-asr> ...
+                                                        Meeting transcript, structured minutes & Q&A helper
   artifacts-app capture <app-id> [--instance <id>] [--mobile] [--out preview.png]
                                                         Render a Retina 2x PNG preview (desktop 1440x900 or mobile 390x844)
   artifacts-app update [flags]                          Pull latest release/commits, rebuild binaries, sync installed skills, and hot-restart daemon
@@ -376,23 +383,44 @@ func runStandaloneServe(args []string) {
 
 	mux := http.NewServeMux()
 	svc.RegisterRoutes(mux)
+
+	var tlsSrv *http.Server
+	var httpsPort int
+	var httpsLANBase string
+	if certFile, keyFile, tlsErr := apps.EnsureLocalTLSCert(daemon.HomeDir(), lanhub.DetectLANIPv4s()); tlsErr == nil {
+		if ts, hp, sErr := apps.StartCompanionTLSServer(*host, actualPort+1, mux, certFile, keyFile); sErr == nil && hp > 0 {
+			tlsSrv = ts
+			httpsPort = hp
+			httpsHost := lanIP
+			if parsed, pErr := url.Parse(lanBase); pErr == nil && parsed.Hostname() != "" {
+				httpsHost = parsed.Hostname()
+			}
+			httpsLANBase = fmt.Sprintf("https://%s:%d", httpsHost, httpsPort)
+			svc.HTTPSLANBase = httpsLANBase
+		}
+	}
+
 	mux.HandleFunc("/api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"ok":           true,
-			"version":      Version,
-			"local_url":    localBase,
-			"lan_url":      lanBase,
-			"port":         actualPort,
-			"apps_enabled": true,
+			"ok":            true,
+			"version":       Version,
+			"local_url":     localBase,
+			"lan_url":       lanBase,
+			"https_lan_url": httpsLANBase,
+			"port":          actualPort,
+			"https_port":    httpsPort,
+			"apps_enabled":  true,
 		})
 	})
 
 	_ = daemon.WriteInfo(daemon.Info{
 		PID:          os.Getpid(),
 		Port:         actualPort,
+		HTTPSPort:    httpsPort,
 		LocalURL:     localBase,
 		LANURL:       lanBase,
+		HTTPSLANURL:  httpsLANBase,
 		WorkspaceDir: ownersRoot,
 		Version:      Version,
 		StartedAtMs:  time.Now().UnixMilli(),
@@ -405,6 +433,9 @@ func runStandaloneServe(args []string) {
 		<-sigCh
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
+		if tlsSrv != nil {
+			_ = tlsSrv.Shutdown(ctx)
+		}
 		_ = srv.Shutdown(ctx)
 	}()
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -433,6 +464,7 @@ func runOpen(args []string) {
 	env := resolveVault(srvURL, cf)
 	baseLocal, _ := env["base_local"].(string)
 	baseLAN, _ := env["base_lan"].(string)
+	baseHTTPS, _ := env["base_https_lan"].(string)
 
 	suffix := "/" + appID
 	if inst := strings.TrimSpace(*instance); inst != "" {
@@ -440,6 +472,10 @@ func runOpen(args []string) {
 	}
 	localURL := baseLocal + suffix
 	lanURL := baseLAN + suffix
+	httpsLANURL := ""
+	if baseHTTPS != "" {
+		httpsLANURL = baseHTTPS + suffix
+	}
 
 	vault, _ := env["vault"].(map[string]any)
 	vk, _ := vault["vault_key"].(string)
@@ -448,13 +484,14 @@ func runOpen(args []string) {
 
 	if *cf.asJSON {
 		printJSON(map[string]any{
-			"ok":         true,
-			"app_id":     appID,
-			"instance":   strings.TrimSpace(*instance),
-			"vault_key":  vk,
-			"owner_name": ownerName,
-			"local_url":  localURL,
-			"lan_url":    lanURL,
+			"ok":            true,
+			"app_id":        appID,
+			"instance":      strings.TrimSpace(*instance),
+			"vault_key":     vk,
+			"owner_name":    ownerName,
+			"local_url":     localURL,
+			"lan_url":       lanURL,
+			"https_lan_url": httpsLANURL,
 		})
 		return
 	}
@@ -470,6 +507,9 @@ func runOpen(args []string) {
 	fmt.Printf("Owner     : %s\n", ownerText)
 	fmt.Printf("Local URL : %s\n", localURL)
 	fmt.Printf("LAN URL   : %s\n", lanURL)
+	if httpsLANURL != "" {
+		fmt.Printf("HTTPS Mic : %s\n", httpsLANURL)
+	}
 }
 
 func runOwner(args []string) {
@@ -827,6 +867,346 @@ func requestRawJSON(method, u string, raw []byte) map[string]any {
 		log.Fatalf("%s %s failed (%d): %v", method, u, resp.StatusCode, out)
 	}
 	return out
+}
+
+func runScheduleHelper(args []string) {
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	action := strings.ToLower(args[0])
+	rest := args[1:]
+
+	fs := flag.NewFlagSet("schedule "+action, flag.ExitOnError)
+	cf := bindCommonFlags(fs)
+	idFlag := fs.String("id", "", "Item ID (optional for add, required for done/remove)")
+	kindFlag := fs.String("kind", "event", "Item kind: event | task")
+	titleFlag := fs.String("title", "", "Event or Task title")
+	startFlag := fs.String("start", "", "Start time in RFC3339 ISO8601 (e.g. 2026-12-26T15:00:00+08:00)")
+	endFlag := fs.String("end", "", "End time in RFC3339 ISO8601 (defaults to start + 1h for events)")
+	dueFlag := fs.String("due", "", "Due time in RFC3339 ISO8601 (for tasks)")
+	allDayFlag := fs.Bool("all-day", false, "All-day item")
+	catFlag := fs.String("category", "", "Category: meeting | deadline | hearing | task | focus | personal")
+	prioFlag := fs.String("priority", "medium", "Priority: high | medium | low")
+	remindFlag := fs.String("remind", "", "Comma-separated advance reminder minutes, e.g. '1440,30,0' (use 'none' to disable)")
+	locFlag := fs.String("location", "", "Location or meeting link")
+	descFlag := fs.String("desc", "", "Notes or description")
+	srcFlag := fs.String("source", "proactive_chat", "Source tag: proactive_chat | manual | meeting_minutes")
+	statusFlag := fs.String("status", "", "Filter status for list: scheduled | completed")
+	_ = fs.Parse(reorderFlagsFirst(rest, map[string]bool{"json-out": true, "all-day": true}))
+
+	srvURL := ensureDaemonReady(*cf.server)
+	env := resolveVault(srvURL, cf)
+	vk := vaultKeyOf(env)
+
+	switch action {
+	case "list", "ls":
+		res := getJSON(fmt.Sprintf("%s/api/v1/apps/vault/%s/app/calendar/collection/events", srvURL, url.PathEscape(vk)))
+		if *statusFlag != "" || strings.TrimSpace(*kindFlag) != "" && hasExplicitFlag(rest, "kind") {
+			rawItems, _ := res["items"].([]any)
+			var filtered []any
+			for _, it := range rawItems {
+				m, ok := it.(map[string]any)
+				if !ok {
+					continue
+				}
+				if *statusFlag != "" && fmt.Sprint(m["status"]) != *statusFlag {
+					continue
+				}
+				if hasExplicitFlag(rest, "kind") {
+					k := fmt.Sprint(m["kind"])
+					if k == "" || k == "<nil>" {
+						k = "event"
+					}
+					if k != *kindFlag {
+						continue
+					}
+				}
+				filtered = append(filtered, m)
+			}
+			res["items"] = filtered
+		}
+		res["vault_key"] = vk
+		printJSON(res)
+
+	case "add", "upsert":
+		title := strings.TrimSpace(*titleFlag)
+		if title == "" {
+			log.Fatal("--title \"...\" is required for schedule add")
+		}
+		kind := strings.ToLower(strings.TrimSpace(*kindFlag))
+		if kind == "todo" {
+			kind = "task"
+		}
+		if kind != "task" {
+			kind = "event"
+		}
+		cat := strings.ToLower(strings.TrimSpace(*catFlag))
+		if cat == "" {
+			if kind == "task" {
+				cat = "task"
+			} else {
+				cat = "meeting"
+			}
+		}
+		startISO := strings.TrimSpace(*startFlag)
+		endISO := strings.TrimSpace(*endFlag)
+		dueISO := strings.TrimSpace(*dueFlag)
+		if kind == "task" {
+			if dueISO == "" && startISO != "" {
+				dueISO = startISO
+			}
+			if startISO == "" && dueISO != "" {
+				startISO = dueISO
+			}
+			if endISO == "" && dueISO != "" {
+				if t, err := time.Parse(time.RFC3339, dueISO); err == nil {
+					endISO = t.Add(30 * time.Minute).Format(time.RFC3339)
+				}
+			}
+		} else {
+			if startISO == "" && dueISO != "" {
+				startISO = dueISO
+			}
+			if endISO == "" && startISO != "" {
+				if t, err := time.Parse(time.RFC3339, startISO); err == nil {
+					endISO = t.Add(1 * time.Hour).Format(time.RFC3339)
+				}
+			}
+		}
+
+		var rems []int
+		remRaw := strings.TrimSpace(*remindFlag)
+		if remRaw == "none" || remRaw == "[]" {
+			rems = []int{}
+		} else if remRaw != "" {
+			for _, p := range strings.Split(remRaw, ",") {
+				if n, err := strconv.Atoi(strings.TrimSpace(p)); err == nil && n >= 0 {
+					rems = append(rems, n)
+				}
+			}
+		} else {
+			if cat == "deadline" || cat == "hearing" {
+				rems = []int{1440, 60, 0}
+			} else if startISO != "" || dueISO != "" {
+				rems = []int{30, 0}
+			} else {
+				rems = []int{}
+			}
+		}
+
+		item := map[string]any{
+			"kind":               kind,
+			"title":              title,
+			"start_at":           startISO,
+			"end_at":             endISO,
+			"due_at":             dueISO,
+			"all_day":            *allDayFlag,
+			"category":           cat,
+			"priority":           strings.ToLower(strings.TrimSpace(*prioFlag)),
+			"remind_before_mins": rems,
+			"location":           strings.TrimSpace(*locFlag),
+			"description":        strings.TrimSpace(*descFlag),
+			"source":             strings.TrimSpace(*srcFlag),
+			"status":             "scheduled",
+		}
+		if strings.TrimSpace(*idFlag) != "" {
+			item["id"] = strings.TrimSpace(*idFlag)
+		} else if kind == "task" {
+			item["id"] = fmt.Sprintf("tsk_%d", time.Now().UnixNano()%100000000)
+		}
+		res := postJSON(fmt.Sprintf("%s/api/v1/apps/vault/%s/app/calendar/collection/events?prepend=1",
+			srvURL, url.PathEscape(vk)), item)
+		res["vault_key"] = vk
+		printJSON(res)
+
+	case "done", "complete":
+		itemID := strings.TrimSpace(*idFlag)
+		if itemID == "" && fs.NArg() >= 1 {
+			itemID = strings.TrimSpace(fs.Arg(0))
+		}
+		if itemID == "" {
+			log.Fatal("--id <item-id> is required")
+		}
+		raw, _ := json.Marshal(map[string]any{"status": "completed", "completed": true})
+		res := requestRawJSON(http.MethodPatch, fmt.Sprintf("%s/api/v1/apps/vault/%s/app/calendar/collection/events/%s",
+			srvURL, url.PathEscape(vk), url.PathEscape(itemID)), raw)
+		res["vault_key"] = vk
+		printJSON(res)
+
+	case "remove", "delete", "rm":
+		itemID := strings.TrimSpace(*idFlag)
+		if itemID == "" && fs.NArg() >= 1 {
+			itemID = strings.TrimSpace(fs.Arg(0))
+		}
+		if itemID == "" {
+			log.Fatal("--id <item-id> is required")
+		}
+		res := requestRawJSON(http.MethodDelete, fmt.Sprintf("%s/api/v1/apps/vault/%s/app/calendar/collection/events/%s",
+			srvURL, url.PathEscape(vk), url.PathEscape(itemID)), nil)
+		res["vault_key"] = vk
+		printJSON(res)
+
+	default:
+		log.Fatalf("unknown schedule subcommand %q (expected add|list|done|remove)", action)
+	}
+}
+
+func hasExplicitFlag(args []string, name string) bool {
+	for _, a := range args {
+		if a == "-"+name || a == "--"+name || strings.HasPrefix(a, "-"+name+"=") || strings.HasPrefix(a, "--"+name+"=") {
+			return true
+		}
+	}
+	return false
+}
+
+func runMeetingHelper(args []string) {
+	if len(args) == 0 {
+		args = []string{"list"}
+	}
+	action := strings.ToLower(args[0])
+	rest := args[1:]
+
+	fs := flag.NewFlagSet("meeting "+action, flag.ExitOnError)
+	cf := bindCommonFlags(fs)
+	idFlag := fs.String("id", "", "Meeting ID (mtg_...)")
+	qaIDFlag := fs.String("qa-id", "", "Q&A item ID (qa_...)")
+	minutesFlag := fs.String("minutes", "", "Inline Markdown meeting minutes")
+	minutesFileFlag := fs.String("minutes-file", "", "Path to Markdown file containing meeting minutes")
+	minutesStdinFlag := fs.Bool("minutes-stdin", false, "Read Markdown meeting minutes from stdin")
+	actionsJSONFlag := fs.String("actions-json", "", "JSON array of action items: [{\"title\":\"...\",\"due_at\":\"...\",\"priority\":\"high\"}]")
+	answerFlag := fs.String("answer", "", "Inline Markdown answer for meeting Q&A")
+	answerFileFlag := fs.String("answer-file", "", "Path to Markdown file containing answer for meeting Q&A")
+	answerStdinFlag := fs.Bool("answer-stdin", false, "Read Markdown Q&A answer from stdin")
+	offsetFlag := fs.Int("offset", 0, "Character offset for meeting transcript")
+	limitFlag := fs.Int("limit", 20000, "Character limit for meeting transcript")
+	_ = fs.Parse(reorderFlagsFirst(rest, map[string]bool{"json-out": true, "minutes-stdin": true, "answer-stdin": true}))
+
+	srvURL := ensureDaemonReady(*cf.server)
+	env := resolveVault(srvURL, cf)
+	vk := vaultKeyOf(env)
+
+	switch action {
+	case "list", "ls":
+		res := getJSON(fmt.Sprintf("%s/api/v1/apps/vault/%s/app/calendar/meetings", srvURL, url.PathEscape(vk)))
+		res["vault_key"] = vk
+		printJSON(res)
+
+	case "show", "get":
+		mtgID := strings.TrimSpace(*idFlag)
+		if mtgID == "" && fs.NArg() >= 1 {
+			mtgID = strings.TrimSpace(fs.Arg(0))
+		}
+		if mtgID == "" {
+			log.Fatal("--id <meeting-id> is required")
+		}
+		res := getJSON(fmt.Sprintf("%s/api/v1/apps/vault/%s/app/calendar/meetings/%s",
+			srvURL, url.PathEscape(vk), url.PathEscape(mtgID)))
+		res["vault_key"] = vk
+		printJSON(res)
+
+	case "transcript":
+		mtgID := strings.TrimSpace(*idFlag)
+		if mtgID == "" && fs.NArg() >= 1 {
+			mtgID = strings.TrimSpace(fs.Arg(0))
+		}
+		if mtgID == "" {
+			log.Fatal("--id <meeting-id> is required")
+		}
+		res := getJSON(fmt.Sprintf("%s/api/v1/apps/vault/%s/app/calendar/meetings/%s",
+			srvURL, url.PathEscape(vk), url.PathEscape(mtgID)))
+		txt, _ := res["transcript_md"].(string)
+		runes := []rune(txt)
+		off := *offsetFlag
+		if off < 0 {
+			off = 0
+		}
+		if off > len(runes) {
+			off = len(runes)
+		}
+		end := off + *limitFlag
+		if *limitFlag <= 0 || end > len(runes) {
+			end = len(runes)
+		}
+		fmt.Println(string(runes[off:end]))
+
+	case "save-minutes":
+		mtgID := strings.TrimSpace(*idFlag)
+		if mtgID == "" {
+			log.Fatal("--id <meeting-id> is required")
+		}
+		md := strings.TrimSpace(*minutesFlag)
+		if *minutesStdinFlag {
+			b, err := io.ReadAll(io.LimitReader(os.Stdin, 4<<20))
+			if err != nil {
+				log.Fatalf("read stdin: %v", err)
+			}
+			md = strings.TrimSpace(string(b))
+		} else if strings.TrimSpace(*minutesFileFlag) != "" {
+			b, err := os.ReadFile(strings.TrimSpace(*minutesFileFlag))
+			if err != nil {
+				log.Fatalf("read --minutes-file: %v", err)
+			}
+			md = strings.TrimSpace(string(b))
+		}
+		if md == "" {
+			log.Fatal("provide --minutes-stdin, --minutes-file <path.md>, or --minutes \"...\"")
+		}
+		patch := map[string]any{
+			"minutes_md": md,
+			"status":     "ready",
+		}
+		if strings.TrimSpace(*actionsJSONFlag) != "" {
+			var actions []map[string]any
+			if err := json.Unmarshal([]byte(strings.TrimSpace(*actionsJSONFlag)), &actions); err != nil {
+				log.Fatalf("invalid --actions-json: %v", err)
+			}
+			patch["action_items"] = actions
+		}
+		raw, _ := json.Marshal(patch)
+		res := requestRawJSON(http.MethodPatch, fmt.Sprintf("%s/api/v1/apps/vault/%s/app/calendar/meetings/%s",
+			srvURL, url.PathEscape(vk), url.PathEscape(mtgID)), raw)
+		res["vault_key"] = vk
+		printJSON(res)
+
+	case "reply-qa":
+		mtgID := strings.TrimSpace(*idFlag)
+		qaID := strings.TrimSpace(*qaIDFlag)
+		if mtgID == "" || qaID == "" {
+			log.Fatal("--id <meeting-id> and --qa-id <qa-id> are required")
+		}
+		ans := strings.TrimSpace(*answerFlag)
+		if *answerStdinFlag {
+			b, err := io.ReadAll(io.LimitReader(os.Stdin, 2<<20))
+			if err != nil {
+				log.Fatalf("read stdin: %v", err)
+			}
+			ans = strings.TrimSpace(string(b))
+		} else if strings.TrimSpace(*answerFileFlag) != "" {
+			b, err := os.ReadFile(strings.TrimSpace(*answerFileFlag))
+			if err != nil {
+				log.Fatalf("read --answer-file: %v", err)
+			}
+			ans = strings.TrimSpace(string(b))
+		}
+		if ans == "" {
+			log.Fatal("provide --answer-stdin, --answer-file <path.md>, or --answer \"...\"")
+		}
+		res := postJSON(fmt.Sprintf("%s/api/v1/apps/vault/%s/app/calendar/meetings/%s/qa/%s/reply",
+			srvURL, url.PathEscape(vk), url.PathEscape(mtgID), url.PathEscape(qaID)), map[string]any{
+			"answer": ans,
+		})
+		res["vault_key"] = vk
+		printJSON(res)
+
+	case "prepare-asr", "asr":
+		res := postJSON(fmt.Sprintf("%s/api/v1/apps/vault/%s/app/calendar/meetings/asr-prepare",
+			srvURL, url.PathEscape(vk)), map[string]any{})
+		printJSON(res)
+
+	default:
+		log.Fatalf("unknown meeting subcommand %q (expected list|show|save-minutes|reply-qa|prepare-asr)", action)
+	}
 }
 
 func runBrowserWrapper(args []string) {

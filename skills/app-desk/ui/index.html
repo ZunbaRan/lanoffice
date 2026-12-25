@@ -752,11 +752,14 @@ a.desk-item:hover { border-color: var(--brand); background: var(--surface-hover)
     const items = ov.desk_items || {};
     const events = Array.isArray(items.events) ? items.events : [];
     $("calList").innerHTML = events.length
-      ? events.slice(0, 3).map((ev) => {
-          const when = String(ev.start_at || "").replace("T", " ").slice(0, 16);
+      ? events.slice(0, 4).map((ev) => {
+          const isTask = ev.kind === "task" || ev.category === "task";
+          const rawTs = ev.due_at || ev.start_at || "";
+          const when = rawTs ? new Date(rawTs).toLocaleString([], { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) : (lang === "zh" ? "待办事项" : "To-Do");
           const loc = ev.location ? (" · " + ev.location) : "";
-          return `<a class="desk-item" href="${esc(links.calendar || "#")}">
-            <div class="item-title">${esc(ev.title || "Untitled Event")}</div>
+          const href = (links.calendar || "#") + (isTask ? "?tab=tasks" : "");
+          return `<a class="desk-item" href="${esc(href)}">
+            <div class="item-title">${isTask ? "☑️ " : ""}${esc(ev.title || "Untitled")}</div>
             <div class="item-sub">${esc(when + loc)}</div>
           </a>`;
         }).join("")
