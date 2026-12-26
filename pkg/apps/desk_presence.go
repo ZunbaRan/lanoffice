@@ -902,7 +902,7 @@ func TranslateHumanToolActivity(toolName, title string, input map[string]any) Hu
 					StatusEN: "Preparing an interactive form card…",
 					StatusZH: "正在准备交互表单卡片…",
 				}
-			case hasTokenAfter(tokens, idx, "desk", "app-desk"):
+			case hasTokenAfter(tokens, idx, "desk", "lawrence-desk", "app-desk"):
 				return HumanActivityTranslation{
 					Phase:    "writing",
 					StatusEN: "Preparing Lawrence's Desk…",

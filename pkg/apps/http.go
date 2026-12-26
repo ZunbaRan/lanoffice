@@ -524,7 +524,7 @@ func (svc *Service) serveAppAPI(w http.ResponseWriter, r *http.Request, meta Vau
 
 	case "desk":
 		if appID != "desk" || meta.Kind == "thread" {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": "desk API is scoped strictly to app-desk"})
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "desk API is scoped strictly to lawrence-desk"})
 			return
 		}
 		svc.handleDeskAPI(w, r, meta, segs[1:])

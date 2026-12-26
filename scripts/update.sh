@@ -160,9 +160,45 @@ else
   LANOFFICE_REPO="${REPO}" bash "${SRC_DIR}/scripts/install.sh"
 fi
 
-# 4. Refresh ONLY currently installed skills (preserving customized auth.json and removing legacy remote-desktop app.json)
+# 4. Refresh ONLY currently installed skills (auto-migrating legacy `app-desk` -> `lawrence-desk`, preserving customized auth.json, and removing legacy remote-desktop app.json)
 rm -rf "${STATE_DIR}/apps/remote-desktop"
-ALL_SKILLS=("lanoffice" "app-calendar" "app-subscriptions" "app-form" "app-desk" "app-remote-desktop")
+
+LAWRENCE_CLI=""
+if command -v lawrence >/dev/null 2>&1; then
+  LAWRENCE_CLI="$(command -v lawrence)"
+elif [[ -x "${HOME}/.local/bin/lawrence" ]]; then
+  LAWRENCE_CLI="${HOME}/.local/bin/lawrence"
+elif [[ -x "${HOME}/.lawrence/bin/lawrence" ]]; then
+  LAWRENCE_CLI="${HOME}/.lawrence/bin/lawrence"
+fi
+
+MIGRATED_LAWRENCE_DESK=0
+if [[ -d "${HOME}/.lawrence/user-skills/app-desk" ]]; then
+  mkdir -p "${HOME}/.lawrence/user-skills/lawrence-desk"
+  if [[ -n "${LAWRENCE_CLI}" ]]; then
+    "${LAWRENCE_CLI}" skill global disable app-desk >/dev/null 2>&1 || true
+  fi
+  rm -rf "${HOME}/.lawrence/user-skills/app-desk"
+  MIGRATED_LAWRENCE_DESK=1
+fi
+if [[ -d "${HOME}/.agents/skills/app-desk" ]]; then
+  mkdir -p "${HOME}/.agents/skills/lawrence-desk"
+  rm -rf "${HOME}/.agents/skills/app-desk"
+fi
+for ws_root in "${HOME}/WiseProject" "${HOME}/.lawrence/workspaces"; do
+  [[ -d "${ws_root}" ]] || continue
+  if [[ -d "${ws_root}/.agents/skills/app-desk" ]]; then
+    mkdir -p "${ws_root}/.agents/skills/lawrence-desk"
+    rm -rf "${ws_root}/.agents/skills/app-desk"
+  fi
+  for ws_sub in "${ws_root}"/*; do
+    [[ -d "${ws_sub}/.agents/skills/app-desk" ]] || continue
+    mkdir -p "${ws_sub}/.agents/skills/lawrence-desk"
+    rm -rf "${ws_sub}/.agents/skills/app-desk"
+  done
+done
+
+ALL_SKILLS=("lanoffice" "app-calendar" "app-subscriptions" "app-form" "lawrence-desk" "app-remote-desktop")
 SYNCED_SKILLS=()
 
 sync_skill_dir() {
@@ -205,6 +241,9 @@ for sk in "${ALL_SKILLS[@]}"; do
   fi
   if [[ "${sk}" != "app-remote-desktop" ]]; then
     APP_SLUG="${sk#app-}"
+    if [[ "${sk}" == "lawrence-desk" ]]; then
+      APP_SLUG="desk"
+    fi
     if [[ -d "${STATE_DIR}/apps/${APP_SLUG}" ]]; then
       sync_skill_dir "${SRC_SK}" "${STATE_DIR}/apps/${APP_SLUG}" "${sk}"
       SYNCED_SKILLS+=("runtime:${APP_SLUG}")
@@ -223,6 +262,11 @@ for sk in "${ALL_SKILLS[@]}"; do
     done
   done
 done
+
+if [[ "${MIGRATED_LAWRENCE_DESK}" -eq 1 && -n "${LAWRENCE_CLI}" ]]; then
+  "${LAWRENCE_CLI}" skill global enable lawrence-desk >/dev/null 2>&1 || true
+  echo "[lanoffice-update] Migrated installed global skill app-desk -> lawrence-desk"
+fi
 
 if [[ "${#SYNCED_SKILLS[@]}" -gt 0 ]]; then
   echo "[lanoffice-update] Synced installed skills: ${SYNCED_SKILLS[*]}"

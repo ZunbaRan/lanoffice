@@ -120,7 +120,13 @@ func loadManifestFromDir(dir string) (AppManifest, bool) {
 		return AppManifest{}, false
 	}
 	if strings.TrimSpace(m.SkillID) == "" {
-		m.SkillID = "app-" + m.ID
+		if m.ID == "desk" {
+			m.SkillID = "lawrence-desk"
+		} else {
+			m.SkillID = "app-" + m.ID
+		}
+	} else if strings.EqualFold(strings.TrimSpace(m.SkillID), "app-desk") {
+		m.SkillID = "lawrence-desk"
 	}
 	if strings.TrimSpace(m.TitleEN) == "" {
 		m.TitleEN = m.ID
@@ -147,9 +153,13 @@ func loadManifestFromDir(dir string) (AppManifest, bool) {
 	return m, true
 }
 
-// CanonicalAppID normalizes App / Skill IDs and product aliases (e.g. "feed" -> "subscriptions", "schedule" -> "calendar").
+// CanonicalAppID normalizes App / Skill IDs and product aliases (e.g. "lawrence-desk" -> "desk", "feed" -> "subscriptions", "schedule" -> "calendar").
 func CanonicalAppID(appOrSkillID string) string {
 	key := strings.ToLower(strings.TrimSpace(appOrSkillID))
+	switch key {
+	case "lawrence-desk", "app-desk", "desk":
+		return "desk"
+	}
 	key = strings.TrimPrefix(key, "app-")
 	switch key {
 	case "feed", "feeds":

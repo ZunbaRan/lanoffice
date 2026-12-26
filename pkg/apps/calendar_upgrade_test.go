@@ -251,6 +251,12 @@ func TestDeskWidgetScheduleSortAndQuickTasks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRegistry: %v", err)
 	}
+	if CanonicalAppID("lawrence-desk") != "desk" || CanonicalAppID("app-desk") != "desk" {
+		t.Fatalf("expected lawrence-desk and legacy app-desk to canonicalize to desk")
+	}
+	if m, ok := reg.Get("lawrence-desk"); !ok || m.ID != "desk" || m.SkillID != "lawrence-desk" {
+		t.Fatalf("expected registry to resolve lawrence-desk manifest, got ok=%v m=%+v", ok, m)
+	}
 	svc := NewService(store, reg, nil, "http://127.0.0.1:0", "http://127.0.0.1:0")
 	defer svc.Close()
 
