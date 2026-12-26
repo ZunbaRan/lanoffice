@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing git tag to build and attach release assets to (e.g. v0.9.11)"
+        required: true
+        type: string
+      rebuild_office:
+        description: "Force rebuilding lanoffice-office-dist.tar.gz from upstream GenOffice"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Multi-Arch Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Resolve target tag
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Run Go unit tests
+        env:
+          GOTOOLCHAIN: auto
+        run: go test ./pkg/...
+
+      - name: Cross-compile multi-arch binaries
+        env:
+          GOTOOLCHAIN: auto
+        run: |
+          mkdir -p dist
+          for plat in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64; do
+            goos="${plat%-*}"
+            goarch="${plat#*-}"
+            echo "Building ${goos}/${goarch}..."
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" go build -trimpath -ldflags="-s -w" -o "dist/lanoffice-${plat}" ./cmd/lanoffice
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" go build -trimpath -ldflags="-s -w" -o "dist/artifacts-app-${plat}" ./cmd/artifacts-app
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" go build -trimpath -ldflags="-s -w" -o "dist/remote-desktop-${plat}" ./cmd/remote-desktop
+          done
+
+      - name: Try reusing cached lanoffice-office-dist.tar.gz from prior release
+        id: office_cache
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.rebuild_office }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REUSED=0
+          TAGS=$(gh release list --limit 10 --json tagName -q '.[].tagName' || true)
+          for prev in ${TAGS}; do
+            if [[ "${prev}" == "${{ steps.meta.outputs.tag }}" ]]; then
+              continue
+            fi
+            if gh release download "${prev}" --pattern "lanoffice-office-dist.tar.gz" --dir dist 2>/dev/null; then
+              echo "Reused lanoffice-office-dist.tar.gz from ${prev}"
+              REUSED=1
+              break
+            fi
+          done
+          echo "reused=${REUSED}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Node.js (fallback when rebuilding GenOffice web renderers)
+        if: ${{ steps.office_cache.outputs.reused != '1' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build lanoffice-office-dist.tar.gz from GenOffice source
+        if: ${{ steps.office_cache.outputs.reused != '1' }}
+        run: |
+          ./scripts/build-office.sh
+          tar -czf dist/lanoffice-office-dist.tar.gz -C web/office-dist .
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          ls -lh dist/
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber
+          else
+            gh release create "${TAG}" dist/* --title "LanOffice ${TAG}" --generate-notes
+          fi
